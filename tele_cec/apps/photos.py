@@ -82,21 +82,28 @@ YM = tuple[int, int]   # (año, mes)
 BUCKETS_FRESH_S = 30.0   # «Por fecha»: la lista de la carpeta se vuelve a leer como mucho cada tanto
 
 
-def date_mode(start: YM, end: YM | None = None) -> str:
+def date_mode(start: YM, end: YM | None = None, kind: str = "mixed") -> str:
     """El modo de «Por fecha» de `start` a `end` (los dos incluidos; mes 0: el año entero): «date:2015-3»,
-    «date:2015», «date:2015-3..2020-12», «date:1990..2005». Sin end (o igual): solo ese mes o ese año."""
+    «date:2015», «date:2015-3..2020-12», «date:1990..2005». Sin end (o igual): solo ese mes o ese año.
+    kind: «mixed» (fotos y videos, el de siempre), «photos» o «videos» (▼ los cambia sin perder las fechas):
+    «date:2015:videos»."""
     def ym(y: int, m: int) -> str:
         return f"{y}-{m}" if m else str(y)
-    if end is None or end == start:
-        return f"{DATE}:{ym(*start)}"
-    return f"{DATE}:{ym(*start)}..{ym(*end)}"
+    out = f"{DATE}:{ym(*start)}" if end is None or end == start else f"{DATE}:{ym(*start)}..{ym(*end)}"
+    return out if kind == "mixed" or kind not in MODES else f"{out}:{kind}"
+
+
+def date_kind(mode: str | None) -> str:
+    """De un modo de «Por fecha»: «mixed», «photos» o «videos» (lo que se ve de esas fechas)."""
+    m = re.search(r":(photos|videos|mixed)$", mode or "")
+    return m.group(1) if m else "mixed"
 
 
 def parse_date_mode(mode: str | None) -> tuple[YM, YM] | None:
     """((año, mes), (año, mes)) de «date:…» (ver date_mode), con los meses completos: «date:2015» es
     ((2015, 1), (2015, 12)); None si no es de «Por fecha» o si termina antes de empezar."""
     ym = r"((?:18|19|20)\d{2})(?:-(\d{1,2}))?"
-    m = re.fullmatch(DATE + ":" + ym + r"(?:\.\." + ym + ")?", mode or "")
+    m = re.fullmatch(DATE + ":" + ym + r"(?:\.\." + ym + ")?(?::(?:photos|mixed|videos))?", mode or "")
     if not m:
         return None
     y1, m1 = int(m.group(1)), int(m.group(2) or 0)
@@ -127,7 +134,10 @@ def valid_mode(mode: str | None) -> bool:
 def mode_name(mode: str) -> str:
     """«solo fotos», «favoritas», «2015», «diciembre de 2015», «2015 a 2020»…"""
     dm = parse_date_mode(mode)
-    return MODE_NAMES.get(mode, mode) if dm is None else date_range_text(*dm)
+    if dm is None:
+        return MODE_NAMES.get(mode, mode)
+    kind = date_kind(mode)
+    return date_range_text(*dm) + ("" if kind == "mixed" else f", {MODE_NAMES[kind]}")
 
 
 log = logging.getLogger("actividades")
@@ -507,6 +517,11 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             files = await asyncio.to_thread(self.favorite_files, folder)
         elif dm:
             files = await asyncio.to_thread(self.date_files, folder, *dm)
+            kind = date_kind(mode)
+            if kind == "photos":
+                files = [f for f in files if os.path.splitext(f)[1].lower() in self.exts]
+            elif kind == "videos":
+                files = [f for f in files if is_video(f)]
         else:
             files = await asyncio.to_thread(self.mode_files, folder, mode)
         if not files:
@@ -515,7 +530,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                               "mixed": "No hay fotos ni videos en esta carpeta",
                               TODAY: "No hay fotos de esta fecha en otros años",
                               FAVORITES: "Todavía no hay favoritas: 1 guarda la foto que se está viendo"
-                              }.get(mode, f"No hay fotos de {mode_name(mode)}")
+                              }.get(mode, f"No hay {'videos' if date_kind(mode) == 'videos' else 'fotos'} de "
+                                         f"{date_range_text(*dm) if dm else mode_name(mode)}")
             return False
         files = await asyncio.to_thread(self.arrange, files, mode)  # el orden elegido con 2 (o el de siempre)
         self._show_year = mode == TODAY

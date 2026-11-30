@@ -3989,6 +3989,10 @@ echo '</mame>'
           and photos_mod.valid_mode("date:2015-3") and photos_mod.valid_mode("mixed")
           and not photos_mod.valid_mode("date:hola"),
           "los modos de «Por fecha»: date:AAAA[-M][..AAAA[-M]]; el celular también puede pedirlos")
+    check(pm_("date:2015-3..2016:videos") == ((2015, 3), (2016, 12)) and photos_mod.date_kind("date:2015:videos") == "videos"
+          and photos_mod.date_kind("date:2015") == "mixed" and photos_mod.date_mode((2015, 3), kind="photos") == "date:2015-3:photos"
+          and photos_mod.mode_name("date:2015:videos") == "2015, solo videos" and photos_mod.valid_mode("date:2015:photos"),
+          "con qué se ve de esas fechas (▼): date:…:photos / :videos")
     check(photos_mod.date_mode((2015, 3)) == "date:2015-3" and photos_mod.date_mode((2015, 1), (2015, 12)) == "date:2015-1..2015-12"
           and photos_mod.date_mode((1990, 0), (2005, 6)) == "date:1990..2005-6", "y al revés")
     check([photos_mod.mode_name(m) for m in ("date:2015", "date:2015-12", "date:1990..2005", "date:2015-3..2015-6",
@@ -4106,10 +4110,11 @@ echo '</mame>'
             pauses.append(1)
             pd.paused = not pd.paused  # type: ignore[misc]
         real_tp, real_mode_, real_paused = pd.toggle_pause, pd.mode, getattr(pd, "paused", False)
-        pd.toggle_pause, pd.mode, pd.paused = fake_pause, "date:2020-11", False  # type: ignore[method-assign,misc]
+        pd.toggle_pause, pd.mode, pd.paused = fake_pause, "date:2020-11:videos", False  # type: ignore[method-assign,misc]
         try:
             await ctl.dates_open(root, fotos=pd)
-            check(ctl._menu_mode == "dates" and pd.paused and ov.dates_shown["what"] == "Noviembre de 2020",
+            check(ctl._menu_mode == "dates" and pd.paused and ov.dates_shown["what"] == "Noviembre de 2020, solo videos"
+                  and ov.dates_shown["count"] == "2 videos",
                   f"3 en la presentación: pausa y abre el selector en lo que se mira: {ov.dates_shown['what']}")
             await ctl.a_menu("back")
             check(not ctl._menu_open and not pd.paused and len(pauses) == 2, "Atrás: cierra y sigue la presentación")
@@ -4128,6 +4133,37 @@ echo '</mame>'
             ok = await pd.open(root, mode="date:2020-11")
             check(ok and pd.mode == "date:2020-11" and names(opened_d)[:2] == ["sin_fecha.png", "IMG_20201101_090000.jpg"],
                   f"abrir un mes: sus fotos y videos, de la más vieja: {names(opened_d)}")
+            opened_d.clear()
+            ok = await pd.open(root, mode="date:2020-11:videos")
+            check(ok and names(opened_d) == ["VID_20201108_154412.3gp", "VID-20201120-WA0001.mp4"],
+                  f"solo los videos de ese mes: {names(opened_d)}")
+            opened_d.clear()
+            ok = await pd.open(root, mode="date:2020-11:photos")
+            check(ok and len(opened_d) == 3 and not any(photos_mod.is_video(f) for f in opened_d),
+                  f"solo las fotos de ese mes: {names(opened_d)}")
+            # ▼ con fechas: cambia qué se ve, sin perder las fechas
+            seen_modes: list = []
+            real_close, real_open_, real_info = pd.close, pd.open, pd.photo_info
+
+            async def fake_close():
+                return None
+
+            async def fake_open(folder=None, mode=None, start=None):
+                seen_modes.append(mode)
+                pd.mode = mode
+                return True
+
+            async def fake_info():
+                return None
+            pd.close, pd.open, pd.photo_info = fake_close, fake_open, fake_info  # type: ignore[method-assign]
+            pd.current_folder, pd.mode = root, "date:2020-11"
+            try:
+                for _ in range(3):
+                    await ctl._fotos_cycle(pd)
+            finally:
+                pd.close, pd.open, pd.photo_info = real_close, real_open_, real_info  # type: ignore[method-assign]
+            check(seen_modes == ["date:2020-11:videos", "date:2020-11:photos", "date:2020-11"],
+                  f"▼ en «Por fecha»: solo videos → solo fotos → fotos y videos, siempre noviembre de 2020: {seen_modes}")
             ok = await pd.open(root, mode="date:2019")
             check(not ok and pd.fail_text == "No hay fotos de 2019", f"un año sin fotos lo dice: {pd.fail_text}")
             opened_d.clear()

@@ -243,10 +243,15 @@ def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
 
 
 def dates_summary(act: activities_mod.PhotosActivity, root: Path, start: tuple[int, int],
-                  end: tuple[int, int]) -> tuple[str, str, int]:
-    """(«De marzo de 2015 a junio de 2020», «1.234 fotos y 20 videos · 98 con fecha aproximada», cuántos)."""
+                  end: tuple[int, int], kind: str = "mixed") -> tuple[str, str, int]:
+    """(«De marzo de 2015 a junio de 2020», «1.234 fotos y 20 videos · 98 con fecha aproximada», cuántos).
+    kind «photos» o «videos»: solo esos (lo que se estaba mirando)."""
     photos_n, videos_n, approx = act.date_count(root, start, end)
+    if kind != "mixed":
+        photos_n, videos_n, approx = (photos_n, 0, 0) if kind == "photos" else (0, videos_n, 0)
     what = activities_mod.photos.date_range_text(start, end)
+    if kind != "mixed":
+        what += f", {activities_mod.photos.MODE_NAMES[kind]}"
     total = photos_n + videos_n
     if not total:
         return what[:1].upper() + what[1:], "No hay fotos de esas fechas", 0
@@ -1705,7 +1710,9 @@ class MenuMixin:
               "y1": start[0], "m1": 0 if start[1] == 1 and end[1] == 12 else start[1], "y2": None, "m2": 0}
         if end != (st["y1"], st["m1"] or 12):  # no es solo ese mes (o ese año): con «hasta»
             st["y2"], st["m2"] = end[0], 0 if end[1] == 12 else end[1]
-        if fotos is not None:
+        if fotos is not None:  # lo que se estaba mirando (solo fotos, solo videos…) sigue igual con otras fechas
+            kind = fotos.mode if fotos.mode in activities_mod.photos.MODES else activities_mod.photos.date_kind(fotos.mode)
+            st["kind"] = kind if fotos.mode in activities_mod.photos.MODES or dm else "mixed"
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
@@ -1752,7 +1759,8 @@ class MenuMixin:
             fields[2]["prev"], fields[2]["next"] = m_prev(st["m2"]), m_next(st["m2"])
         act = self.activities["fotos"]
         st["start"], st["end"] = self._dates_range(st)  # lo elegido: queda para la próxima vez
-        what, count, total = await asyncio.to_thread(dates_summary, act, st["root"], st["start"], st["end"])
+        what, count, total = await asyncio.to_thread(dates_summary, act, st["root"], st["start"], st["end"],
+                                                     st.get("kind", "mixed"))
         st["total"] = total
         hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver · Atrás volver"
         await self.overlay.dates(f"Fotos · {activities_mod.photos.DATES_DIR}", fields, st["field"], what, count,
@@ -1840,7 +1848,7 @@ class MenuMixin:
         if not st.get("total"):
             await self._dates_render("No hay fotos de esas fechas: cambialas con ▲ ▼")
             return
-        mode = activities_mod.photos.date_mode(*self._dates_range(st))
+        mode = activities_mod.photos.date_mode(*self._dates_range(st), kind=st.get("kind", "mixed"))
         act = self.activities["fotos"]
         log.info("Menú: Fotos de %s", activities_mod.photos.mode_name(mode))
         if self._menu_timer:

@@ -339,13 +339,18 @@ class MediaMixin:
     async def _fotos_cycle(self, f: activities_mod.PhotosActivity, want: str = "") -> None:
         """▼ en Fotos: solo fotos → fotos y videos → solo videos → solo fotos, en la misma carpeta y siguiendo
         desde la foto que se estaba viendo (fotos:mode:mixed elige uno en particular)."""
-        from ..apps.photos import MODES
+        from ..apps.photos import MODES, date_kind, date_mode, date_range_text, parse_date_mode
         from ..apps.photos import mode_name as name_of
         if f.command or f.current_folder is None:
             await self.toast("Con un visor propio ([apps.fotos] command) no hay otros modos", 3000)
             return
         old = f.mode
-        if old not in MODES:  # desde «Un día como hoy»: a la carpeta entera, siguiendo desde la foto que se veía
+        dm = parse_date_mode(old)
+        if dm:  # «Por fecha»: las mismas fechas, cambiando qué se ve (fotos y videos → solo videos → solo fotos)
+            kind = date_kind(old)
+            new_kind = want if want in MODES else MODES[(MODES.index(kind) + 1) % len(MODES)]
+            new = date_mode(*dm, kind=new_kind)
+        elif old not in MODES:  # desde «Un día como hoy»: a la carpeta entera, siguiendo desde la foto que se veía
             new = want if want in MODES else "photos"
         else:
             new = want if want in MODES else MODES[(MODES.index(old) + 1) % len(MODES)]
@@ -366,8 +371,14 @@ class MediaMixin:
                 await f.open(f.current_folder, mode=old, start=start)  # se queda como estaba
                 await self.overlay.toast(why, 3500)
                 return
-            nxt = MODES[(MODES.index(new) + 1) % len(MODES)]
-            await self.overlay.toast(f"Fotos: {name_of(new)} · ▼ {name_of(nxt)}", 3000)
+            if dm:
+                kind = date_kind(new)
+                nxt = MODES[(MODES.index(kind) + 1) % len(MODES)]
+                text = f"Fotos de {date_range_text(*dm)}: {name_of(kind)} · ▼ {name_of(nxt)}"
+            else:
+                nxt = MODES[(MODES.index(new) + 1) % len(MODES)]
+                text = f"Fotos: {name_of(new)} · ▼ {name_of(nxt)}"
+            await self.overlay.toast(text, 3000)
         except BaseException:
             await self.overlay.hide()
             raise

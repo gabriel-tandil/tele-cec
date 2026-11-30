@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import photodates
-from ..apps.photos import MODE_NAMES, MODES, TODAY, mode_name, parse_date_mode
+from ..apps.photos import MODE_NAMES, MODES, TODAY, date_kind, mode_name, parse_date_mode
 from ..system import audio as audio_mod
 
 log = logging.getLogger("tele")
@@ -206,7 +206,9 @@ class ActivitiesMixin:
         if mode == TODAY:
             text = f"Un día como hoy: {photodates.month_day_text(datetime.date.today())}\n▼ toda la carpeta"
         elif parse_date_mode(mode):
-            text = f"Fotos de {mode_name(mode)}\n▼ toda la carpeta · 3 otras fechas · 2 el orden"
+            kind = date_kind(mode)
+            nxt = MODE_NAMES[MODES[(MODES.index(kind) + 1) % len(MODES)]]
+            text = f"Fotos de {mode_name(mode)}\n▼ {nxt} · 3 otras fechas · 2 el orden"
         else:
             text = f"Fotos: {MODE_NAMES[mode]}\n▼ cambia a {others}"
         await self.overlay.toast(text, int(FOTOS_REMINDER_S * 1000) + 1500)
