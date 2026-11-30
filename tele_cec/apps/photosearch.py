@@ -209,6 +209,21 @@ def matching(text: str, items: list[str], limit: int = HISTORY_SHOWN) -> list[st
     return (first + rest)[:limit]
 
 
+def forget(q: str, path: Path | None = None) -> bool:
+    """Saca una búsqueda de las anteriores. True si estaba."""
+    f = path or LOG_DIR / HISTORY_FILE
+    items = history(f)
+    keep = [h for h in items if h.lower() != " ".join(q.split()).lower()]
+    if len(keep) == len(items):
+        return False
+    try:
+        f.write_text("".join(f"{h}\n" for h in keep), "utf-8")
+    except OSError as exc:
+        log.warning("Fotos: no pude borrar la búsqueda: %s", exc)
+        return False
+    return True
+
+
 def remember(q: str, path: Path | None = None) -> None:
     q = " ".join(q.split())
     if not q:

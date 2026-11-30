@@ -40,6 +40,7 @@ BT_POLL_SECONDS = 2.0  # cada cuánto se mira qué encontró la búsqueda
 HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Atrás volver"
 MAP_HINT = "▲ u OK acercar · ▼ alejar · Atrás volver a las fotos"
 MAP_SIZE = 30          # el mapa en el panel, en tamaños de letra (30 = 900 px en 1080p)
+FORGET_S = 5.0         # Buscar: el segundo rojo, dentro de tanto, borra la búsqueda anterior resaltada
 LIST_PAGE = 8          # Canal ± en una lista del menú: de a tantas filas
 PMAP_HINT = "flechas mueven · Canal + / − acercan y alejan · 1–9 ir a un lugar · OK ver las de la zona · Atrás volver"
 GROUP_HINT = "▲ ▼ elegir · OK abrir · ▶ carpetas · Atrás volver"
@@ -2350,7 +2351,9 @@ class MenuMixin:
         self._menu_sel = st["sel"]
         others = (st.get("base") or activities_mod.photos.Filter(st.get("kind", "mixed"))).replace(q="").parts_text()
         title = f"Fotos · Buscar{' (' + ' · '.join(others) + ')' if others else ''}: {st['text']}▏"
-        hint = note or "números: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver"
+        on_old = bool(self._menu_items and self._menu_items[st["sel"]].get("query"))
+        hint = note or ("rojo dos veces: borrar esta búsqueda · OK buscarla · Atrás volver" if on_old else
+                        "números: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver")
         await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False)
         self._menu_restart_timer()
 
@@ -2365,6 +2368,16 @@ class MenuMixin:
                 st["text"] = text[:80]
                 st["sel"] = 0
             await self._search_render()
+        elif sub == "delete" and self._menu_items and self._menu_items[st["sel"]].get("query"):
+            q = self._menu_items[st["sel"]]["query"]
+            asked = st.get("forget")
+            if asked and asked[0] == q and time.monotonic() - asked[1] < FORGET_S:
+                st["forget"] = None
+                await asyncio.to_thread(photosearch_mod.forget, q)
+                await self._search_render(f"Borré «{q}» de las búsquedas anteriores")
+            else:
+                st["forget"] = (q, time.monotonic())
+                await self._search_render(f"Rojo otra vez borra «{q}» de las búsquedas anteriores")
         elif sub in ("delete", "left") and st["text"]:
             st["text"] = st["text"][:-1]
             st["t9"].reset()
@@ -2376,8 +2389,8 @@ class MenuMixin:
         elif sub in ("up", "previous", "prev", "down"):
             st["sel"] = max(0, min(len(self._menu_items) - 1, st["sel"] + (1 if sub == "down" else -1)))
             self._menu_sel = st["sel"]
-            await self.overlay.select(st["sel"])
-            self._menu_restart_timer()
+            st["forget"] = None
+            await self._search_render()  # (la ayuda de abajo cambia: sobre una búsqueda anterior, el rojo la borra)
         elif sub == "ok":
             item = self._menu_items[st["sel"]] if self._menu_items else {}
             if item.get("count"):

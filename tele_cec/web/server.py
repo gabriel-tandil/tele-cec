@@ -325,6 +325,11 @@ class WebRemote:
             return _json(await self.forget_video(str(data.get("path") or "")))
         if path == "/api/videos/favorite":  # un video (o el que se ve en la TV): guardarlo en Favoritos (o sacarlo)
             return _json(await self.video_favorite(str(data.get("path") or "")))
+        if path == "/api/fotos/olvidar":  # borrar una búsqueda de las anteriores
+            from ..apps import photosearch  # noqa: PLC0415
+            q = str(data.get("q") or "")
+            ok = bool(q) and await asyncio.to_thread(photosearch.forget, q)
+            return _json({"ok": ok} if ok else {"ok": False, "error": "Esa búsqueda ya no estaba"})
         if path == "/api/fotos/favorite":  # la foto que se ve en la TV: guardarla en Favoritas (o sacarla)
             return _json(await self.photo_favorite())
         if path == "/api/search":

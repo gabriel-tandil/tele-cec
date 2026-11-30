@@ -4631,6 +4631,16 @@ echo '</mame>'
                 await ctl.search_open(root, fotos=pd)
                 check(ctl._menu_mode == "search" and pd.paused and "solo videos" in ov.title
                       and ov.items[2]["name"] == "«dog»", f"4 en la presentación: {ov.title} {ov.items[2:3]}")
+                await ctl.a_menu("down")
+                await ctl.a_menu("down")
+                check("rojo dos veces" in ov.hint, f"sobre una búsqueda anterior, la ayuda dice que el rojo la borra: {ov.hint}")
+                await ctl.a_menu("delete")
+                check("Rojo otra vez borra «dog»" in ov.hint and "dog" in ps_mod.history(), f"el primer rojo pregunta: {ov.hint}")
+                await ctl.a_menu("delete")
+                check("dog" not in ps_mod.history() and "Borré «dog»" in ov.hint
+                      and not any(it.get("query") == "dog" for it in ov.items),
+                      f"el segundo la borra: {ps_mod.history()} {ov.hint}")
+                ps_mod.remember("dog")
                 await ctl.a_menu("back")
                 check(not ctl._menu_open and not pd.paused and len(pauses_s) == 2, "Atrás: sigue la presentación")
                 # 3 sobre una búsqueda: las fechas cambian, el texto y qué se ve quedan; rojo saca las fechas

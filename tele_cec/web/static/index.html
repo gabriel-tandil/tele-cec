@@ -822,7 +822,17 @@ function filterPage(app, root, focus) {
           const hits = t ? all.filter((h) => foldText(h).startsWith(t)).concat(
             all.filter((h) => !foldText(h).startsWith(t) && foldText(h).includes(t))) : all;
           chips.replaceChildren(...hits.slice(0, 15).map((h) => {
-            const c = el("button", "", h);
+            const c = el("button", "", h + " ");
+            const x = el("span", "", "✕");
+            x.style.cssText = "margin-left:6px;opacity:.7;padding:0 2px";
+            x.setAttribute("aria-label", `Borrar «${h}»`);
+            x.addEventListener("click", async (ev) => {  // ✕: borrarla de las búsquedas anteriores
+              ev.stopPropagation();
+              buzz();
+              const r = await post("/api/fotos/olvidar", {q: h}, true);
+              if (r && r.ok) { r0.history = (r0.history || []).filter((y) => y !== h); showChips(); toast(`Borré «${h}»`); }
+            });
+            c.appendChild(x);
             c.addEventListener("click", () => { st.q = q.value = h; run(); });
             return c;
           }));
