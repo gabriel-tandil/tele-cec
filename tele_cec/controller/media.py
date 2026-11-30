@@ -207,7 +207,7 @@ class MediaMixin:
         """Fotos: fotos:next, previous, pause, rotate, random, info, zoom_in, zoom_out, fit (sin zoom),
         scroll:left|right|up|down (mover la foto con zoom), mode (solo fotos → fotos y videos → solo videos),
         date (la fecha de cada foto en una esquina: prender / apagar), favorite (guardar la foto en Favoritas, o
-        sacarla)."""
+        sacarla), order (al azar → de la más vieja → de la más nueva → carpeta por carpeta; order:oldest elige uno)."""
         f = self.activities.get("fotos")
         if not isinstance(f, activities_mod.PhotosActivity) or not f.running():
             log.info("Fotos no está abierto: no ejecuto fotos:%s", arg)
@@ -276,6 +276,8 @@ class MediaMixin:
             await f.photo_changed()
         elif cmd == "mode":
             await self._fotos_cycle(f, rest)
+        elif cmd in ("order", "orden"):
+            await self._fotos_order(f, rest)
         elif cmd == "zoom_in":
             entering = not f.zoom
             if await f.zoom_in() and entering:
@@ -324,7 +326,8 @@ class MediaMixin:
     async def _fotos_cycle(self, f: activities_mod.PhotosActivity, want: str = "") -> None:
         """▼ en Fotos: solo fotos → fotos y videos → solo videos → solo fotos, en la misma carpeta y siguiendo
         desde la foto que se estaba viendo (fotos:mode:mixed elige uno en particular)."""
-        from ..apps.photos import MODE_NAMES, MODES
+        from ..apps.photos import MODES
+        from ..apps.photos import mode_name as name_of
         if f.command or f.current_folder is None:
             await self.toast("Con un visor propio ([apps.fotos] command) no hay otros modos", 3000)
             return
@@ -337,21 +340,54 @@ class MediaMixin:
             return
         info = await f.photo_info()
         start = info["path"] if info else None
-        log.info("Fotos: paso de «%s» a «%s»", MODE_NAMES[old], MODE_NAMES[new])
+        log.info("Fotos: paso de «%s» a «%s»", name_of(old), name_of(new))
         self._switching = True
         self._switch_until = time.monotonic() + 60
         try:
-            await self.overlay.busy(f"Fotos: {MODE_NAMES[new]}…")
+            await self.overlay.busy(f"Fotos: {name_of(new)}…")
             await f.close()
             ok = await f.open(f.current_folder, mode=new, start=start)
             await self.overlay.hide()  # el panel no muestra avisos encima de «Fotos: …»: sin esto quedaba ahí
             if not ok:
-                why = f.fail_text or f"No pude pasar a {MODE_NAMES[new]}"
+                why = f.fail_text or f"No pude pasar a {name_of(new)}"
                 await f.open(f.current_folder, mode=old, start=start)  # se queda como estaba
                 await self.overlay.toast(why, 3500)
                 return
             nxt = MODES[(MODES.index(new) + 1) % len(MODES)]
-            await self.overlay.toast(f"Fotos: {MODE_NAMES[new]} · ▼ {MODE_NAMES[nxt]}", 3000)
+            await self.overlay.toast(f"Fotos: {name_of(new)} · ▼ {name_of(nxt)}", 3000)
+        except BaseException:
+            await self.overlay.hide()
+            raise
+        finally:
+            self._switching = False
+            self._switch_until = time.monotonic() + 3
+
+    async def _fotos_order(self, f: activities_mod.PhotosActivity, want: str = "") -> None:
+        """2 en Fotos: cambia el orden de la presentación (al azar → de la más vieja a la más nueva → de la más nueva
+        a la más vieja → carpeta por carpeta), sigue desde la foto que se veía y queda elegido para las próximas."""
+        from ..apps.photos import ORDER_NAMES, ORDERS
+        if f.command or f.current_folder is None:
+            await self.toast("Con un visor propio ([apps.fotos] command) no se puede cambiar el orden", 3000)
+            return
+        new = want if want in ORDERS else f.next_order()
+        info = await f.photo_info()
+        start = info["path"] if info else None
+        old_order, mode = f.order, f.mode
+        f.set_order(new)
+        log.info("Fotos: orden «%s»", ORDER_NAMES[new])
+        self._switching = True
+        self._switch_until = time.monotonic() + 60
+        try:
+            await self.overlay.busy(f"Fotos: {ORDER_NAMES[new]}…")
+            await f.close()
+            ok = await f.open(f.current_folder, mode=mode, start=start)
+            await self.overlay.hide()
+            if not ok:
+                f.set_order(old_order or "")
+                await f.open(f.current_folder, mode=mode, start=start)  # se queda como estaba
+                await self.overlay.toast(f.fail_text or "No pude cambiar el orden", 3500)
+                return
+            await self.overlay.toast(f"Orden: {ORDER_NAMES[new]} · 2 {ORDER_NAMES[f.next_order()]}", 3000)
         except BaseException:
             await self.overlay.hide()
             raise

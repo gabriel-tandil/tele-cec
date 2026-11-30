@@ -530,6 +530,12 @@ class PhotoDates:
                 self._save()
                 self._unsaved = 0
 
+    def known(self, files: list[str]) -> dict[str, str]:
+        """Las fechas que ya se saben («AAAAMMDD»: la guardada o la del nombre), sin leer ningún archivo."""
+        with self._lock:
+            data = dict(self._load())
+        return {f: d for f in files if (d := data.get(f) or name_date(f) or "")}
+
     def years(self, files: list[str]) -> list[int]:
         """Los años de esas fotos (para decir «de 2014, 2017 y 2021»)."""
         with self._lock:

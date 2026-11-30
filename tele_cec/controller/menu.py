@@ -228,6 +228,63 @@ def _favorites_item(act: activities_mod.PhotosActivity, path: Path) -> dict:
     return item
 
 
+def _media_text(files: list[str], unit: tuple[str, str]) -> str:
+    """«120 fotos y 3 videos», «120 fotos», «3 videos»."""
+    videos = sum(1 for f in files if activities_mod.photos.is_video(f))
+    parts = [_plural(len(files) - videos, unit)] if len(files) > videos else []
+    if videos:
+        parts.append(_plural(videos, ("video", "videos")))
+    return " y ".join(parts)
+
+
+def _dates_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
+    """«📅 Por fecha» en la carpeta configurada: entra a los años."""
+    return {"kind": "dir", "path": str(root / activities_mod.photos.DATES_DIR),
+            "name": activities_mod.photos.DATES_DIR, "icon": "folder", "enabled": True, "current": False,
+            "sub": "Elegí el año y el mes"}
+
+
+def _date_entries(act: activities_mod.PhotosActivity, root: Path, year: int | None) -> list[dict]:
+    """«📅 Por fecha»: los años (el más nuevo primero) o, adentro de uno, «▶ Todo el año» y sus meses."""
+    photos = activities_mod.photos
+    buckets = act.date_buckets(root)
+    if buckets is None:
+        return [{"kind": "empty", "path": str(root), "name": "Todavía no se recorrió esta carpeta", "icon": "folder",
+                 "sub": "Abrí la presentación una vez y volvé", "enabled": False, "current": False}]
+    dates = photodates.dates()
+    busy = ""
+    if dates.busy():
+        done, total = dates.progress
+        busy = f" · buscando fechas ({100 * done // max(1, total)} %)"
+    items: list[dict] = []
+    if year is None:
+        years: dict[int, list[str]] = {}
+        for (y, _m), fs in buckets.items():
+            years.setdefault(y, []).extend(fs)
+        for y in sorted(years, reverse=True):
+            items.append({"kind": "dir", "path": str(root / photos.DATES_DIR / str(y)), "name": str(y),
+                          "icon": "folder", "sub": _media_text(years[y], act.unit), "enabled": True,
+                          "current": False})
+        if not items:
+            items.append({"kind": "empty", "path": str(root), "name": "No encontré fechas en estas fotos",
+                          "icon": "folder", "sub": "Ni en los nombres, ni en las fotos, ni en las carpetas" + busy,
+                          "enabled": False, "current": False})
+        elif busy:
+            items[0]["sub"] += busy
+        return items
+    months = {m: fs for (y, m), fs in buckets.items() if y == year}
+    every = [f for m in sorted(months) for f in months[m]]
+    items.append({"kind": "play", "mode": photos.date_mode(year), "path": str(root), "name": f"▶ Todo {year}",
+                  "icon": "media-playback-start", "enabled": bool(every), "current": False,
+                  "sub": (_media_text(every, act.unit) if every else f"No hay fotos de {year}") + busy})
+    for m in sorted(months):
+        name = photodates.MONTHS[m - 1].capitalize() if m else "Sin mes"
+        sub = _media_text(months[m], act.unit) + ("" if m else f" · se sabe que son de {year}, no el mes")
+        items.append({"kind": "play", "mode": photos.date_mode(year, m), "path": str(root), "name": f"▶ {name}",
+                      "icon": "media-playback-start", "enabled": True, "current": False, "sub": sub})
+    return items
+
+
 CONTINUE_MAX_ROOT = 20  # «Seguir viendo» en la lista de carpetas: todos (hasta este tope), del más reciente al más viejo
 CONTINUE_MAX_FOLDER = 3
 
@@ -889,6 +946,10 @@ class MenuMixin:
             return f"{act.name} · elegir carpeta", items
         if path == activities_mod.videos.FAVORITES_DIR and isinstance(act, activities_mod.VideosActivity):
             return f"{act.name} · ★ Favoritos", _video_favorite_items(act)
+        if isinstance(act, activities_mod.PhotosActivity) and not act.command:
+            by_date = activities_mod.photos.date_folder(path, act.roots())
+            if by_date is not None:  # «📅 Por fecha» (no es una carpeta de verdad)
+                return f"{act.name} · {self._picker_title(act, path)}", _date_entries(act, *by_date)
         pick = act.pick_files and not act.command  # los archivos, para elegir uno (Videos, Música)
         subfolders = activities_mod.list_subfolders(path)
         files = activities_mod.list_media(path, act.exts, limit=None)  # los de acá (sin las subcarpetas)
@@ -937,6 +998,7 @@ class MenuMixin:
                 items.append(today_item)
             if not act.command:
                 items.append(_favorites_item(act, path))
+                items.append(_dates_item(act, path))
         for d in subfolders:
             items.append({"kind": "dir", "path": str(d), "name": d.name, "icon": "folder", "sub": "",
                           "enabled": True, "current": False})

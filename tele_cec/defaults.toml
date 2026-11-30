@@ -531,6 +531,7 @@ UP = "fotos:zoom_in"          # ▲ = zoom (pausa la presentación; ver [keys.fo
 DOWN = "fotos:mode"           # ▼ = solo fotos → fotos y videos → solo videos (sigue desde la foto que se veía)
 SUB_PICTURE = "fotos:date"    # CC = la fecha de cada foto en una esquina (el día, el mes o el año: lo que se sepa)
 NUMBER1 = "fotos:favorite"    # 1 = ★ guardar la foto en Favoritas (otra vez: sacarla); se ven desde Carpetas ▸
+NUMBER2 = "fotos:order"       # 2 = el orden: al azar → de la más vieja → de la más nueva → carpeta por carpeta (queda elegido)
 
 [keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, OK acerca y Atrás aleja
 UP = "fotos:scroll:up"

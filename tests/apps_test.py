@@ -459,6 +459,7 @@ async def main() -> int:
     photodates_mod._dates.pause_s = 0.0  # sin la pausa entre fotos (en la Pi va de a poco)
     from tele_cec.apps import photos as photos_main
     photos_main.DATA_DIR = tmp / "datos"  # las fotos favoritas: no tocar las de verdad
+    photos_main.PhotosActivity._order_file = lambda self: tmp / "cache" / "fotos-orden"  # el orden (2): tampoco
     from tele_cec.apps import videos as videos_main
     videos_main.DATA_DIR = tmp / "datos"  # los videos favoritos: tampoco
     from tele_cec.apps import navegador as navegador_main
@@ -664,8 +665,8 @@ async def main() -> int:
     check(out == ["ov:toast:Sacada de Favoritas (0)"] and fotos.favorites() == [], f"otra vez 1 la saca: {out}")
     check(ctl.cfg.action_for("fotos_zoom", parse_key("NUMBER1"))[0] == "fotos:favorite"
           and ctl.cfg.action_for("tidal", parse_key("NUMBER1"))[0] == "music:like"
-          and ctl.cfg.action_for("fotos", parse_key("NUMBER2")) is None,
-          "también con zoom; el 1 es ★ también en Tidal; el 2 queda libre")
+          and ctl.cfg.action_for("fotos", parse_key("NUMBER2"))[0] == "fotos:order",
+          "también con zoom; el 1 es ★ también en Tidal; el 2 cambia el orden")
     await press("SELECT")
     fotos.current_folder = Path("/mnt/fotos-red")
     out = await press("F2_RED", "F4_YELLOW", "F1_BLUE")
@@ -3954,7 +3955,97 @@ echo '</mame>'
     check("--randomize" not in fargs and "--sort=filename" not in fargs,
           f"feh con la lista ya mezclada: la deja como viene (sin ordenarla por nombre): {fargs[-4:]}")
     pm.random_order = False
-    check("--sort=filename" in pm.default_args(tmp / "mix", tmp / "cache" / "x.lst"), "en orden: por nombre")
+    fargs = pm.default_args(tmp / "mix", tmp / "cache" / "x.lst")
+    check("--sort=filename" not in fargs and "--randomize" not in fargs,
+          "en orden: feh también la deja como viene (ya va en el orden elegido con 2)")
+    check("--sort=filename" in pm.default_args(tmp / "mix"), "sin la lista: por nombre")
+
+    print("Fotos: el orden (2) y «📅 Por fecha»")
+    pf_root = tmp / "porfecha"
+    (pf_root / "2020" / "11").mkdir(parents=True)
+    for n in ("IMG_20201130_185306.jpg", "VID_20201108_154412.3gp", "IMG_20201101_090000.jpg",
+              "VID-20201120-WA0001.mp4", "sin_fecha.png"):
+        (pf_root / "2020" / "11" / n).write_bytes(b"")
+    pd = activities_mod.PhotosActivity({"folders": [str(pf_root)]})
+    pd.list_file = lambda folder: tmp / "cache" / "porfecha.lst"  # type: ignore[method-assign]
+    pd.write_list(pf_root)
+    check(photos_mod.parse_date_mode("date:2015") == (2015, None) and photos_mod.parse_date_mode("date:2015-12")
+          == (2015, 12) and photos_mod.parse_date_mode("date:2015-0") == (2015, 0)
+          and photos_mod.parse_date_mode("date:2015-13") is None and photos_mod.parse_date_mode("photos") is None
+          and photos_mod.valid_mode("date:2015-3") and photos_mod.valid_mode("mixed")
+          and not photos_mod.valid_mode("date:hola"),
+          "los modos de «Por fecha»: date:AAAA, date:AAAA-M (0: sin mes); el celular también puede pedirlos")
+    check([photos_mod.mode_name(m) for m in ("date:2015", "date:2015-12", "date:2015-0", "mixed")]
+          == ["2015", "diciembre de 2015", "2015, sin mes", "fotos y videos"], "cómo se llaman")
+    allm = pd.mode_files(pf_root, "mixed")
+    check(names(pd.date_sort(allm)) == ["sin_fecha.png", "IMG_20201101_090000.jpg", "VID_20201108_154412.3gp",
+                                        "VID-20201120-WA0001.mp4", "IMG_20201130_185306.jpg"],
+          f"por fecha (la del nombre; sin fecha en el nombre, la de la carpeta 2020/11): {names(pd.date_sort(allm))}")
+    check(names(pd.date_sort(allm, newest=True))[0] == "IMG_20201130_185306.jpg", "y de la más nueva a la más vieja")
+    real_order = pd.order
+    try:
+        pd.order = None
+        got = pd.arrange(list(allm), "mixed")
+        check(pd.order_now == "folder" and not pd.random_order and got == allm,
+              "sin elegir con 2: el de siempre (una carpeta sola: carpeta por carpeta)")
+        got = pd.arrange(list(allm), "date:2020-11")
+        check(pd.order_now == "oldest" and names(got)[1] == "IMG_20201101_090000.jpg",
+              "«Por fecha», sin elegir: de la más vieja a la más nueva")
+        pd.set_order("newest")
+        check((tmp / "cache" / "fotos-orden").read_text().strip() == "newest" and pd._load_order() == "newest",
+              "lo elegido con 2 queda guardado para las próximas veces")
+        got = pd.arrange(list(allm), "mixed")
+        check(pd.order_now == "newest" and names(got)[0] == "IMG_20201130_185306.jpg" and pd.next_order() == "folder",
+              f"y se usa en todos los modos; 2 otra vez: carpeta por carpeta ({names(got)[:2]})")
+        pd.set_order("random")
+        pd.arrange(list(allm), "mixed")
+        check(pd.random_order and pd.next_order() == "oldest", "al azar (después: de la más vieja)")
+        pd.set_order("folder")
+        pd.arrange(list(allm), "favorites")
+        check(pd.order_now == "folder" and pd.next_order() == "random", "carpeta por carpeta → al azar (vuelve a empezar)")
+    finally:
+        pd.set_order(real_order or "")
+    buckets = pd.date_buckets(pf_root)
+    check(buckets is not None and list(buckets) == [(2020, 11)] and len(buckets[(2020, 11)]) == 5,
+          f"los años y meses de la lista guardada: {buckets and {k: len(v) for k, v in buckets.items()}}")
+    check(len(pd.date_files(pf_root, 2020, 11)) == 5 and len(pd.date_files(pf_root, 2020, None)) == 5
+          and pd.date_files(pf_root, 2019, None) == [], "los de un mes, los de un año, y de otro año ninguno")
+    real_fotos_d = ctl.activities["fotos"]
+    ctl.activities["fotos"] = pd
+    try:
+        root = pd.roots()[0]
+        rows = ctl._picker_entries("fotos", root)[1]
+        row = next((r for r in rows if r["name"] == photos_mod.DATES_DIR), None)
+        check(row is not None and row["kind"] == "dir" and row["path"] == str(root / photos_mod.DATES_DIR),
+              f"en la carpeta configurada está «📅 Por fecha»: {row}")
+        title, rows = ctl._picker_entries("fotos", root / photos_mod.DATES_DIR)
+        check([r["name"] for r in rows] == ["2020"] and rows[0]["sub"] == "3 fotos y 2 videos"
+              and title.endswith("› " + photos_mod.DATES_DIR), f"adentro, los años: {title} {rows}")
+        title, rows = ctl._picker_entries("fotos", Path(rows[0]["path"]))
+        check([(r["name"], r.get("mode")) for r in rows] == [("▶ Todo 2020", "date:2020"), ("▶ Noviembre", "date:2020-11")]
+              and all(r["path"] == str(root) for r in rows), f"y en un año, todo el año y sus meses: {rows}")
+        check(photos_mod.date_folder(root / "2020", pd.roots()) is None
+              and photos_mod.date_folder(root / photos_mod.DATES_DIR / "x", pd.roots()) is None,
+              "una carpeta de verdad no es «Por fecha»")
+        opened_d: list = []
+
+        async def fake_open_mpv_d(files, start):
+            opened_d.extend(files)
+            return True
+        real_om, real_which_d = pd._open_mpv, photos_mod.shutil.which
+        pd._open_mpv = fake_open_mpv_d  # type: ignore[method-assign]
+        photos_mod.shutil.which = lambda name: "/usr/bin/" + name
+        try:
+            pd.order = None
+            ok = await pd.open(root, mode="date:2020-11")
+            check(ok and pd.mode == "date:2020-11" and names(opened_d)[:2] == ["sin_fecha.png", "IMG_20201101_090000.jpg"],
+                  f"abrir un mes: sus fotos y videos, de la más vieja: {names(opened_d)}")
+            ok = await pd.open(root, mode="date:2019")
+            check(not ok and pd.fail_text == "No hay fotos de 2019", f"un año sin fotos lo dice: {pd.fail_text}")
+        finally:
+            pd._open_mpv, photos_mod.shutil.which = real_om, real_which_d  # type: ignore[method-assign]
+    finally:
+        ctl.activities["fotos"] = real_fotos_d
 
     class FakeMpv:
         def __init__(self):

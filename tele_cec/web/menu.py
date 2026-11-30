@@ -140,6 +140,10 @@ class MenuWeb:
             path = Path(folder).resolve()
         except (OSError, RuntimeError):
             return None
+        if isinstance(act, activities_mod.PhotosActivity) and not act.command:
+            unresolved = Path(folder)  # «📅 Por fecha» no existe: no se puede resolver
+            if activities_mod.photos.date_folder(unresolved, act.roots()) is not None:
+                return unresolved
         for root in act.roots():
             try:
                 path.relative_to(Path(root).resolve())

@@ -10,6 +10,10 @@ Tres modos (▼ pasa de uno a otro mientras se mira, y se pueden elegir en «Car
 Si la carpeta tiene subcarpetas con fotos o videos (los años, los viajes…), la presentación va en orden aleatorio en
 los tres modos (también con [apps.fotos] shuffle = true); al cambiar de modo con ▼ sigue desde la foto que se veía.
 «Un día como hoy» también va al azar (con [apps.fotos] today_shuffle = false, del año más viejo al más nuevo).
+El orden (2 en el control, mientras se mira): al azar → de la más vieja a la más nueva → de la más nueva a la más vieja
+→ carpeta por carpeta; sigue desde la foto que se veía y queda elegido para las próximas veces (en todos los modos).
+«📅 Por fecha» (en Carpetas ▸): las fotos y videos de un año o de un mes, con la fecha que se sepa (del nombre, de la
+foto o de las carpetas), de la más vieja a la más nueva (salvo que se haya elegido otro orden con 2).
 La fecha de cada foto en una esquina (CC en el control, con mpv): el día, o el mes, o el año, según lo que se sepa
 (del nombre, de la foto o de las carpetas). Queda prendida o apagada para las próximas veces.
 Favoritas (1 en el control): guarda la foto que se ve en una lista (~/.local/share/tele-cec/fotos-favoritas.txt);
@@ -44,7 +48,14 @@ from .mpv import SCRIPTS, Mpv, base_args, mpv_pids
 MODES = ("photos", "mixed", "videos")   # los que pasa ▼
 TODAY = "today"                          # «Un día como hoy»: las fotos de esta fecha en otros años
 FAVORITES = "favorites"                  # «★ Favoritas»: las guardadas con 1
+DATE = "date"                            # «📅 Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes)
 ALL_MODES = MODES + (TODAY, FAVORITES)
+DATES_DIR = "📅 Por fecha"   # la carpeta (que no existe) de los años y los meses, adentro de cada carpeta configurada
+ORDERS = ("random", "oldest", "newest", "folder")   # los que pasa 2
+ORDER_NAMES = {"random": "al azar", "oldest": "de la más vieja a la más nueva",
+               "newest": "de la más nueva a la más vieja", "folder": "carpeta por carpeta",
+               "saved": "en el orden en que se guardaron"}   # (Favoritas, sin elegir con 2)
+ORDER_FILE = "fotos-orden"   # en ~/.cache/tele-cec: el último elegido con 2 (sin el archivo: el de siempre)
 FAVORITES_FILE = "fotos-favoritas.txt"   # en ~/.local/share/tele-cec: una ruta por línea, en el orden en que se guardaron
 TODAY_SPREAD = 3        # si no hay de este día exacto: esta semana (± 3 días) en otros años
 REFRESH_EVERY_S = 600   # la lista guardada se vuelve a recorrer (en segundo plano) como mucho cada 10 minutos
@@ -64,6 +75,49 @@ def _date_key(path: str) -> tuple[str, str]:
 
 def is_video(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in VIDEO_EXT
+
+
+def date_mode(year: int, month: int | None = None) -> str:
+    """El modo de «📅 Por fecha»: el año entero (month None), un mes (1-12) o las de ese año sin mes (0)."""
+    return f"{DATE}:{year}" if month is None else f"{DATE}:{year}-{month}"
+
+
+def parse_date_mode(mode: str | None) -> tuple[int, int | None] | None:
+    """(año, mes) de «date:2015-12» (mes None: el año entero; 0: sin mes); None si no es de «Por fecha»."""
+    m = re.fullmatch(DATE + r":((?:19|20)\d{2})(?:-(\d{1,2}))?", mode or "")
+    if not m or (m.group(2) is not None and int(m.group(2)) > 12):
+        return None
+    return int(m.group(1)), (int(m.group(2)) if m.group(2) is not None else None)
+
+
+def valid_mode(mode: str | None) -> bool:
+    return mode in ALL_MODES or parse_date_mode(mode) is not None
+
+
+def mode_name(mode: str) -> str:
+    """«solo fotos», «favoritas», «2015», «diciembre de 2015», «2015, sin mes»."""
+    dm = parse_date_mode(mode)
+    if dm is None:
+        return MODE_NAMES.get(mode, mode)
+    year, month = dm
+    if month is None:
+        return str(year)
+    return f"{photodates.MONTHS[month - 1]} de {year}" if month else f"{year}, sin mes"
+
+
+def date_folder(path: Path, roots: list[Path]) -> tuple[Path, int | None] | None:
+    """(carpeta configurada, año) si `path` es «📅 Por fecha» (año None) o uno de sus años; si no, None."""
+    for root in roots:
+        try:
+            rel = path.relative_to(root).parts
+        except ValueError:
+            continue
+        if rel[:1] != (DATES_DIR,) or len(rel) > 2:
+            return None
+        if len(rel) == 1:
+            return root, None
+        return (root, int(rel[1])) if re.fullmatch(r"(?:19|20)\d{2}", rel[1]) else None
+    return None
 
 log = logging.getLogger("actividades")
 
@@ -109,6 +163,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.show_date = self._load_show_date()   # la fecha de cada foto en una esquina (CC en el control)
         self._corner_path = ""      # de qué foto es lo que dice la esquina
         self._favorites: list[str] | None = None   # las guardadas con 1 (ver favorites.py)
+        self.order: str | None = self._load_order()   # el elegido con 2 (None: el de siempre, según el modo)
+        self.order_now = "random"   # el que tiene la presentación abierta
+        self._buckets: tuple[tuple, dict[tuple[int, int], list[str]]] | None = None   # «Por fecha» (ver date_buckets)
         self.reset_view()
 
     def favorites_file(self) -> Path:  # las favoritas (1 en el control): ver favorites.py
@@ -133,6 +190,107 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         except OSError as exc:
             log.warning("Fotos: no pude guardar si va la fecha en la esquina (%s)", exc)
 
+    # ------------------------------------------------------------ el orden (2 en el control)
+    def _order_file(self) -> Path:
+        return LOG_DIR / ORDER_FILE
+
+    def _load_order(self) -> str | None:
+        """Lo último que se eligió con 2 (o [apps.fotos] order; None: el de siempre)."""
+        try:
+            got = self._order_file().read_text("utf-8").strip()
+        except OSError:
+            got = str(self.cfg.get("order") or "")
+        return got if got in ORDERS else None
+
+    def set_order(self, order: str) -> None:
+        self.order = order if order in ORDERS else None
+        f = self._order_file()
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(f"{self.order or ''}\n", "utf-8")
+        except OSError as exc:
+            log.warning("Fotos: no pude guardar el orden (%s)", exc)
+
+    def next_order(self) -> str:
+        """El que sigue al de la presentación abierta (2 en el control)."""
+        return ORDERS[(ORDERS.index(self.order_now) + 1) % len(ORDERS)] if self.order_now in ORDERS else ORDERS[0]
+
+    def default_order(self, mode: str, files: list[str]) -> str:
+        """El de siempre (sin elegir con 2): al azar si las fotos están en varias carpetas (o con shuffle = true),
+        si no carpeta por carpeta; «Un día como hoy» al azar (o del año más viejo, con today_shuffle = false);
+        «Por fecha», de la más vieja; Favoritas, en el orden en que se guardaron (al azar solo con shuffle = true)."""
+        if mode == TODAY:
+            return "random" if self.cfg.get("today_shuffle", True) else "oldest"
+        if mode == FAVORITES:
+            return "random" if self.shuffle else "saved"
+        if parse_date_mode(mode):
+            return "oldest"
+        return "random" if self.shuffled_order(files) else "folder"
+
+    def date_sort(self, files: list[str], newest: bool = False) -> list[str]:
+        """Por la fecha que se sepa (del nombre, de la foto o de las carpetas); las que no tienen fecha, al final."""
+        known = photodates.dates().known(files)
+        dated, undated = [], []
+        for f in files:
+            parts = photodates.date_parts(f, known.get(f))
+            if parts is None:
+                undated.append(f)
+            else:
+                dated.append(((parts[0], parts[1] or 0, parts[2] or 0, _date_key(f)), f))
+        dated.sort(key=lambda kf: kf[0], reverse=newest)
+        return [f for _k, f in dated] + undated
+
+    def arrange(self, files: list[str], mode: str) -> list[str]:
+        """Ordena la presentación según el orden elegido (o el de siempre para ese modo): deja order_now y
+        random_order (la mezcla la hace open, para empezar por la foto que se veía)."""
+        order = self.order or self.default_order(mode, files)
+        if len(files) < 2:
+            order = self.order or "folder"
+        self.order_now = order
+        self.random_order = order == "random" and len(files) > 1
+        if order in ("oldest", "newest"):
+            return self.date_sort(files, newest=order == "newest")
+        if order == "folder" and mode not in MODES:  # (en los otros modos mode_files ya viene carpeta por carpeta)
+            out: list[str] = []
+            by_dir: dict[str, list[str]] = {}
+            for f in files:
+                by_dir.setdefault(os.path.dirname(f), []).append(f)
+            for d in sorted(by_dir):
+                out += sorted(by_dir[d], key=_date_key)
+            return out
+        return files  # al azar (open la mezcla), carpeta por carpeta (mode_files ya viene así) o como se guardaron
+
+    # ------------------------------------------------------------ «📅 Por fecha»
+    def date_buckets(self, folder: Path) -> dict[tuple[int, int], list[str]] | None:
+        """{(año, mes): archivos} de la lista guardada (mes 0: se sabe el año pero no el mes); las de un rango de
+        años («1980-2000») o sin fecha no entran. None si la carpeta todavía no se recorrió. Sin mpv, solo fotos."""
+        lst = self.list_file(folder)
+        try:
+            mtime = lst.stat().st_mtime
+            files = [ln for ln in lst.read_text(encoding="utf-8").splitlines() if ln]
+        except OSError:
+            return None
+        if not self.use_mpv(DATE):
+            files = [f for f in files if os.path.splitext(f)[1].lower() in self.exts]
+        known = photodates.dates().known(files)
+        stamp = (str(folder), mtime, len(files), len(known))  # se rehace si cambió la lista o se supieron más fechas
+        if self._buckets is not None and self._buckets[0] == stamp:
+            return self._buckets[1]
+        out: dict[tuple[int, int], list[str]] = {}
+        for f in files:
+            parts = photodates.date_parts(f, known.get(f))
+            if parts is None or parts[3]:
+                continue
+            out.setdefault((parts[0], parts[1] or 0), []).append(f)
+        self._buckets = (stamp, out)
+        return out
+
+    def date_files(self, folder: Path, year: int, month: int | None) -> list[str]:
+        """Los archivos de ese año (month None) o de ese mes (0: los de ese año sin mes)."""
+        buckets = self.date_buckets(folder) or {}
+        return [f for (y, m), fs in sorted(buckets.items()) if y == year and (month is None or m == month)
+                for f in fs]
+
     def _corner_on(self) -> bool:
         return self.show_date or self._show_year
 
@@ -151,7 +309,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     def use_mpv(self, mode: str) -> bool:
         """mpv para todo (la placa de video achica, hace zoom y mueve la foto); feh solo para «solo fotos» si se
         eligió ([apps.fotos] viewer = "feh") o si no está mpv."""
-        if mode in (TODAY, FAVORITES):  # con los videos (de ese día, o guardados), si hay mpv
+        if mode in (TODAY, FAVORITES, DATE) or parse_date_mode(mode):  # con los videos (de ese día, guardados…), si hay mpv
             return bool(shutil.which("mpv"))
         if mode != "photos":
             return True
@@ -183,8 +341,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         if self.cfg.get("zoom_step"):
             args += ["--zoom-step", f"{float(self.cfg['zoom_step']):g}"]
         # Sin --auto-rotate: con Imlib2 ≥ 1.7.5 (Debian trixie) las fotos ya salen derechas según el EXIF.
-        if filelist is None or not self.random_order:  # la lista ya mezclada va tal cual
-            args.append("--randomize" if self.shuffle or self.random_order else "--sort=filename")
+        if filelist is None:  # con la lista: ya va en el orden elegido (o mezclada)
+            args.append("--randomize" if self.shuffle else "--sort=filename")
         if filelist is not None:
             return args + ["--filelist", str(filelist)]
         return args + ["--recursive", str(folder)]
@@ -270,7 +428,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         por el que empezar (al cambiar de modo, la foto que se estaba viendo: se sigue desde ahí)."""
         self.reset_view()
         self.fail_text = ""
-        mode = mode if mode in ALL_MODES else "photos"
+        dm = parse_date_mode(mode)
+        mode = mode if mode in ALL_MODES or dm else "photos"
         if self.command:
             return await super().open(folder)
         if folder is None:
@@ -278,9 +437,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         if folder is None:
             log.warning("%s: no hay contenido en %s", self.name, ", ".join(map(str, self.folders)) or "(sin carpetas)")
             return False
-        if mode not in ("photos", TODAY, FAVORITES) and not shutil.which("mpv"):
+        if mode in ("mixed", "videos") and not shutil.which("mpv"):
             self.fail_text = "Para ver videos falta mpv (sudo apt install mpv)"
-            log.warning("Fotos: falta mpv para «%s»", MODE_NAMES[mode])
+            log.warning("Fotos: falta mpv para «%s»", mode_name(mode))
             return False
         saved = self.list_file(folder)
         had_list = saved.is_file() and saved.stat().st_size > 0
@@ -292,28 +451,26 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             files, _spread = await asyncio.to_thread(self.today_files, folder)
         elif mode == FAVORITES:
             files = await asyncio.to_thread(self.favorite_files, folder)
+        elif dm:
+            files = await asyncio.to_thread(self.date_files, folder, *dm)
         else:
             files = await asyncio.to_thread(self.mode_files, folder, mode)
         if not files:
-            log.warning("Fotos: no hay archivos para «%s» en %s", MODE_NAMES[mode], describe_folder(folder))
+            log.warning("Fotos: no hay archivos para «%s» en %s", mode_name(mode), describe_folder(folder))
             self.fail_text = {"photos": "No hay fotos en esta carpeta", "videos": "No hay videos en esta carpeta",
                               "mixed": "No hay fotos ni videos en esta carpeta",
                               TODAY: "No hay fotos de esta fecha en otros años",
-                              FAVORITES: "Todavía no hay favoritas: 2 guarda la foto que se está viendo"}[mode]
+                              FAVORITES: "Todavía no hay favoritas: 1 guarda la foto que se está viendo"
+                              }.get(mode, f"No hay fotos de {mode_name(mode)}")
             return False
-        if mode == TODAY:  # un día como hoy: al azar (o año por año, con today_shuffle = false)
-            self.random_order = bool(self.cfg.get("today_shuffle", True)) and len(files) > 1
-        elif mode == FAVORITES:  # en el orden en que se guardaron (al azar solo con shuffle = true)
-            self.random_order = self.shuffle and len(files) > 1
-        else:
-            self.random_order = self.shuffled_order(files)
+        files = await asyncio.to_thread(self.arrange, files, mode)  # el orden elegido con 2 (o el de siempre)
         self._show_year = mode == TODAY
         if self.random_order:
             files, start = self.shuffle_from(files, start)
         ok = await (self._open_mpv(files, start) if self.use_mpv(mode) else self._open_feh(folder, files, start))
         if ok:
             self.current_folder, self.mode = folder, mode
-            log.info("Fotos: %s (%s)", describe_folder(folder), MODE_NAMES[mode])
+            log.info("Fotos: %s (%s, %s)", describe_folder(folder), mode_name(mode), ORDER_NAMES.get(self.order_now))
         if ok and had_list:
             self._refresh_later(folder)
         return ok
