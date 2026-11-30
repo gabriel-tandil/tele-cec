@@ -36,6 +36,9 @@ def icon_url(icon: str) -> str:
     return f"/icons/{icon}" if icon.endswith(".svg") and (ICONS / icon).is_file() else ""
 
 
+PHOTO_PREVIEW = 150   # cuántas miniaturas manda al celular un filtro de Fotos
+
+
 class MenuWeb:
     def __init__(self, ctl: Controller, launch):
         self.ctl = ctl
@@ -180,53 +183,47 @@ class MenuWeb:
                            "fav": bool(it.get("fav"))}
                           for it in items]}
 
-    async def dates(self, query: dict[str, str]) -> dict[str, Any]:
-        """«Por fecha» de Fotos: de qué años hay fotos en esa carpeta y, con `mode` («date:2015-3..2020-6»), qué
-        fechas son y cuántas fotos y videos hay."""
+    async def photo_filter(self, query: dict[str, str]) -> dict[str, Any]:
+        """Fotos filtradas en una carpeta configurada (texto, fechas y qué se ve, juntos): sin `mode`, lo que hace
+        falta para elegir (de qué años hay fotos, si está el buscador, las últimas búsquedas; lo empieza a cargar);
+        con `mode` («filter:…»), cuántas hay, las primeras (para verlas en miniatura) y el modo para la TV."""
         act = self.ctl.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or act.command:
             return {"error": "no hay Fotos"}
         root = self.allowed_folder("fotos", query.get("path", ""))
         if root is None or not root.is_dir():
             return {"error": "esa carpeta no está entre las configuradas"}
-        years = await asyncio.to_thread(act.date_years, root)
-        if years is None:
-            buckets = await asyncio.to_thread(act.date_buckets, root)
-            return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
-                    if buckets is None else "No encontré fechas en estas fotos"}
-        out: dict[str, Any] = {"title": f"{act.name} · {activities_mod.photos.DATES_DIR}", "path": str(root),
-                               "years": list(years), "months": list(photodates.MONTHS)}
-        dm = activities_mod.photos.parse_date_mode(query.get("mode"))
-        if dm:
-            from ..controller.menu import dates_summary  # noqa: PLC0415
-            what, count, total = await asyncio.to_thread(dates_summary, act, root, *dm)
-            out.update(what=what, count=count, total=total, mode=activities_mod.photos.date_mode(*dm))
-        return out
-
-    async def search(self, query: dict[str, str]) -> dict[str, Any]:
-        """Buscar fotos por texto en una carpeta configurada: sin `q`, si está el buscador (y lo empieza a cargar)
-        y las últimas búsquedas; con `q`, lo encontrado (del más parecido al menos) y el modo para verlo en la TV."""
-        act = self.ctl.activities.get("fotos")
-        if not isinstance(act, activities_mod.PhotosActivity) or act.command:
-            return {"error": "no hay Fotos"}
-        if not act.searcher.installed():
+        photos = activities_mod.photos
+        if not query.get("mode"):
+            years = await asyncio.to_thread(act.date_years, root)
+            searching = act.searcher.installed()
+            if searching:
+                act.searcher.warm()
+            if years is None and not searching:
+                buckets = await asyncio.to_thread(act.date_buckets, root)
+                return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
+                        if buckets is None else "No encontré fechas en estas fotos"}
+            return {"title": f"{act.name} · Buscar y filtrar", "path": str(root),
+                    "years": list(years) if years else None, "months": list(photodates.MONTHS),
+                    "search": searching, "status": act.searcher.status() if searching else "",
+                    "history": await asyncio.to_thread(photosearch_mod.history) if searching else []}
+        flt = photos.parse_filter(query.get("mode"))
+        if flt is None:
+            return {"error": "Elegí fechas o escribí qué buscar"}
+        if flt.q and not act.searcher.installed():
             return {"error": act.searcher.missing_text()}
-        root = self.allowed_folder("fotos", query.get("path", ""))
-        if root is None or not root.is_dir():
-            return {"error": "esa carpeta no está entre las configuradas"}
-        q = " ".join(str(query.get("q") or "").split())[:200]
-        if not q:
-            act.searcher.warm()
-            return {"title": f"{act.name} · Buscar", "status": act.searcher.status(),
-                    "history": await asyncio.to_thread(photosearch_mod.history)}
-        files = await act.search_files(root, q)
+        files = await act.filter_files(root, flt)
         if files is None:
             return {"error": act.searcher.error or "No pude buscar"}
-        await asyncio.to_thread(photosearch_mod.remember, q)
-        en, _n = act.search_found.get(q, ("", 0))
-        return {"q": q, "en": en, "total": len(files), "mode": activities_mod.photos.search_mode(q),
-                "items": [{"path": f, "name": Path(f).name, "video": activities_mod.photos.is_video(f)}
-                          for f in files]}
+        if flt.q:
+            await asyncio.to_thread(photosearch_mod.remember, flt.q)
+        else:
+            files = await asyncio.to_thread(act.date_sort, files)  # de la más vieja (como en la TV, sin elegir con 2)
+        videos = sum(1 for f in files if photos.is_video(f))
+        from ..controller.menu import _count_text  # noqa: PLC0415
+        return {"what": flt.name(), "mode": flt.mode(), "total": len(files),
+                "count": _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt),
+                "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in files[:PHOTO_PREVIEW]]}
 
     # ---------------------------------------------------------------- Radio
     async def radio(self) -> dict[str, Any]:

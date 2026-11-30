@@ -239,10 +239,8 @@ class WebRemote:
                 return _json(await self.menu.items())
             if path == "/api/folders":
                 return _json(await self.menu.folders(query))
-            if path == "/api/fotos/fechas":  # «Por fecha»: los años y cuántas fotos hay entre dos fechas
-                return _json(await self.menu.dates(query))
-            if path == "/api/fotos/buscar":  # buscar por texto (sin q: si está el buscador y las últimas búsquedas)
-                return _json(await self.menu.search(query))
+            if path == "/api/fotos/filtro":  # buscar y filtrar: texto, fechas y fotos/videos (sin mode: para elegir)
+                return _json(await self.menu.photo_filter(query))
             if path == "/api/fotos/miniatura":  # una foto (o un cuadro de un video) chiquita, para los resultados
                 return await self.photo_thumb(query)
             if path == "/api/games":

@@ -750,6 +750,7 @@ zoom_step = 25                       # % que acerca o aleja cada paso de zoom
 search_dir = ""                      # buscar por texto (4, o «Buscar» en Carpetas): el índice de rclip y los
                                      # modelos ("" = ~/.local/share/tele-cec/buscador; ver apps/photosearch.py)
 search_results = 80                  # cuántas fotos muestra una búsqueda (de la más parecida a la menos)
+show_filter = true                   # con fechas o una búsqueda: arriba a la izquierda, qué se está filtrando
 command = []                         # otro visor en vez de feh ({carpeta} = la carpeta elegida)
 
 [apps.juegos]                        # Juegos: las ROMs de MAME (ver README → Juegos)

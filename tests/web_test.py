@@ -1072,25 +1072,18 @@ async def main() -> int:
             r = json.loads(body)
             check(any(it["kind"] == "dates" and it["path"] == str(tmp_r) for it in r.get("items", [])),
                   f"en la carpeta configurada está «Por fecha»: {r}")
-            _, _, body = await http(port, "GET", "/api/fotos/fechas?" + up.urlencode({"path": str(tmp_r)}))
+            fl = "/api/fotos/filtro?"
+            _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r)}))
             r = json.loads(body)
-            check(("years" in r and len(r["months"]) == 12) or "error" in r, f"los años de las fotos (o por qué no): {r}")
-            if "years" in r:
-                y = r["years"][1]
-                _, _, body = await http(port, "GET", "/api/fotos/fechas?" + up.urlencode(
-                    {"path": str(tmp_r), "mode": f"date:{y}"}))
-                r2 = json.loads(body)
-                check(r2.get("what") == str(y) and r2.get("total", 0) > 0 and r2.get("mode") == f"date:{y}",
-                      f"cuántas hay en esas fechas: {r2}")
-            _, _, body = await http(port, "GET", "/api/fotos/fechas?" + up.urlencode({"path": "/etc"}))
+            check(("months" in r and "search" in r) or "error" in r,
+                  f"buscar y filtrar: de qué años hay fotos y si está el buscador (o por qué no): {r}")
+            _, _, body = await http(port, "GET", fl + up.urlencode({"path": "/etc"}))
             check("error" in json.loads(body), "una carpeta que no es de Fotos: no")
-            print("Fotos: buscar por texto desde el celular")
-            _, _, body = await http(port, "GET", "/api/fotos/buscar?" + up.urlencode({"path": str(tmp_r)}))
+            _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:kind=photos"}))
+            check(json.loads(body).get("error") == "Elegí fechas o escribí qué buscar", "sin fechas ni texto: lo pide")
+            _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:q=perro"}))
             r = json.loads(body)
-            check(("status" in r and "history" in r) or "Falta el buscador" in r.get("error", ""),
-                  f"sin q: si está el buscador (y las últimas búsquedas), o qué falta: {r}")
-            _, _, body = await http(port, "GET", "/api/fotos/buscar?" + up.urlencode({"path": "/etc", "q": "x"}))
-            check("error" in json.loads(body), "fuera de las carpetas de Fotos: no")
+            check("Falta el buscador" in r.get("error", "") or "total" in r, f"con texto sin el buscador: lo dice: {r}")
             st_, _, _ = await http(port, "GET", "/api/fotos/miniatura?" + up.urlencode({"p": "/etc/passwd"}))
             check(st_ == 404, f"miniatura de algo que no es de Fotos: 404 ({st_})")
             check(server.valid_mode("search:mixed:perro") and not server.valid_mode("search:otra:perro"),

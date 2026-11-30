@@ -3990,11 +3990,14 @@ echo '</mame>'
           and not photos_mod.valid_mode("date:hola"),
           "los modos de «Por fecha»: date:AAAA[-M][..AAAA[-M]]; el celular también puede pedirlos")
     check(pm_("date:2015-3..2016:videos") == ((2015, 3), (2016, 12)) and photos_mod.date_kind("date:2015:videos") == "videos"
-          and photos_mod.date_kind("date:2015") == "mixed" and photos_mod.date_mode((2015, 3), kind="photos") == "date:2015-3:photos"
-          and photos_mod.mode_name("date:2015:videos") == "2015, solo videos" and photos_mod.valid_mode("date:2015:photos"),
-          "con qué se ve de esas fechas (▼): date:…:photos / :videos")
-    check(photos_mod.date_mode((2015, 3)) == "date:2015-3" and photos_mod.date_mode((2015, 1), (2015, 12)) == "date:2015-1..2015-12"
-          and photos_mod.date_mode((1990, 0), (2005, 6)) == "date:1990..2005-6", "y al revés")
+          and photos_mod.date_kind("date:2015") == "mixed" and photos_mod.date_mode((2015, 3), kind="photos")
+          == "filter:kind=photos&date=2015-3"
+          and photos_mod.mode_name("date:2015:videos") == "2015 · solo videos" and photos_mod.valid_mode("date:2015:photos"),
+          "con qué se ve de esas fechas (▼): los de antes (date:…:photos) se siguen entendiendo")
+    check(photos_mod.date_mode((2015, 3)) == "filter:date=2015-3" and photos_mod.date_mode((2015, 1), (2015, 12))
+          == "filter:date=2015" and photos_mod.date_mode((1990, 1), (2005, 6)) == "filter:date=1990..2005-6"
+          and photos_mod.date_mode((2015, 3), (2015, 12)) == "filter:date=2015-3..2015",
+          "y al revés: filter:date=… (lo más corto)")
     check([photos_mod.mode_name(m) for m in ("date:2015", "date:2015-12", "date:1990..2005", "date:2015-3..2015-6",
                                              "date:2015-3..2020-6", "mixed")]
           == ["2015", "diciembre de 2015", "1990 a 2005", "marzo a junio de 2015", "marzo de 2015 a junio de 2020",
@@ -4099,7 +4102,7 @@ echo '</mame>'
             await asyncio.sleep(0)
         finally:
             ctl._menu_switch = real_sw  # type: ignore[method-assign]
-        check(switched and switched[0]["mode"] == "date:2018-11..2020-12" and switched[0]["folder"] == str(root),
+        check(switched and switched[0]["mode"] == "filter:date=2018-11..2020" and switched[0]["folder"] == str(root),
               f"OK: abre la presentación de esas fechas: {switched}")
         ctl._menu_open, ctl._menu_mode = False, "activities"
         await ov.hide()  # el «Abriendo…» (la presentación no se abrió de verdad)
@@ -4131,7 +4134,7 @@ echo '</mame>'
         try:
             pd.order = None
             ok = await pd.open(root, mode="date:2020-11")
-            check(ok and pd.mode == "date:2020-11" and names(opened_d)[:2] == ["sin_fecha.png", "IMG_20201101_090000.jpg"],
+            check(ok and pd.mode == "filter:date=2020-11" and names(opened_d)[:2] == ["sin_fecha.png", "IMG_20201101_090000.jpg"],
                   f"abrir un mes: sus fotos y videos, de la más vieja: {names(opened_d)}")
             opened_d.clear()
             ok = await pd.open(root, mode="date:2020-11:videos")
@@ -4162,7 +4165,7 @@ echo '</mame>'
                     await ctl._fotos_cycle(pd)
             finally:
                 pd.close, pd.open, pd.photo_info = real_close, real_open_, real_info  # type: ignore[method-assign]
-            check(seen_modes == ["date:2020-11:videos", "date:2020-11:photos", "date:2020-11"],
+            check(seen_modes == ["filter:kind=videos&date=2020-11", "filter:kind=photos&date=2020-11", "filter:date=2020-11"],
                   f"▼ en «Por fecha»: solo videos → solo fotos → fotos y videos, siempre noviembre de 2020: {seen_modes}")
             ok = await pd.open(root, mode="date:2019")
             check(not ok and pd.fail_text == "No hay fotos de 2019", f"un año sin fotos lo dice: {pd.fail_text}")
@@ -4252,9 +4255,9 @@ echo '</mame>'
     check(photos_mod.parse_search_mode("search:mixed:perro en  la playa") == ("mixed", "perro en la playa")
           and photos_mod.parse_search_mode("search:videos:a:b") == ("videos", "a:b")
           and photos_mod.parse_search_mode("search:mixed: ") is None and photos_mod.valid_mode("search:photos:nieve")
-          and photos_mod.search_mode("nieve", "videos") == "search:videos:nieve"
-          and photos_mod.mode_name("search:videos:nieve") == "«nieve», solo videos"
-          and photos_mod.with_kind("search:mixed:nieve", "photos") == "search:photos:nieve"
+          and photos_mod.search_mode("nieve", "videos") == "filter:kind=videos&q=nieve"
+          and photos_mod.mode_name("search:videos:nieve") == "«nieve» · solo videos"
+          and photos_mod.with_kind("search:mixed:nieve", "photos") == "filter:kind=photos&q=nieve"
           and photos_mod.mode_kind("search:videos:x") == "videos" and photos_mod.mode_kind("mixed") is None,
           "el modo de una búsqueda: search:qué se ve:lo buscado")
     sdir = tmp / "buscador"
@@ -4298,16 +4301,49 @@ echo '</mame>'
         pd._open_mpv = fake_open_mpv_s  # type: ignore[method-assign]
         photos_mod.shutil.which = lambda name: "/usr/bin/" + name
         try:
-            pd.order = "random"
+            pd.order = None
             ok = await pd.open(pf_root, mode="search:mixed:playa")
-            check(ok and opened_s == [sfiles[0], sfiles[2], sfiles[3]] and pd.order_now == "saved",
-                  f"abrir una búsqueda: las de la carpeta, de la más parecida a la menos (aunque se eligió al azar): "
-                  f"{names(opened_s)}")
+            check(ok and opened_s == [sfiles[0], sfiles[2], sfiles[3]] and pd.order_now == "relevance",
+                  f"abrir una búsqueda: las de la carpeta, de la más parecida a la menos: {names(opened_s)}")
             ok = await pd.open(pf_root, mode="search:videos:playa")
             check(ok and names(opened_s) == ["VID-20201120-WA0001.mp4"], f"solo los videos: {names(opened_s)}")
             pd.order = "oldest"
             ok = await pd.open(pf_root, mode="search:photos:playa")
             check(ok and names(opened_s) == ["abuela.jpg", "playa.jpg"], f"por fecha, si se eligió con 2: {names(opened_s)}")
+            # Todo junto: texto + fechas + qué se ve, con el orden que se eligió
+            both = photos_mod.search_mode("playa", "mixed", (2018, 1), (2020, 12))
+            check(photos_mod.parse_filter(both) == photos_mod.Filter("mixed", (2018, 1), (2020, 12), "playa")
+                  and photos_mod.mode_name(both) == "«playa» · 2018 a 2020"
+                  and photos_mod.parse_filter(photos_mod.with_kind(both, "videos"))
+                  == photos_mod.Filter("videos", (2018, 1), (2020, 12), "playa"),
+                  f"texto y fechas en un mismo filtro; ▼ cambia solo qué se ve: {both}")
+            pd.order = None
+            ok = await pd.open(pf_root, mode=both)
+            check(ok and names(opened_s) == ["playa.jpg", "VID-20201120-WA0001.mp4"] and pd.order_now == "relevance",
+                  f"texto y fechas juntos: las parecidas que son de esas fechas (la de 1900-1980 no): {names(opened_s)}")
+            check(pd._filter_label == "Filtro: «playa» · 2018 a 2020"
+                  and "Filtro: «playa» · 2018 a 2020 · de la más parecida a la menos" in pd.describe_photo({"path": sfiles[0]}),
+                  f"arriba a la izquierda y con azul: qué se filtra (y el orden): {pd._filter_label!r}")
+            ok = await pd.open(pf_root, mode=photos_mod.with_kind(both, "photos"))
+            check(ok and names(opened_s) == ["playa.jpg"], f"…solo fotos: {names(opened_s)}")
+            ok = await pd.open(pf_root, mode=photos_mod.with_kind(both, "videos"))
+            check(ok and names(opened_s) == ["VID-20201120-WA0001.mp4"], f"…solo videos: {names(opened_s)}")
+            pd.order = "newest"
+            ok = await pd.open(pf_root, mode=both)
+            check(ok and names(opened_s) == ["VID-20201120-WA0001.mp4", "playa.jpg"] and pd.order_now == "newest",
+                  f"…de la más nueva a la más vieja, si se eligió con 2: {names(opened_s)}")
+            pd.order = "random"
+            ok = await pd.open(pf_root, mode=both)
+            check(ok and pd.order_now == "random" and pd.random_order
+                  and sorted(names(opened_s)) == ["VID-20201120-WA0001.mp4", "playa.jpg"], "…al azar, si se eligió con 2")
+            pd.order_now = "folder"
+            check(pd.next_order() == "relevance" and pd.next_order("filter:date=2018") == "random",
+                  "2 con una búsqueda: también «de la más parecida»; sin texto no")
+            pd.order = "relevance"
+            ok = await pd.open(pf_root, mode="filter:date=2018..2020")
+            check(ok and pd.order_now == "oldest", "«por parecido» sin texto: el de siempre (de la más vieja)")
+            ok = await pd.open(pf_root, mode="mixed")
+            check(ok and pd._filter_label == "", "sin filtro, nada arriba a la izquierda")
             searcher.installed = lambda: False  # type: ignore[method-assign]
             searcher._cache.clear()
             await searcher.stop()
@@ -4352,7 +4388,7 @@ echo '</mame>'
                 await asyncio.sleep(0)
             finally:
                 ctl._menu_switch = real_sw_s  # type: ignore[method-assign]
-            check(switched_s and switched_s[0]["mode"] == "search:mixed:dog" and switched_s[0]["folder"] == str(root)
+            check(switched_s and switched_s[0]["mode"] == "filter:q=dog" and switched_s[0]["folder"] == str(root)
                   and ps_mod.history()[0] == "dog", f"OK: abre la búsqueda (y queda en las últimas): {switched_s}")
             await ov.hide()
             ctl._menu_open, ctl._menu_mode = False, "activities"
@@ -4370,6 +4406,48 @@ echo '</mame>'
                       and ov.items[1]["name"] == "«dog»", f"4 en la presentación: {ov.title} {ov.items[1:2]}")
                 await ctl.a_menu("back")
                 check(not ctl._menu_open and not pd.paused and len(pauses_s) == 2, "Atrás: sigue la presentación")
+                # 3 sobre una búsqueda: las fechas cambian, el texto y qué se ve quedan; rojo saca las fechas
+                pd.mode, pd.paused = "filter:kind=videos&date=2018..2020&q=playa", False  # type: ignore[misc]
+                reopened: list = []
+
+                async def fake_switch_r(item):
+                    reopened.append(item["mode"])
+                    ctl._switching = False
+                real_sw_r = ctl._menu_switch
+                ctl._menu_switch = fake_switch_r  # type: ignore[method-assign]
+                try:
+                    await ctl.dates_open(root, fotos=pd)
+                    check("con «playa»" in ov.dates_shown["title"] and "rojo: sin fechas" in ov.dates_shown["hint"]
+                          and ov.dates_shown["what"] == "2018 a 2020, solo videos",
+                          f"3 sobre una búsqueda: dice que sigue buscando «playa»: {ov.dates_shown}")
+                    await ctl.a_menu("ok")
+                    await asyncio.sleep(0)
+                    await ctl.dates_open(root, fotos=pd)
+                    await ctl.a_menu("delete")
+                    await asyncio.sleep(0)
+                    pd.mode, pd.paused = "filter:date=2018..2020", False  # type: ignore[misc]
+                    await ctl.search_open(root, fotos=pd)
+                    check("(2018 a 2020)" in ov.title and not any(it.get("clear") for it in ov.items),
+                          f"4 sobre fechas: busca entre esas fechas: {ov.title}")
+                    for k in ("2", "4", "4", "4"):  # a · i
+                        await ctl.a_menu("pick:" + k)
+                    await ctl.a_menu("ok")
+                    await asyncio.sleep(0)
+                    pd.mode, pd.paused = "filter:date=2018..2020&q=playa", False  # type: ignore[misc]
+                    await ctl.search_open(root, fotos=pd)
+                    clear = next((i for i, it in enumerate(ov.items) if it.get("clear")), None)
+                    check(clear == 1 and ov.items[1]["name"] == "✕ Sin buscar «playa»"
+                          and ov.items[1]["sub"] == "Volver a 2018 a 2020", f"…y sacar la búsqueda: {ov.items[1:2]}")
+                    await ctl.a_menu("down")
+                    await ctl.a_menu("ok")
+                    await asyncio.sleep(0)
+                finally:
+                    ctl._menu_switch = real_sw_r  # type: ignore[method-assign]
+                    await ov.hide()
+                    ctl._menu_open, ctl._menu_mode = False, "activities"
+                check(reopened == ["filter:kind=videos&date=2018..2020&q=playa", "filter:kind=videos&q=playa",
+                                   "filter:date=2018..2020&q=ai", "filter:date=2018..2020"],
+                      f"cada uno cambia lo suyo y deja lo demás: {reopened}")
             finally:
                 pd.toggle_pause, pd.mode = real_tp_s, "photos"  # type: ignore[method-assign]
             check(ctl.cfg.action_for("fotos", parse_key("NUMBER4"))[0] == "fotos:search", "el 4 busca")

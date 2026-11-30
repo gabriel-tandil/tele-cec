@@ -778,19 +778,44 @@ function sitesPage(app) {
   };
 }
 
-// Fotos «Por fecha»: desde (mes y año) y, si se quiere, hasta; cuántas hay se ve mientras se elige.
-function datesPage(app, root) {
-  const st = {};  // lo elegido (queda al volver a esta página)
+// Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
+// fechas y qué se ve (fotos y videos, solo fotos, solo videos). Lo encontrado en miniatura y «▶ Ver en la TV».
+function filterPage(app, root, focus) {
+  const st = {q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", res: null, init: false};  // queda al volver
   return {
     title: app.name,
     async render(body, page) {
       body.replaceChildren(note("Cargando…"));
-      const r = await get(`/api/fotos/fechas?path=${encodeURIComponent(root)}`);
+      const r0 = await get(`/api/fotos/filtro?path=${encodeURIComponent(root)}`);
       if (stack[stack.length - 1] !== page) return;
-      if (r.error) { body.replaceChildren(note(r.error)); return; }
-      retitle(page, r.title);
-      const [lo, hi] = r.years;
-      if (st.y1 == null) Object.assign(st, {m1: 0, y1: hi, m2: 0, y2: 0});
+      if (r0.error) { body.replaceChildren(note(r0.error)); return; }
+      retitle(page, r0.title);
+      const years = r0.years;
+      if (!st.init) {
+        st.init = true;
+        if (focus === "dates" && years) st.y1 = years[1];
+      }
+      const parts = [];
+      // El texto
+      let q = null;
+      if (r0.search) {
+        q = el("input");
+        q.type = "search";
+        q.placeholder = "Qué buscás (opcional): «perro en la playa»…";
+        q.enterKeyHint = "search";
+        q.autocomplete = "off";
+        q.value = st.q;
+        q.addEventListener("input", () => { st.q = q.value; });
+        q.addEventListener("keydown", (e) => { if (e.key === "Enter") { q.blur(); run(); } });
+        const chips = el("div", "seg");
+        (r0.history || []).forEach((h) => {
+          const c = el("button", "", h);
+          c.addEventListener("click", () => { st.q = q.value = h; run(); });
+          chips.appendChild(c);
+        });
+        parts.push(el("div", "sect", "Texto"), q, chips);
+      }
+      // Las fechas
       const sel = (opts, value, onChange) => {
         const e = el("select");
         opts.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; e.appendChild(o); });
@@ -798,85 +823,75 @@ function datesPage(app, root) {
         e.addEventListener("change", () => { onChange(+e.value); sync(); });
         return e;
       };
-      const years = [];
-      for (let y = hi; y >= lo; y--) years.push([y, String(y)]);
-      const months = (first) => [[0, first]].concat(r.months.map((m, i) => [i + 1, m]));
-      const m1 = sel(months("Todo el año"), st.m1, (v) => { st.m1 = v; });
-      const y1 = sel(years, st.y1, (v) => { st.y1 = v; });
-      const m2 = sel(months("Todo el año"), st.m2, (v) => { st.m2 = v; });
-      const y2 = sel([[0, "Sin «hasta»"]].concat(years), st.y2, (v) => { st.y2 = v; });
-      const what = el("div", "what"), count = el("div", "sub"), go = el("button", "go", "▶ Ver en la TV");
-      const box = (a, b) => { const d = el("div", "dsel"); d.append(a, b); return d; };
-      let asked = 0;
-      const mode = () => {
-        const ym = (y, m) => m ? `${y}-${m}` : `${y}`;
-        if (!st.y2) return `date:${ym(st.y1, st.m1)}`;
-        return `date:${ym(st.y1, st.m1)}..${ym(st.y2, st.m2)}`;
-      };
-      async function sync() {
-        if (st.y2 && st.y2 < st.y1) { st.y2 = st.y1; y2.value = String(st.y2); }
-        if (st.y2 === st.y1 && st.m1 && st.m2 && st.m2 < st.m1) { st.m2 = st.m1; m2.value = String(st.m2); }
-        m2.disabled = !st.y2;
-        const n = ++asked;
-        count.textContent = "Contando…";
-        const x = await get(`/api/fotos/fechas?path=${encodeURIComponent(root)}&mode=${encodeURIComponent(mode())}`);
-        if (n !== asked) return;
-        what.textContent = x.what || "";
-        count.textContent = x.error || x.count || "";
-        go.disabled = !x.total;
+      let m1 = null, y1 = null, m2 = null, y2 = null;
+      if (years) {
+        const ys = [];
+        for (let y = years[1]; y >= years[0]; y--) ys.push([y, String(y)]);
+        const months = [[0, "Todo el año"]].concat(r0.months.map((m, i) => [i + 1, m]));
+        m1 = sel(months, st.m1, (v) => { st.m1 = v; });
+        y1 = sel([[0, "Sin fechas"]].concat(ys), st.y1, (v) => { st.y1 = v; });
+        m2 = sel(months, st.m2, (v) => { st.m2 = v; });
+        y2 = sel([[0, "Sin «hasta»"]].concat(ys), st.y2, (v) => { st.y2 = v; });
+        const box = (a, b) => { const d = el("div", "dsel"); d.append(a, b); return d; };
+        parts.push(el("div", "sect", "Desde"), box(m1, y1), el("div", "sect", "Hasta (si querés)"), box(m2, y2));
       }
-      go.addEventListener("click", async () => {
-        buzz();
-        const x = await openApp(app, {folder: root, mode: mode()});
-        if (x.ok) back();
+      // Qué se ve
+      const kinds = el("div", "seg");
+      [["mixed", "Fotos y videos"], ["photos", "Solo fotos"], ["videos", "Solo videos"]].forEach(([k, t]) => {
+        const b = el("button", st.kind === k ? "on" : "", t);
+        b.addEventListener("click", () => {
+          st.kind = k;
+          kinds.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+          sync();
+        });
+        kinds.appendChild(b);
       });
-      const sum = el("div", "dsum");
-      sum.append(what, count, go);
-      body.replaceChildren(el("div", "sect", "Desde"), box(m1, y1), el("div", "sect", "Hasta (si querés)"),
-                           box(m2, y2), sum,
-                           el("div", "hint", "Sin «hasta»: solo ese mes, o ese año entero. También entran las de fecha aproximada que podrían ser de esas fechas."));
-      sync();
-    },
-  };
-}
+      parts.push(el("div", "sect", "Qué"), kinds);
+      const go = el("button", "go", "Ver qué hay");
+      go.style.width = "100%";
+      go.style.marginTop = "14px";
+      go.addEventListener("click", () => { if (q) q.blur(); run(); });
+      const info = note(""), out = el("div");
+      parts.push(go, info, out);
+      body.replaceChildren(...parts);
 
-// Fotos «Buscar»: por texto («perro en la playa»); los resultados en miniatura y «▶ Ver en la TV».
-function photoSearchPage(app, root) {
-  const st = {q: "", res: null};  // lo último buscado (queda al volver a esta página)
-  return {
-    title: app.name,
-    async render(body, page) {
-      const q = el("input");
-      q.type = "search";
-      q.placeholder = "¿Qué buscás? «perro en la playa»…";
-      q.enterKeyHint = "search";
-      q.autocomplete = "off";
-      q.value = st.q;
-      const go = el("button", "go", "Buscar");
-      const bar = el("div", "bar");
-      bar.append(q, go);
-      const info = note(""), chips = el("div", "seg"), out = el("div");
-      body.replaceChildren(bar, info, chips, out);
-      const run = async (text) => {
-        text = text.trim();
-        if (!text) return;
-        st.q = q.value = text;
-        q.blur();
-        buzz();
-        info.textContent = r0 && r0.status === "listo" ? "Buscando…" : "Buscando… (antes se prepara el buscador: hasta un minuto)";
-        info.style.display = "";
-        out.replaceChildren();
-        const r = await get(`/api/fotos/buscar?path=${encodeURIComponent(root)}&q=${encodeURIComponent(text)}`);
-        if (stack[stack.length - 1] !== page || st.q !== text) return;
-        if (r.error) { info.textContent = r.error; return; }
-        st.res = r;
-        if (r0) r0.status = "listo";
-        showResults(r);
+      const mode = () => {
+        const p = new URLSearchParams();
+        if (st.kind !== "mixed") p.set("kind", st.kind);
+        if (st.y1) {
+          const ym = (y, m) => m ? `${y}-${m}` : `${y}`;
+          p.set("date", st.y2 ? `${ym(st.y1, st.m1)}..${ym(st.y2, st.m2)}` : ym(st.y1, st.m1));
+        }
+        if (st.q.trim()) p.set("q", st.q.trim());
+        return "filter:" + p.toString();
       };
-      const showResults = (r) => {
+      let asked = 0;
+      async function run() {
+        if (!st.y1 && !st.q.trim()) { info.textContent = "Elegí fechas o escribí qué buscar"; out.replaceChildren(); return; }
+        buzz();
+        const n = ++asked;
+        info.style.display = "";
+        info.textContent = st.q.trim() && r0.status !== "listo" ? "Buscando… (antes se prepara el buscador: hasta un minuto)" : "Buscando…";
+        const r = await get(`/api/fotos/filtro?path=${encodeURIComponent(root)}&mode=${encodeURIComponent(mode())}`);
+        if (stack[stack.length - 1] !== page || n !== asked) return;
+        if (r.error) { info.textContent = r.error; out.replaceChildren(); return; }
+        if (st.q.trim()) r0.status = "listo";
+        st.res = r;
+        showResults(r);
+      }
+      function sync() {  // las fechas: que «hasta» no quede antes que «desde»; sin texto, ya se ve cuántas hay
+        if (years) {
+          if (st.y2 && st.y2 < st.y1) { st.y2 = st.y1; y2.value = String(st.y2); }
+          if (st.y2 === st.y1 && st.m1 && st.m2 && st.m2 < st.m1) { st.m2 = st.m1; m2.value = String(st.m2); }
+          m1.disabled = !st.y1; y2.disabled = !st.y1; m2.disabled = !st.y1 || !st.y2;
+        }
+        if (!st.q.trim() && st.y1) run();
+      }
+      function showResults(r) {
         info.style.display = "none";
         const head = el("div", "shead");
-        const tx = el("div", "sub", r.total ? `${r.total} para «${r.q}», de la más parecida a la menos` : `No encontré nada para «${r.q}»`);
+        const tx = el("div", "sub");
+        tx.append(el("div", "", r.what), el("div", "", r.total ? r.count + (st.q.trim() ? ", de la más parecida a la menos" : "") : r.count));
         head.appendChild(tx);
         if (r.total) {
           const tv = el("button", "go", "▶ Ver en la TV");
@@ -896,33 +911,21 @@ function photoSearchPage(app, root) {
           b.addEventListener("click", () => sheet((sh) => {  // verla grande en el celular
             sh.appendChild(el("div", "np-title", it.name));
             const box = el("div", "ph-box");
-            const url = "/api/fotos/archivo?p=" + encodeURIComponent(it.path);
             const m = el(it.video ? "video" : "img");
             if (it.video) { m.controls = true; m.playsInline = true; m.preload = "metadata"; }
-            m.src = url;
+            m.src = "/api/fotos/archivo?p=" + encodeURIComponent(it.path);
             box.appendChild(m);
             sh.appendChild(box);
           }));
           grid.appendChild(b);
         });
+        if (r.total > r.items.length) grid.appendChild(el("div", "note", `… y ${r.total - r.items.length} más en la TV`));
         out.replaceChildren(head, grid);
-      };
-      go.addEventListener("click", () => run(q.value));
-      q.addEventListener("keydown", (e) => { if (e.key === "Enter") run(q.value); });
-      let r0 = null;
+      }
+      sync();
       if (st.res) showResults(st.res);
-      else info.textContent = "Cargando…";
-      r0 = await get(`/api/fotos/buscar?path=${encodeURIComponent(root)}`);
-      if (stack[stack.length - 1] !== page) return;
-      if (r0.error) { info.textContent = r0.error; info.style.display = ""; return; }
-      retitle(page, r0.title);
-      if (!st.res) info.textContent = r0.status === "listo" ? "Escribí qué buscar: «torta de cumpleaños», «nieve», «perro»…"
-        : "Preparando el buscador (tarda hasta un minuto). Ya podés escribir.";
-      (r0.history || []).forEach((h) => {
-        const c = el("button", "", h);
-        c.addEventListener("click", () => run(h));
-        chips.appendChild(c);
-      });
+      else if (!st.y1) info.textContent = r0.search ? (r0.status === "listo" ? "Escribí qué buscar y/o elegí fechas"
+        : "Preparando el buscador (tarda hasta un minuto). Ya podés escribir.") : "Elegí desde qué fecha";
     },
   };
 }
@@ -967,8 +970,8 @@ function folderPage(app, path, atDefault) {
                     glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
         rows.appendChild(row(it, () => {
           if (f.kind === "dir") show(folderPage(app, f.path));
-          else if (f.kind === "dates") show(datesPage(app, f.path));
-          else if (f.kind === "search") show(photoSearchPage(app, f.path));
+          else if (f.kind === "dates") show(filterPage(app, f.path, "dates"));
+          else if (f.kind === "search") show(filterPage(app, f.path, "search"));
           else if (!f.enabled) toast((f.kind === "empty" ? f.name : f.sub) || "No hay nada para mostrar");
           else if (f.kind === "file" && f.resume && !f.direct) {  // quedó a la mitad: ¿seguir o desde el principio?
             optionsSheet(f.name, `Quedó en ${fmt(f.resume)}`, [

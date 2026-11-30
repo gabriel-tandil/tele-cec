@@ -1734,9 +1734,11 @@ class MenuMixin:
               "y1": start[0], "m1": 0 if start[1] == 1 and end[1] == 12 else start[1], "y2": None, "m2": 0}
         if end != (st["y1"], st["m1"] or 12):  # no es solo ese mes (o ese año): con «hasta»
             st["y2"], st["m2"] = end[0], 0 if end[1] == 12 else end[1]
-        if fotos is not None:  # lo que se estaba mirando (solo fotos, solo videos…) sigue igual con otras fechas
-            kind = fotos.mode if fotos.mode in activities_mod.photos.MODES else activities_mod.photos.date_kind(fotos.mode)
-            st["kind"] = kind if fotos.mode in activities_mod.photos.MODES or dm else "mixed"
+        if fotos is not None:  # lo que se estaba mirando (lo buscado, solo videos…) sigue igual con otras fechas
+            flt = activities_mod.photos.parse_filter(fotos.mode)
+            st["kind"] = flt.kind if flt else (fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
+            st["q"] = flt.q if flt else ""
+            st["had_dates"] = bool(flt and flt.dated)
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
@@ -1786,9 +1788,12 @@ class MenuMixin:
         what, count, total = await asyncio.to_thread(dates_summary, act, st["root"], st["start"], st["end"],
                                                      st.get("kind", "mixed"))
         st["total"] = total
-        hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver · Atrás volver"
-        await self.overlay.dates(f"Fotos · {activities_mod.photos.DATES_DIR}", fields, st["field"], what, count,
-                                 note or hint, bool(total), bool(note))
+        if st.get("q") and total:
+            count = f"Busca «{st['q']}» entre estas: {count}"
+        hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver"
+        hint += " · rojo: sin fechas" if self._dates_can_clear() else " · Atrás volver"
+        title = f"Fotos · {activities_mod.photos.DATES_DIR}" + (f" · con «{st['q']}»" if st.get("q") else "")
+        await self.overlay.dates(title, fields, st["field"], what, count, note or hint, bool(total), bool(note))
         self._menu_restart_timer()
 
     def _dates_fix(self) -> None:
@@ -1800,8 +1805,21 @@ class MenuMixin:
             if st["y2"] == st["y1"] and st["m1"] and st["m2"] and st["m2"] < st["m1"]:
                 st["m2"] = st["m1"]
 
+    def _dates_can_clear(self) -> bool:
+        """Rojo saca las fechas: sobre una presentación con fechas o con una búsqueda (queda la búsqueda sola)."""
+        st = self._dates
+        return bool(st.get("over_show") and (st.get("q") or st.get("had_dates")))
+
     async def _dates_key(self, sub: str, rest: str = "") -> None:
         st = self._dates
+        if sub == "delete":
+            if not self._dates_can_clear():
+                self._menu_restart_timer()
+                return
+            q, kind = st.get("q", ""), st.get("kind", "mixed")
+            mode = activities_mod.photos.search_mode(q, kind) if q else kind  # sin fechas: la búsqueda o todo
+            await self._fotos_reopen(str(st["root"]), mode, "Sin fechas…")
+            return
         lo, hi = st["years"]
         f = st["field"]
         note = ""
@@ -1872,17 +1890,21 @@ class MenuMixin:
         if not st.get("total"):
             await self._dates_render("No hay fotos de esas fechas: cambialas con ▲ ▼")
             return
-        mode = activities_mod.photos.date_mode(*self._dates_range(st), kind=st.get("kind", "mixed"))
-        act = self.activities["fotos"]
+        mode = activities_mod.photos.date_mode(*self._dates_range(st), kind=st.get("kind", "mixed"), q=st.get("q", ""))
         log.info("Menú: Fotos de %s", activities_mod.photos.mode_name(mode))
+        await self._fotos_reopen(str(st["root"]), mode, f"Buscando «{st['q']}»…" if st.get("q") else "Abriendo Fotos…")
+
+    async def _fotos_reopen(self, folder: str, mode: str, busy: str) -> None:
+        """Abre Fotos de nuevo con otro filtro (desde el selector de fechas o el de buscar)."""
+        act = self.activities["fotos"]
         if self._menu_timer:
             self._menu_timer.cancel()
             self._menu_timer = None
-        st["resume"] = False  # se abre otra presentación: no hay que seguir la de antes
+        self._dates["resume"] = self._search["resume"] = False  # otra presentación: no hay que seguir la de antes
         self._switching = True
-        await self.overlay.busy(f"Abriendo {act.name}…")
+        await self.overlay.busy(busy)
         self._macro_task = asyncio.create_task(
-            self._menu_switch({"id": "fotos", "name": act.name, "folder": str(st["root"]), "mode": mode}))
+            self._menu_switch({"id": "fotos", "name": act.name, "folder": folder, "mode": mode}))
 
     # ---------------------------------------------------------------- Buscar (Fotos): por texto
     async def search_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
@@ -1898,9 +1920,12 @@ class MenuMixin:
         act.searcher.warm()
         st = {"root": root, "text": "", "t9": T9(), "sel": 0, "over_show": fotos is not None, "resume": False,
               "kind": "mixed"}
-        if fotos is not None:
-            st["kind"] = activities_mod.photos.mode_kind(fotos.mode) or (
-                fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
+        if fotos is not None:  # lo que se estaba mirando (las fechas, solo videos…) sigue igual con otro texto
+            flt = activities_mod.photos.parse_filter(fotos.mode)
+            st["kind"] = flt.kind if flt else (fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
+            if flt and flt.dated:
+                st["start"], st["end"] = flt.start, flt.end
+            st["had_q"] = flt.q if flt else ""
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
@@ -1928,6 +1953,13 @@ class MenuMixin:
         items = [{"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
                   "name": f"▶ Buscar «{text}»" if text else "Escribí con los números", "enabled": bool(text),
                   "sub": status if text else "2 = a b c · 3 = d e f … · 0 = espacio (seguido: la letra siguiente)"}]
+        if st.get("had_q"):  # sobre una búsqueda: sacarla (quedan las fechas, o toda la carpeta)
+            others = activities_mod.photos.Filter(st.get("kind", "mixed"), st.get("start"), st.get("end"))
+            items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
+                          "name": f"✕ Sin buscar «{st['had_q']}»", "enabled": True, "clear": True,
+                          "sub": "Volver a " + (others.name() if others.dated else
+                                                "toda la carpeta" + ("" if others.kind == "mixed"
+                                                                     else ", " + others.name()))})
         for q in photosearch_mod.history():
             items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
                           "name": f"«{q}»", "enabled": True, "sub": "búsqueda anterior", "query": q})
@@ -1938,8 +1970,8 @@ class MenuMixin:
         self._menu_items = self._search_items()
         st["sel"] = max(0, min(st["sel"], len(self._menu_items) - 1))
         self._menu_sel = st["sel"]
-        kind = st.get("kind", "mixed")
-        title = f"Fotos · Buscar{'' if kind == 'mixed' else ' ' + activities_mod.photos.MODE_NAMES[kind]}: {st['text']}▏"
+        others = activities_mod.photos.Filter(st.get("kind", "mixed"), st.get("start"), st.get("end")).parts_text()
+        title = f"Fotos · Buscar{' (' + ' · '.join(others) + ')' if others else ''}: {st['text']}▏"
         hint = note or "números: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver"
         await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False)
         self._menu_restart_timer()
@@ -1968,6 +2000,12 @@ class MenuMixin:
             self._menu_restart_timer()
         elif sub == "ok":
             item = self._menu_items[st["sel"]] if self._menu_items else {}
+            if item.get("clear"):
+                kind = st.get("kind", "mixed")
+                mode = (activities_mod.photos.date_mode(st["start"], st["end"], kind) if st.get("start")
+                        else kind)
+                await self._fotos_reopen(str(st["root"]), mode, "Sin la búsqueda…")
+                return
             q = item.get("query") or st["text"].strip()
             if not q:
                 await self._search_render("Primero escribí qué buscar con los números")
@@ -1991,17 +2029,11 @@ class MenuMixin:
         st = self._search
         act = self.activities["fotos"]
         await asyncio.to_thread(photosearch_mod.remember, q)
-        mode = activities_mod.photos.search_mode(q, st.get("kind", "mixed"))
+        mode = activities_mod.photos.search_mode(q, st.get("kind", "mixed"), st.get("start"), st.get("end"))
         log.info("Menú: Fotos, buscar «%s»", q)
-        if self._menu_timer:
-            self._menu_timer.cancel()
-            self._menu_timer = None
-        st["resume"] = False  # se abre otra presentación: no hay que seguir la de antes
-        self._switching = True
         ready = act.searcher.status() == "listo"
-        await self.overlay.busy(f"Buscando «{q}»…" if ready else "Preparando el buscador y buscando…")
-        self._macro_task = asyncio.create_task(
-            self._menu_switch({"id": "fotos", "name": act.name, "folder": str(st["root"]), "mode": mode}))
+        await self._fotos_reopen(str(st["root"]), mode,
+                                 f"Buscando «{q}»…" if ready else "Preparando el buscador y buscando…")
 
     async def a_help(self, arg: str) -> None:
         """Ayuda: qué hace cada tecla del control en cada app (empieza por la que se está usando)."""

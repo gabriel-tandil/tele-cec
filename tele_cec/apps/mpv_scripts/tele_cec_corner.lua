@@ -2,7 +2,7 @@
 -- en «Un día como hoy», y un globo terráqueo a la derecha si la foto o el video tiene la ubicación (GPS).
 -- tele-cec lo pide por el canal de control con  script-message-to tele_cec_corner show <grande> [<chico>] [globe]
 -- (y clear para sacarlo). La capa la guarda este script: una capa pedida por el canal de control se borra sola
--- apenas se cierra esa conexión.
+-- apenas se cierra esa conexión. Arriba a la izquierda va el filtro de lo que se mira (ver «filter», al final).
 local ov = mp.create_osd_overlay("ass-events")
 ov.res_x, ov.res_y = 1920, 1080
 
@@ -79,4 +79,18 @@ end)
 
 mp.register_script_message("clear", function()
     ov:remove()
+end)
+
+-- Arriba a la izquierda, chico: el filtro de lo que se mira («perro en la playa» · 2015 a 2018 · solo fotos).
+-- tele-cec lo pide con  script-message-to tele_cec_corner filter <texto>  (vacío lo saca).
+local fl = mp.create_osd_overlay("ass-events")
+fl.res_x, fl.res_y = 1920, 1080
+mp.register_script_message("filter", function(text)
+    if not text or text == "" then
+        fl:remove()
+        return
+    end
+    fl.data = "{\\an7\\pos(40,30)\\fs28\\b1\\bord2\\shad1\\1c&HFFFFFF&\\3c&H000000&\\1a&H38&\\3a&H40&}"
+        .. esc(text)
+    fl:update()
 end)

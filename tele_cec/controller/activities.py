@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import photodates
-from ..apps.photos import MODE_NAMES, MODES, TODAY, date_kind, mode_name, parse_date_mode, parse_search_mode
+from ..apps.photos import MODE_NAMES, MODES, TODAY, parse_filter
 from ..system import audio as audio_mod
 
 log = logging.getLogger("tele")
@@ -205,17 +205,14 @@ class ActivitiesMixin:
         await self.overlay.hide()  # el panel no muestra avisos encima de «Abriendo…»
         if mode == TODAY:
             text = f"Un día como hoy: {photodates.month_day_text(datetime.date.today())}\n▼ toda la carpeta"
-        elif parse_date_mode(mode):
-            kind = date_kind(mode)
-            nxt = MODE_NAMES[MODES[(MODES.index(kind) + 1) % len(MODES)]]
-            text = f"Fotos de {mode_name(mode)}\n▼ {nxt} · 3 otras fechas · 2 el orden"
-        elif parse_search_mode(mode):
-            kind, q = parse_search_mode(mode)  # type: ignore[misc]
-            nxt = MODE_NAMES[MODES[(MODES.index(kind) + 1) % len(MODES)]]
+        elif parse_filter(mode):
+            flt = parse_filter(mode)
+            assert flt is not None
+            nxt = MODE_NAMES[MODES[(MODES.index(flt.kind) + 1) % len(MODES)]]
             fotos = self.activities.get("fotos")
-            en, n = getattr(fotos, "search_found", {}).get(q, ("", 0))
-            found = f": {n} {'resultado' if n == 1 else 'resultados'}" if n else ""
-            text = f"Fotos de «{q}»{found}\n▼ {nxt} · 4 otra búsqueda"
+            _en, n = getattr(fotos, "search_found", {}).get(flt.q, ("", 0)) if flt.q else ("", 0)
+            found = f" ({n} {'resultado' if n == 1 else 'resultados'})" if n else ""
+            text = f"Fotos: {flt.name()}{found}\n▼ {nxt} · 3 fechas · 4 buscar · 2 el orden"
         else:
             text = f"Fotos: {MODE_NAMES[mode]}\n▼ cambia a {others}"
         await self.overlay.toast(text, int(FOTOS_REMINDER_S * 1000) + 1500)

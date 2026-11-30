@@ -398,11 +398,11 @@ class MediaMixin:
     async def _fotos_order(self, f: activities_mod.PhotosActivity, want: str = "") -> None:
         """2 en Fotos: cambia el orden de la presentación (al azar → de la más vieja a la más nueva → de la más nueva
         a la más vieja → carpeta por carpeta), sigue desde la foto que se veía y queda elegido para las próximas."""
-        from ..apps.photos import ORDER_NAMES, ORDERS
+        from ..apps.photos import ORDER_NAMES, SEARCH_ORDERS
         if f.command or f.current_folder is None:
             await self.toast("Con un visor propio ([apps.fotos] command) no se puede cambiar el orden", 3000)
             return
-        new = want if want in ORDERS else f.next_order()
+        new = want if want in SEARCH_ORDERS else f.next_order()
         info = await f.photo_info()
         start = info["path"] if info else None
         old_order, mode = f.order, f.mode
