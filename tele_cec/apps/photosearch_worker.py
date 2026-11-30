@@ -8,6 +8,7 @@ tele-cec, y no importa nada de tele_cec. Lo lanza photosearch.PhotoSearch:
 En CARPETA están el índice (indice.npy: un vector CLIP por foto, float16 y normalizado; rutas.txt: la ruta de cada
 fila, con los cuadros de un video ya apuntando al video) y los modelos: traductor/ (castellano → inglés,
 Helsinki-NLP/opus-mt-es-en) y clip-texto/ (openai/clip-vit-base-patch32, el mismo que usó rclip para el índice).
+Lo que agrega el indexador (photoindex_worker.py) también cuenta: ver photoindex_store.py.
 
 Cuando termina de cargar escribe {"ready": true, "n": filas}. Después, por cada línea de stdin
 {"op": "search", "q": "perro en la playa", "n": 100} responde {"en": "dog on the beach", "results": [[ruta,
@@ -28,6 +29,10 @@ def _out(msg: dict) -> None:
     sys.stdout.flush()
 
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))  # al final: photoindex_store (sin pisar nada)
+import photoindex_store  # noqa: E402
+
+
 class Index:
     def __init__(self, folder: str):
         self.folder = folder
@@ -35,24 +40,22 @@ class Index:
         self.matrix = None
         self.paths: list[str] = []
 
-    def _files(self) -> tuple[str, str]:
-        return os.path.join(self.folder, "indice.npy"), os.path.join(self.folder, "rutas.txt")
-
     def load(self) -> None:
-        """(Re)lee el índice si cambió. En float32: en ARM numpy multiplica float16 muy lento."""
-        import numpy as np
-        npy, txt = self._files()
-        stamp = tuple(os.stat(f).st_mtime_ns for f in (npy, txt))
-        if stamp == self.stamp:
+        """(Re)lee el índice si cambió (la base y lo que el indexador agregó o sacó después: ver photoindex_store).
+        Si justo se está escribiendo (no coinciden filas y rutas), sigue con el que tenía y lo intenta la próxima."""
+        st = photoindex_store.stamp(self.folder)
+        if st == self.stamp:
             return
-        matrix = np.load(npy).astype(np.float32)
-        with open(txt, encoding="utf-8") as fh:
-            paths = fh.read().split("\n")
-        if paths and paths[-1] == "":
-            paths.pop()
-        if len(paths) != matrix.shape[0]:
-            raise ValueError(f"el índice tiene {matrix.shape[0]} filas y {len(paths)} rutas")
-        self.matrix, self.paths, self.stamp = matrix, paths, stamp
+        store = photoindex_store.Store(self.folder)
+        try:
+            store.read()
+        except (ValueError, OSError, EOFError) as exc:
+            if self.matrix is None:
+                raise
+            print(f"buscador: el índice se está escribiendo ({exc}); sigo con el de antes", file=sys.stderr)
+            return
+        self.matrix, self.paths = store.matrix()
+        self.stamp = st
 
     def top(self, vec, n: int) -> list[list]:
         import numpy as np

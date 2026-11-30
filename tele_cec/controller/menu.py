@@ -2082,7 +2082,8 @@ class MenuMixin:
         st = self._search
         searcher = self.activities["fotos"].searcher
         text = st["text"].strip()
-        status = {"listo": f"Busca entre {searcher.size:,} fotos y cuadros de videos".replace(",", "."),
+        index = self.activities["fotos"].indexer.status_text()
+        status = {"listo": index,
                   "preparando": "Preparando el buscador (tarda hasta un minuto)…"
                   }.get(searcher.status(), searcher.error or "Preparando el buscador…")
         items = [{"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,

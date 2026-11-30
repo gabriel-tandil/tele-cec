@@ -20,6 +20,9 @@ KEEP_PLAYING = {"fotos": {"tidal", "musica", "radio"}}   # siguen sonando de fon
 WATCH_EVERY_S = 1.5    # cada cuánto se mira si la app en pantalla se cerró sola
 FOTOS_REMINDER_S = 3.0  # cuánto se ve el aviso del modo de Fotos antes de que arranque la presentación
 PHOTO_DATES_AFTER_S = 120  # al arrancar el servicio, a los 2 min sigue leyendo las fechas de las fotos que falten
+PHOTO_INDEX_AFTER_S = 300  # el índice de la búsqueda por texto: se empieza a mirar a los 5 min de arrancar
+PHOTO_INDEX_IDLE_S = 600   # …y trabaja solo con nada abierto y 10 min sin tocar el control (o en reposo)
+PHOTO_INDEX_REPLAN_S = 6 * 3600   # cada tanto vuelve a comparar la lista de fotos con el índice
 CLOSED_TEXT = {"android": "Se desconectó el celular", "videos": "Terminó el video", "juegos": "Terminó el juego"}
 
 
@@ -249,6 +252,50 @@ class ActivitiesMixin:
                 await asyncio.to_thread(f.resume_dates)
             except Exception:  # noqa: BLE001
                 log.exception("Fotos: no pude seguir leyendo las fechas")
+
+    def _index_idle(self, check_open: bool = True) -> bool:
+        """¿Se puede trabajar en el índice de fotos? Solo si nadie usa la TV: en reposo, o con el menú y ninguna
+        actividad abierta (ni música de fondo) y sin tocar el control hace PHOTO_INDEX_IDLE_S."""
+        p = self.power
+        if p.entering:
+            return False
+        if p.asleep:
+            return True
+        if time.monotonic() - p.last_activity < PHOTO_INDEX_IDLE_S:
+            return False
+        return self.nothing_open() if check_open else True
+
+    async def photo_index_loop(self) -> None:
+        """De fondo: mantener al día el índice de la búsqueda por texto (ver apps/photoindex.py) mientras nadie usa
+        la TV; apenas se toca el control o se abre algo, lo corta (lo hecho queda guardado)."""
+        await asyncio.sleep(PHOTO_INDEX_AFTER_S)
+        f = self.activities.get("fotos")
+        if not isinstance(f, activities_mod.PhotosActivity) or f.command or not f.cfg.get("search_index", True):
+            return
+        ix = f.indexer
+        if not (f.searcher.installed() and ix.worker_ready()):
+            log.info("Índice de fotos: no está el buscador (%s): no indexo", f.searcher.dir)
+            return
+        n = 0
+        while True:
+            try:
+                if ix.running():
+                    n += 1
+                    # Cada 2 s: ¿tocaron el control? Cada 10 s, además: ¿se abrió algo?
+                    if not self._index_idle(check_open=n % 5 == 0):
+                        log.info("Índice de fotos: alguien usa la TV, lo corto")
+                        await ix.stop()
+                    await asyncio.sleep(2)
+                    continue
+                if self._index_idle():
+                    if not ix.planned_at or time.monotonic() - ix.planned_at > PHOTO_INDEX_REPLAN_S:
+                        await asyncio.to_thread(f.plan_index)
+                    if ix.add or ix.remove:
+                        await ix.start()
+                        continue
+            except Exception:  # noqa: BLE001
+                log.exception("Índice de fotos: error")
+            await asyncio.sleep(30)
 
     def _local_background(self):
         """La música local o la Radio abierta (las que pueden sonar de fondo con las fotos, además de Tidal)."""

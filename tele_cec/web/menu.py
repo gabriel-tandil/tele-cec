@@ -201,6 +201,7 @@ class MenuWeb:
         root = self.allowed_folder("fotos", query.get("path", ""))
         if root is None or not root.is_dir():
             return {"error": "esa carpeta no está entre las configuradas"}
+        self.ctl.power.last_activity = time.monotonic()  # alguien la usa desde el celular: el indexado espera
         photos = activities_mod.photos
         if not query.get("mode"):
             years = await asyncio.to_thread(act.date_years, root)
@@ -245,6 +246,7 @@ class MenuWeb:
         root = self.allowed_folder("fotos", query.get("path", ""))
         if root is None or not root.is_dir():
             return {"error": "esa carpeta no está entre las configuradas"}
+        self.ctl.power.last_activity = time.monotonic()  # alguien la usa desde el celular: el indexado espera
         key = str(root)
         cached = self._map_states.get(key)
         if cached is None or time.monotonic() - cached[0] > MAP_STATE_S:

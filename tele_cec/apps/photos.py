@@ -46,6 +46,7 @@ from ..system.procs import DATA_DIR, LOG_DIR, find_pids, run_cmd
 from . import photodates
 from .favorites import FavoritesMixin
 from . import photoplaces
+from .photoindex import PhotoIndexer
 from .photosearch import PhotoSearch
 from .folders import IMAGE_EXT, VIDEO_EXT, describe_folder, scan_media
 from .media import MediaActivity
@@ -307,6 +308,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self._mpv_dirty = False
         self.fail_text = ""
         self.searcher = PhotoSearch(self.cfg.get("search_dir") or None)  # buscar por texto (ver photosearch.py)
+        # El índice de esa búsqueda, al día de fondo sin usar la TV (ver photoindex.py); [apps.fotos] search_skip:
+        # carpetas que no se indexan.
+        self.indexer = PhotoIndexer(self.searcher.dir, [str(x) for x in self.cfg.get("search_skip") or []])
         self._filter_label = ""           # arriba a la izquierda: el filtro de lo que se mira
         self._filter_sent: str | None = None
         self.search_found: dict[str, tuple[str, int]] = {}   # {lo buscado: (en inglés, cuántas)} para los avisos
@@ -420,6 +424,18 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return out
         return files  # al azar (open la mezcla), carpeta por carpeta (mode_files ya viene así), como se guardaron
         #               o por parecido (la búsqueda ya viene así)
+
+    def plan_index(self) -> bool:
+        """Compara las listas guardadas de las carpetas de Fotos con el índice de la búsqueda (en un hilo)."""
+        listed: list[str] = []
+        roots: list[str] = []
+        for root in self.roots():
+            try:
+                listed += [ln for ln in self.list_file(root).read_text(encoding="utf-8").splitlines() if ln]
+            except OSError:
+                continue  # todavía no se recorrió: no se toca lo de esa carpeta
+            roots.append(str(root))
+        return self.indexer.plan(listed, roots) if roots else False
 
     def only_kind(self, files: list[str], kind: str) -> list[str]:
         """Solo las fotos (photos), solo los videos (videos) o todo (mixed)."""

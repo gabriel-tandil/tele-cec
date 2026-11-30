@@ -4661,6 +4661,123 @@ echo '</mame>'
         await searcher.stop()
         ps_mod.WORKER, ps_mod.HISTORY_FILE, ps_mod.LOG_DIR = real_worker, real_hist, real_ps_log
 
+    print("Fotos: el índice de la búsqueda, al día de fondo")
+    from tele_cec.apps import photoindex as pix_mod, photoindex_store as pst
+    import numpy as np2
+    idir = tmp / "indice-prueba"
+    idir.mkdir()
+    v = lambda k: np2.eye(512, dtype=np2.float16)[k]  # noqa: E731
+    np2.save(idir / "indice.npy", np2.stack([v(0), v(1), v(2)]))
+    (idir / "rutas.txt").write_text("/f/a.jpg\n/f/b.jpg\n/f/vid.mp4\n")
+    stq = pst.Store(str(idir))
+    stq.read()
+    stq.add("/f/c.jpg", [v(3)])
+    stq.remove({"/f/b.jpg"})
+    stq.save_new()
+    st2 = pst.Store(str(idir))
+    st2.read()
+    m2, p2 = st2.matrix()
+    check(p2 == ["/f/a.jpg", "/f/vid.mp4", "/f/c.jpg"] and m2.shape == (3, 512) and float(m2[2][3]) == 1.0
+          and pst.indexed_paths(str(idir)) == {"/f/a.jpg", "/f/vid.mp4", "/f/c.jpg"}
+          and not (idir / "indice.npy").stat().st_size > 10_000_000,
+          f"lo nuevo y lo borrado van aparte (la base no se reescribe): {p2}")
+    base_mtime = (idir / "indice.npy").stat().st_mtime_ns
+    st2.compact()
+    st3 = pst.Store(str(idir))
+    st3.read()
+    check(st3.matrix()[1] == p2 and not (idir / "nuevos.txt").exists() and not (idir / "borrados.txt").exists()
+          and (idir / "indice.npy").stat().st_mtime_ns != base_mtime, "al terminar: se junta todo en la base")
+    (idir / "nuevos.txt").write_text("/f/x.jpg\n")  # a medio escribir: rutas sin sus filas
+    try:
+        pst.Store(str(idir)).read()
+        half = False
+    except ValueError:
+        half = True
+    (idir / "nuevos.txt").unlink()
+    check(half, "si se está escribiendo (filas ≠ rutas), quien lee se da cuenta (y sigue con el de antes)")
+    # Qué hay que hacer
+    fdir = tmp / "fotos-ix"
+    (fdir / "2026").mkdir(parents=True)
+    for n_ in ("a.jpg", "nueva.jpg", "otra.png", "foto.heic"):
+        (fdir / "2026" / n_).write_bytes(b"x")
+    (fdir / "celu").mkdir()
+    (fdir / "celu" / "c.jpg").write_bytes(b"x")
+    a_, nueva, otra = (str(fdir / "2026" / n_) for n_ in ("a.jpg", "nueva.jpg", "otra.png"))
+    np2.save(idir / "indice.npy", np2.stack([v(0), v(1)]))
+    (idir / "rutas.txt").write_text(f"{a_}\n{fdir}/2026/ya-no-esta.jpg\n")
+    ix = pix_mod.PhotoIndexer(idir, skip=[str(fdir / "celu")])
+    listed = [a_, nueva, otra, str(fdir / "2026" / "foto.heic"), str(fdir / "celu" / "c.jpg")]
+    check(ix.plan(listed, [str(fdir)]) and ix.add == [otra, nueva] and ix.remove == [f"{fdir}/2026/ya-no-esta.jpg"]
+          and ix.indexed == 2 and "faltan 2" in ix.status_text(),
+          f"faltan las nuevas (no HEIC, no lo salteado); sobra la que ya no existe: {ix.add} {ix.remove}")
+    meta = json.loads((idir / "indexado.json").read_text())
+    check(a_ in meta and meta[""] > 0, "las que ya estaban se anotan (tamaño y fecha) para ver si cambian")
+    (fdir / "2026" / "a.jpg").write_bytes(b"cambiada")
+    ix.plan(listed, [str(fdir)])
+    check(a_ not in ix.add, "revisar si cambiaron: como mucho una vez por día")
+    meta[""] = 0
+    (idir / "indexado.json").write_text(json.dumps(meta))
+    ix.plan(listed, [str(fdir)])
+    check(a_ in ix.add, f"una que cambió se vuelve a hacer: {ix.add}")
+    # El indexador (uno de mentira, sin torch): avisa lo hecho y se puede cortar
+    fake_ix = tmp / "fake_indexer.py"
+    fake_ix.write_text(
+        "import json, sys, signal, time\n"
+        "stop = []\n"
+        "signal.signal(signal.SIGTERM, lambda *a: stop.append(1))\n"
+        "job = json.load(open(sys.argv[2]))\n"
+        "print(json.dumps({'ready': True}), flush=True)\n"
+        "print(json.dumps({'check': '/f/a.jpg', 'cos': 0.5}), flush=True)\n"
+        "add = job['add']\n"
+        "print(json.dumps({'saved': 1, 'total': len(add), 'ok': add[:1], 'failed': []}), flush=True)\n"
+        "while not stop: time.sleep(0.05)\n"
+        "print(json.dumps({'saved': -1, 'total': len(add), 'ok': [], 'failed': add[1:2]}), flush=True)\n"
+        "print(json.dumps({'stopped': True}), flush=True)\n")
+    (idir / "venv/bin").mkdir(parents=True)
+    (idir / "venv/bin/python").symlink_to(sys.executable)
+    (idir / "clip-imagen").mkdir()
+    real_ixw = pix_mod.WORKER
+    pix_mod.WORKER = fake_ix
+    try:
+        todo = list(ix.add)
+        check(await ix.start() and ix.running(), "arranca con algo para hacer")
+        for _ in range(100):
+            if ix.add != todo:
+                break
+            await asyncio.sleep(0.05)
+        await ix.stop()
+        await asyncio.sleep(0.1)
+        meta = json.loads((idir / "indexado.json").read_text())
+        failed_ix = json.loads((idir / "fallidos.json").read_text())
+        check(not ix.running() and todo[0] not in ix.add and todo[0] in meta and todo[1] in failed_ix
+              and "/f/a.jpg" in ix.add,
+              f"lo hecho queda anotado, lo que falló no se reintenta enseguida, la que no coincidió se rehace: {ix.add}")
+    finally:
+        pix_mod.WORKER = real_ixw
+        await ix.stop()
+    # Cuándo: solo con nada abierto y sin tocar el control (o en reposo)
+    pw = ctl.power
+    real_pw = (pw.asleep, pw.entering, pw.last_activity)
+    real_no = ctl.nothing_open
+    try:
+        pw.asleep, pw.entering = False, False
+        pw.last_activity = time.monotonic()
+        ctl.nothing_open = lambda: True  # type: ignore[method-assign]
+        recent = ctl._index_idle()
+        pw.last_activity = time.monotonic() - 3600
+        quiet = ctl._index_idle()
+        ctl.nothing_open = lambda: False  # type: ignore[method-assign]
+        busy = ctl._index_idle()
+        pw.asleep = True
+        asleep_ok = ctl._index_idle()
+        pw.asleep, pw.entering = False, True
+        entering = ctl._index_idle()
+    finally:
+        pw.asleep, pw.entering, pw.last_activity = real_pw
+        ctl.nothing_open = real_no  # type: ignore[method-assign]
+    check(not recent and quiet and not busy and asleep_ok and not entering,
+          "indexa solo sin nadie usando la TV: nada abierto y 10 min sin teclas, o en reposo; nunca con algo abierto")
+
     print("Música: temas elegidos desde el celular")
     sargs2 = activities_mod.MusicActivity({"shuffle": True}).default_args(usb, tmp / "m.lst", 2)
     check("--playlist-start=2" in sargs2 and "--shuffle" not in sargs2,

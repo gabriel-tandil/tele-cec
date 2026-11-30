@@ -130,6 +130,7 @@ class CoreMixin:
         power = asyncio.create_task(self.power.run())
         watch = asyncio.create_task(self.watch_apps())  # si la app en pantalla se cierra sola, vuelve el menú
         dates = asyncio.create_task(self.resume_photo_dates())  # las fechas de las fotos que falten, de fondo
+        index = asyncio.create_task(self.photo_index_loop())  # el índice de la búsqueda por texto, sin usar la TV
         pads = asyncio.create_task(self.gamepads.run())  # joysticks: se detectan solos al conectarlos
         try:
             await asyncio.gather(self.browser_loop(), self.key_loop())
@@ -138,6 +139,7 @@ class CoreMixin:
             power.cancel()
             watch.cancel()
             dates.cancel()
+            index.cancel()
             pads.cancel()
 
     async def key_loop(self) -> None:
