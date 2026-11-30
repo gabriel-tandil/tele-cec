@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import photodates
-from ..apps.photos import MODE_NAMES, MODES, TODAY, date_kind, mode_name, parse_date_mode
+from ..apps.photos import MODE_NAMES, MODES, TODAY, date_kind, mode_name, parse_date_mode, parse_search_mode
 from ..system import audio as audio_mod
 
 log = logging.getLogger("tele")
@@ -209,6 +209,13 @@ class ActivitiesMixin:
             kind = date_kind(mode)
             nxt = MODE_NAMES[MODES[(MODES.index(kind) + 1) % len(MODES)]]
             text = f"Fotos de {mode_name(mode)}\n▼ {nxt} · 3 otras fechas · 2 el orden"
+        elif parse_search_mode(mode):
+            kind, q = parse_search_mode(mode)  # type: ignore[misc]
+            nxt = MODE_NAMES[MODES[(MODES.index(kind) + 1) % len(MODES)]]
+            fotos = self.activities.get("fotos")
+            en, n = getattr(fotos, "search_found", {}).get(q, ("", 0))
+            found = f": {n} {'resultado' if n == 1 else 'resultados'}" if n else ""
+            text = f"Fotos de «{q}»{found}\n▼ {nxt} · 4 otra búsqueda"
         else:
             text = f"Fotos: {MODE_NAMES[mode]}\n▼ cambia a {others}"
         await self.overlay.toast(text, int(FOTOS_REMINDER_S * 1000) + 1500)

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import fileinfo, photodates, photomap, resume
+from ..apps import photosearch as photosearch_mod
+from ..apps.navegador.t9 import T9
 from ..apps.library import fold
 from ..system import audio
 from ..system.procs import LOG_DIR
@@ -234,6 +236,14 @@ def _dates_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
             "enabled": True, "current": False, "sub": "Elegí desde qué mes y año (y hasta cuál, si querés)"}
 
 
+def _search_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
+    """«Buscar» en la carpeta configurada (si está el buscador): escribir qué se busca."""
+    if not act.searcher.installed():
+        return None
+    return {"kind": "search", "path": str(root), "name": "Buscar", "icon": "buscar.svg", "enabled": True,
+            "current": False, "sub": "Escribí qué buscar: «perro en la playa», «torta de cumpleaños»…"}
+
+
 def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
     """«120 fotos y 3 videos» con los números ya contados."""
     parts = [_plural(photos_n, unit)] if photos_n else []
@@ -357,6 +367,7 @@ class MenuMixin:
         self._sound_outputs: list[audio.Output] = []
         self._map: dict = {}  # el mapa de la foto que se está mostrando (azul dos veces en Fotos)
         self._dates: dict = {}  # el selector de fechas de Fotos (ver dates_open)
+        self._search: dict = {}  # buscar fotos por texto (ver search_open)
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
         self._sound_on = bool(self.cfg.menu.get("sound", True))
         self.phone_qr = None  # la página del celular lo pone (WebRemote.phone_qr): el QR abajo del menú
@@ -490,7 +501,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -563,7 +574,8 @@ class MenuMixin:
 
     async def menu_close(self) -> None:
         resume_photos = ((self._menu_mode == "map" and self._map.get("resume"))  # el mapa había pausado las fotos
-                         or (self._menu_mode == "dates" and self._dates.get("resume")))  # o el selector de fechas
+                         or (self._menu_mode == "dates" and self._dates.get("resume"))  # o el selector de fechas
+                         or (self._menu_mode == "search" and self._search.get("resume")))  # o el de buscar
         self._sound_scan_stop()
         self._android_stop()
         self._menu_open = False
@@ -769,6 +781,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "dates":
             await self._dates_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "search":
+            await self._search_key(sub, rest)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
@@ -977,6 +992,9 @@ class MenuMixin:
             if not act.command:
                 items.append(_favorites_item(act, path))
                 items.append(_dates_item(act, path))
+                search = _search_item(act, path)
+                if search:
+                    items.append(search)
         for d in subfolders:
             items.append({"kind": "dir", "path": str(d), "name": d.name, "icon": "folder", "sub": "",
                           "enabled": True, "current": False})
@@ -1156,6 +1174,9 @@ class MenuMixin:
         if item.get("kind") == "dates":
             await self.dates_open(Path(item["path"]))
             return
+        if item.get("kind") == "search":
+            await self.search_open(Path(item["path"]))
+            return
         if item.get("kind") != "dir":
             self._menu_restart_timer()
             return
@@ -1181,6 +1202,9 @@ class MenuMixin:
             return
         if item.get("kind") == "dates":
             await self.dates_open(Path(item["path"]))
+            return
+        if item.get("kind") == "search":
+            await self.search_open(Path(item["path"]))
             return
         act = self.activities[self._picker_act]
         if not item.get("enabled", True):
@@ -1857,6 +1881,125 @@ class MenuMixin:
         st["resume"] = False  # se abre otra presentación: no hay que seguir la de antes
         self._switching = True
         await self.overlay.busy(f"Abriendo {act.name}…")
+        self._macro_task = asyncio.create_task(
+            self._menu_switch({"id": "fotos", "name": act.name, "folder": str(st["root"]), "mode": mode}))
+
+    # ---------------------------------------------------------------- Buscar (Fotos): por texto
+    async def search_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+        """Escribir qué buscar con los números (como en un celular viejo) y OK. Desde Carpetas ▸ «Buscar» o, con
+        `fotos` (4 mientras se mira), sobre la presentación (que se pausa; Atrás la sigue). El buscador se empieza
+        a cargar ya, mientras se escribe."""
+        act = self.activities["fotos"]
+        assert isinstance(act, activities_mod.PhotosActivity)
+        if not act.searcher.installed():
+            await self.overlay.toast(act.searcher.missing_text(), 4000)
+            self._menu_restart_timer()
+            return
+        act.searcher.warm()
+        st = {"root": root, "text": "", "t9": T9(), "sel": 0, "over_show": fotos is not None, "resume": False,
+              "kind": "mixed"}
+        if fotos is not None:
+            st["kind"] = activities_mod.photos.mode_kind(fotos.mode) or (
+                fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
+            st["resume"] = not fotos.paused
+            if st["resume"]:
+                await fotos.toggle_pause()
+            self._menu_from_ctx = self._ctx
+        self._search = st
+        self._menu_mode, self._menu_open = "search", True
+        await self._search_render()
+        log.info("Menú: Fotos · Buscar")
+        if act.searcher.status() != "listo":
+            asyncio.create_task(self._search_when_ready(st))
+
+    async def _search_when_ready(self, st: dict) -> None:
+        """Cuando el buscador termina de cargar, la pantalla lo dice (si sigue abierta)."""
+        await self.activities["fotos"].searcher.start()
+        if self._menu_open and self._menu_mode == "search" and self._search is st:
+            await self._search_render()
+
+    def _search_items(self) -> list[dict]:
+        st = self._search
+        searcher = self.activities["fotos"].searcher
+        text = st["text"].strip()
+        status = {"listo": f"Busca entre {searcher.size:,} fotos y cuadros de videos".replace(",", "."),
+                  "preparando": "Preparando el buscador (tarda hasta un minuto)…"
+                  }.get(searcher.status(), searcher.error or "Preparando el buscador…")
+        items = [{"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
+                  "name": f"▶ Buscar «{text}»" if text else "Escribí con los números", "enabled": bool(text),
+                  "sub": status if text else "2 = a b c · 3 = d e f … · 0 = espacio (seguido: la letra siguiente)"}]
+        for q in photosearch_mod.history():
+            items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
+                          "name": f"«{q}»", "enabled": True, "sub": "búsqueda anterior", "query": q})
+        return items
+
+    async def _search_render(self, note: str = "") -> None:
+        st = self._search
+        self._menu_items = self._search_items()
+        st["sel"] = max(0, min(st["sel"], len(self._menu_items) - 1))
+        self._menu_sel = st["sel"]
+        kind = st.get("kind", "mixed")
+        title = f"Fotos · Buscar{'' if kind == 'mixed' else ' ' + activities_mod.photos.MODE_NAMES[kind]}: {st['text']}▏"
+        hint = note or "números: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver"
+        await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False)
+        self._menu_restart_timer()
+
+    async def _search_key(self, sub: str, rest: str = "") -> None:
+        st = self._search
+        if sub == "pick" and rest.isdigit():
+            ch, replace, _letters, _i = st["t9"].press(rest)
+            if ch:
+                text = st["text"][:-1] + ch if replace and st["text"] else st["text"] + ch
+                st["text"] = text[:80]
+                st["sel"] = 0
+            await self._search_render()
+        elif sub in ("delete", "left") and st["text"]:
+            st["text"] = st["text"][:-1]
+            st["t9"].reset()
+            await self._search_render()
+        elif sub == "options":
+            st["text"] = ""
+            st["t9"].reset()
+            await self._search_render()
+        elif sub in ("up", "previous", "prev", "down"):
+            st["sel"] = max(0, min(len(self._menu_items) - 1, st["sel"] + (1 if sub == "down" else -1)))
+            self._menu_sel = st["sel"]
+            await self.overlay.select(st["sel"])
+            self._menu_restart_timer()
+        elif sub == "ok":
+            item = self._menu_items[st["sel"]] if self._menu_items else {}
+            q = item.get("query") or st["text"].strip()
+            if not q:
+                await self._search_render("Primero escribí qué buscar con los números")
+                return
+            await self._search_go(q)
+        elif sub == "close":
+            await self.menu_close()
+        elif sub in ("back", "left", "", "next", "toggle"):
+            if st.get("over_show"):
+                await self.menu_close()  # sobre la presentación: sigue (si se había pausado)
+            else:
+                await self._picker_show("fotos", self._picker_path, self._menu_act_sel_picker())
+        else:
+            self._menu_restart_timer()
+
+    def _menu_act_sel_picker(self) -> int:
+        """En Carpetas, la fila «Buscar» (para volver a ella)."""
+        return next((i for i, it in enumerate(self._picker_all) if it.get("kind") == "search"), 0)
+
+    async def _search_go(self, q: str) -> None:
+        st = self._search
+        act = self.activities["fotos"]
+        await asyncio.to_thread(photosearch_mod.remember, q)
+        mode = activities_mod.photos.search_mode(q, st.get("kind", "mixed"))
+        log.info("Menú: Fotos, buscar «%s»", q)
+        if self._menu_timer:
+            self._menu_timer.cancel()
+            self._menu_timer = None
+        st["resume"] = False  # se abre otra presentación: no hay que seguir la de antes
+        self._switching = True
+        ready = act.searcher.status() == "listo"
+        await self.overlay.busy(f"Buscando «{q}»…" if ready else "Preparando el buscador y buscando…")
         self._macro_task = asyncio.create_task(
             self._menu_switch({"id": "fotos", "name": act.name, "folder": str(st["root"]), "mode": mode}))
 

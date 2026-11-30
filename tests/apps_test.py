@@ -4239,6 +4239,147 @@ echo '</mame>'
     check([Path(f).name for f in activities_mod.MusicActivity({}).files(tmp / "musica")]
           == ["1 - Uno.ogg", "2 - Dos.flac", "10 - Diez.mp3"], "Música: solo los temas, en orden natural (2 antes que 10)")
 
+    print("Fotos: buscar por texto (4 o «Buscar»)")
+    from tele_cec.apps import photosearch as ps_mod
+    from tele_cec.apps import photosearch_worker as psw
+    import numpy as np_
+    idx = psw.Index(str(tmp))
+    idx.matrix = np_.array([[1, 0], [0.9, 0.1], [0.95, 0.05], [0, 1]], dtype=np_.float32)
+    idx.paths = ["/a/perro.jpg", "/a/video.mp4", "/a/video.mp4", "/a/gato.jpg"]
+    top = idx.top(np_.array([1, 0], dtype=np_.float32), 3)
+    check([t[0] for t in top] == ["/a/perro.jpg", "/a/video.mp4", "/a/gato.jpg"] and abs(top[1][1] - 0.95) < 1e-3,
+          f"el índice: de la más parecida a la menos, un video con varios cuadros una vez (con el mejor): {top}")
+    check(photos_mod.parse_search_mode("search:mixed:perro en  la playa") == ("mixed", "perro en la playa")
+          and photos_mod.parse_search_mode("search:videos:a:b") == ("videos", "a:b")
+          and photos_mod.parse_search_mode("search:mixed: ") is None and photos_mod.valid_mode("search:photos:nieve")
+          and photos_mod.search_mode("nieve", "videos") == "search:videos:nieve"
+          and photos_mod.mode_name("search:videos:nieve") == "«nieve», solo videos"
+          and photos_mod.with_kind("search:mixed:nieve", "photos") == "search:photos:nieve"
+          and photos_mod.mode_kind("search:videos:x") == "videos" and photos_mod.mode_kind("mixed") is None,
+          "el modo de una búsqueda: search:qué se ve:lo buscado")
+    sdir = tmp / "buscador"
+    for d in ("venv/bin", "traductor", "clip-texto"):
+        (sdir / d).mkdir(parents=True, exist_ok=True)
+    (sdir / "venv/bin/python").symlink_to(sys.executable)
+    (sdir / "indice.npy").write_bytes(b"")
+    sfiles = [str(pf_root / "2018" / "playa.jpg"), "/no/esta/en/la/lista.jpg",
+              str(pf_root / "2020" / "11" / "VID-20201120-WA0001.mp4"), str(pf_root / "1900-1980" / "abuela.jpg")]
+    (sdir / "rutas.txt").write_text("\n".join(sfiles) + "\n")
+    fake_worker = tmp / "fake_worker.py"
+    fake_worker.write_text(
+        "import json, sys\n"
+        "rutas = open(sys.argv[1] + '/rutas.txt').read().split()\n"
+        "print(json.dumps({'ready': True, 'n': len(rutas)}), flush=True)\n"
+        "for line in sys.stdin:\n"
+        "    r = json.loads(line)\n"
+        "    if r['op'] == 'quit': break\n"
+        "    if r['q'] == 'error': print(json.dumps({'error': 'mal'}), flush=True); continue\n"
+        "    print(json.dumps({'en': 'in english: ' + r['q'], 'ms': 1,\n"
+        "                      'results': [[p, 1 - i / 10] for i, p in enumerate(rutas)][:r['n']]}), flush=True)\n")
+    real_worker, real_hist, real_ps_log = ps_mod.WORKER, ps_mod.HISTORY_FILE, ps_mod.LOG_DIR
+    ps_mod.WORKER, ps_mod.LOG_DIR = fake_worker, tmp / "cache"
+    ps_mod.HISTORY_FILE = "busquedas-prueba"
+    searcher = ps_mod.PhotoSearch(sdir)
+    try:
+        check(searcher.installed() and searcher.status() == "apagado", "el buscador está (y apagado hasta que se use)")
+        r = await searcher.search("perro")
+        check(r is not None and r[0] == "in english: perro" and [x[0] for x in r[1]][:2] == sfiles[:2]
+              and searcher.status() == "listo" and searcher.size == 4, f"buscar: lo lanza, espera y responde: {r}")
+        check(await searcher.search("perro") is r, "lo mismo otra vez: de la memoria")
+        check(await searcher.search("error") is None and "mal" in searcher.error, "un error del buscador lo dice")
+        real_searcher = pd.searcher
+        pd.searcher = searcher
+        opened_s: list = []
+
+        async def fake_open_mpv_s(files, start):
+            opened_s[:] = list(files)
+            return True
+        real_om_s, real_which_s = pd._open_mpv, photos_mod.shutil.which
+        pd._open_mpv = fake_open_mpv_s  # type: ignore[method-assign]
+        photos_mod.shutil.which = lambda name: "/usr/bin/" + name
+        try:
+            pd.order = "random"
+            ok = await pd.open(pf_root, mode="search:mixed:playa")
+            check(ok and opened_s == [sfiles[0], sfiles[2], sfiles[3]] and pd.order_now == "saved",
+                  f"abrir una búsqueda: las de la carpeta, de la más parecida a la menos (aunque se eligió al azar): "
+                  f"{names(opened_s)}")
+            ok = await pd.open(pf_root, mode="search:videos:playa")
+            check(ok and names(opened_s) == ["VID-20201120-WA0001.mp4"], f"solo los videos: {names(opened_s)}")
+            pd.order = "oldest"
+            ok = await pd.open(pf_root, mode="search:photos:playa")
+            check(ok and names(opened_s) == ["abuela.jpg", "playa.jpg"], f"por fecha, si se eligió con 2: {names(opened_s)}")
+            searcher.installed = lambda: False  # type: ignore[method-assign]
+            searcher._cache.clear()
+            await searcher.stop()
+            ok = await pd.open(pf_root, mode="search:mixed:otra")
+            check(not ok and "Falta el buscador" in pd.fail_text, f"sin el buscador lo dice: {pd.fail_text}")
+            del searcher.installed
+        finally:
+            pd._open_mpv, photos_mod.shutil.which = real_om_s, real_which_s  # type: ignore[method-assign]
+            pd.order = None
+        # En la TV: Carpetas ▸ «Buscar», escribir con los números y OK
+        real_fotos_s = ctl.activities["fotos"]
+        ctl.activities["fotos"] = pd
+        try:
+            root = pd.roots()[0]
+            rows = ctl._picker_entries("fotos", root)[1]
+            row = next((r_ for r_ in rows if r_["kind"] == "search"), None)
+            check(row is not None and row["name"] == "Buscar", f"en la carpeta configurada está «Buscar»: {rows[-3:]}")
+            ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_path = True, "folders", "fotos", root
+            ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(row), rows
+            await ctl.a_menu("ok")
+            ov = ctl.overlay
+            check(ctl._menu_mode == "search" and ov.items[0]["name"] == "Escribí con los números"
+                  and not ov.items[0]["enabled"], f"la pantalla de buscar: {ov.title} {ov.items[:1]}")
+            for k in ("3", "6", "6", "6", "6", "4"):  # d · o (6 cuatro veces: m n ñ o) · g
+                await ctl.a_menu("pick:" + k)
+            check(ctl._search["text"] == "dog" and ov.title.endswith("dog▏") and ov.items[0]["name"] == "▶ Buscar «dog»",
+                  f"escribir con los números, como en un celular: {ctl._search['text']!r} {ov.title}")
+            await ctl.a_menu("delete")
+            await ctl.a_menu("left")
+            check(ctl._search["text"] == "d", "rojo y ◀ borran")
+            for k in ("6", "6", "6", "6", "4"):
+                await ctl.a_menu("pick:" + k)
+            switched_s: list = []
+
+            async def fake_switch_s(item):
+                switched_s.append(item)
+                ctl._switching = False
+            real_sw_s = ctl._menu_switch
+            ctl._menu_switch = fake_switch_s  # type: ignore[method-assign]
+            try:
+                await ctl.a_menu("ok")
+                await asyncio.sleep(0)
+            finally:
+                ctl._menu_switch = real_sw_s  # type: ignore[method-assign]
+            check(switched_s and switched_s[0]["mode"] == "search:mixed:dog" and switched_s[0]["folder"] == str(root)
+                  and ps_mod.history()[0] == "dog", f"OK: abre la búsqueda (y queda en las últimas): {switched_s}")
+            await ov.hide()
+            ctl._menu_open, ctl._menu_mode = False, "activities"
+            # 4 mientras se mira: encima de la presentación, en lo que se mira; Atrás sigue
+            pauses_s: list = []
+
+            async def fake_pause_s():
+                pauses_s.append(1)
+                pd.paused = not pd.paused  # type: ignore[misc]
+            real_tp_s = pd.toggle_pause
+            pd.toggle_pause, pd.mode, pd.paused = fake_pause_s, "videos", False  # type: ignore[method-assign,misc]
+            try:
+                await ctl.search_open(root, fotos=pd)
+                check(ctl._menu_mode == "search" and pd.paused and "solo videos" in ov.title
+                      and ov.items[1]["name"] == "«dog»", f"4 en la presentación: {ov.title} {ov.items[1:2]}")
+                await ctl.a_menu("back")
+                check(not ctl._menu_open and not pd.paused and len(pauses_s) == 2, "Atrás: sigue la presentación")
+            finally:
+                pd.toggle_pause, pd.mode = real_tp_s, "photos"  # type: ignore[method-assign]
+            check(ctl.cfg.action_for("fotos", parse_key("NUMBER4"))[0] == "fotos:search", "el 4 busca")
+        finally:
+            ctl.activities["fotos"] = real_fotos_s
+            pd.searcher = real_searcher
+    finally:
+        await searcher.stop()
+        ps_mod.WORKER, ps_mod.HISTORY_FILE, ps_mod.LOG_DIR = real_worker, real_hist, real_ps_log
+
     print("Música: temas elegidos desde el celular")
     sargs2 = activities_mod.MusicActivity({"shuffle": True}).default_args(usb, tmp / "m.lst", 2)
     check("--playlist-start=2" in sargs2 and "--shuffle" not in sargs2,

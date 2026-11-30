@@ -42,6 +42,7 @@ from ..system.keyboard import xdotool_key
 from ..system.procs import DATA_DIR, LOG_DIR, find_pids, run_cmd
 from . import photodates
 from .favorites import FavoritesMixin
+from .photosearch import PhotoSearch
 from .folders import IMAGE_EXT, VIDEO_EXT, describe_folder, scan_media
 from .media import MediaActivity
 from .mpv import SCRIPTS, Mpv, base_args, mpv_pids
@@ -50,6 +51,7 @@ MODES = ("photos", "mixed", "videos")   # los que pasa ▼
 TODAY = "today"                          # «Un día como hoy»: las fotos de esta fecha en otros años
 FAVORITES = "favorites"                  # «★ Favoritas»: las guardadas con 1
 DATE = "date"   # «Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes), «date:1990..2005»
+SEARCH = "search"   # buscar por texto: «search:mixed:perro en la playa» (qué se ve: mixed, photos o videos)
 ALL_MODES = MODES + (TODAY, FAVORITES)
 DATES_DIR = "Por fecha"   # la carpeta (que no existe) de los años y los meses, adentro de cada carpeta configurada
 ORDERS = ("random", "oldest", "newest", "folder")   # los que pasa 2
@@ -127,12 +129,46 @@ def date_range_text(start: YM, end: YM) -> str:
     return f"{months[start[1] - 1]} de {start[0]} a {months[end[1] - 1]} de {end[0]}"
 
 
+def search_mode(q: str, kind: str = "mixed") -> str:
+    """El modo de una búsqueda por texto: «search:mixed:perro en la playa»."""
+    return f"{SEARCH}:{kind if kind in MODES else 'mixed'}:{' '.join(q.split())[:200]}"
+
+
+def parse_search_mode(mode: str | None) -> tuple[str, str] | None:
+    """(qué se ve, lo buscado) de «search:videos:cumpleaños»; None si no es una búsqueda."""
+    m = re.fullmatch(SEARCH + r":(photos|mixed|videos):(.+)", mode or "", re.S)
+    if not m or not m.group(2).strip():
+        return None
+    return m.group(1), " ".join(m.group(2).split())[:200]
+
+
+def mode_kind(mode: str | None) -> str | None:
+    """Qué se ve en «Por fecha» o en una búsqueda (mixed, photos, videos: ▼ lo cambia sin perder el filtro);
+    None en los demás modos."""
+    sm = parse_search_mode(mode)
+    if sm:
+        return sm[0]
+    return date_kind(mode) if parse_date_mode(mode) else None
+
+
+def with_kind(mode: str, kind: str) -> str:
+    """El mismo filtro (las fechas, lo buscado) mostrando otra cosa (mixed, photos, videos)."""
+    sm = parse_search_mode(mode)
+    if sm:
+        return search_mode(sm[1], kind)
+    dm = parse_date_mode(mode)
+    return date_mode(*dm, kind=kind) if dm else mode
+
+
 def valid_mode(mode: str | None) -> bool:
-    return mode in ALL_MODES or parse_date_mode(mode) is not None
+    return mode in ALL_MODES or parse_date_mode(mode) is not None or parse_search_mode(mode) is not None
 
 
 def mode_name(mode: str) -> str:
     """«solo fotos», «favoritas», «2015», «diciembre de 2015», «2015 a 2020»…"""
+    sm = parse_search_mode(mode)
+    if sm:
+        return f"«{sm[1]}»" + ("" if sm[0] == "mixed" else f", {MODE_NAMES[sm[0]]}")
     dm = parse_date_mode(mode)
     if dm is None:
         return MODE_NAMES.get(mode, mode)
@@ -179,6 +215,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.rotation = 0
         self._mpv_dirty = False
         self.fail_text = ""
+        self.searcher = PhotoSearch(self.cfg.get("search_dir") or None)  # buscar por texto (ver photosearch.py)
+        self.search_found: dict[str, tuple[str, int]] = {}   # {lo buscado: (en inglés, cuántas)} para los avisos
         self.random_order = False   # la presentación abierta va al azar (la lista ya se mezcló)
         self._show_year = False     # «Un día como hoy»: el año de cada foto en una esquina
         self.show_date = self._load_show_date()   # la fecha de cada foto en una esquina (CC en el control)
@@ -246,6 +284,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return "random" if self.shuffle else "saved"
         if parse_date_mode(mode):
             return "oldest"
+        if parse_search_mode(mode):
+            return "saved"  # de la más parecida a la menos
         return "random" if self.shuffled_order(files) else "folder"
 
     def date_sort(self, files: list[str], newest: bool = False) -> list[str]:
@@ -265,6 +305,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         """Ordena la presentación según el orden elegido (o el de siempre para ese modo): deja order_now y
         random_order (la mezcla la hace open, para empezar por la foto que se veía)."""
         order = self.order or self.default_order(mode, files)
+        if parse_search_mode(mode) and order not in ("oldest", "newest"):
+            order = "saved"  # una búsqueda: de la más parecida a la menos (salvo por fecha, si se eligió con 2)
         if len(files) < 2:
             order = self.order or "folder"
         self.order_now = order
@@ -280,6 +322,34 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 out += sorted(by_dir[d], key=_date_key)
             return out
         return files  # al azar (open la mezcla), carpeta por carpeta (mode_files ya viene así) o como se guardaron
+
+    def only_kind(self, files: list[str], kind: str) -> list[str]:
+        """Solo las fotos (photos), solo los videos (videos) o todo (mixed)."""
+        if kind == "photos":
+            return [f for f in files if os.path.splitext(f)[1].lower() in self.exts]
+        if kind == "videos":
+            return [f for f in files if is_video(f)]
+        return files
+
+    # ------------------------------------------------------------ buscar por texto
+    async def search_files(self, folder: Path, q: str) -> list[str] | None:
+        """Las fotos y videos más parecidos a lo buscado que están en la lista de esa carpeta, del más parecido al
+        menos ([apps.fotos] search_results, 80 si no se dice). None si el buscador no anda."""
+        n = max(1, int(self.cfg.get("search_results", 80) or 80))
+        found = await self.searcher.search(q, n * 3)  # de más: algunas pueden no estar en esta carpeta
+        if found is None:
+            return None
+        en, results = found
+
+        def keep() -> list[str]:
+            try:
+                have = set(self.list_file(folder).read_text(encoding="utf-8").splitlines())
+            except OSError:
+                have = set()
+            return [p for p, _s in results if p in have][:n]
+        files = await asyncio.to_thread(keep)
+        self.search_found[q] = (en, len(files))
+        return files
 
     # ------------------------------------------------------------ «Por fecha»
     def date_buckets(self, folder: Path) -> dict[tuple[int, int], list[str]] | None:
@@ -373,7 +443,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     def use_mpv(self, mode: str) -> bool:
         """mpv para todo (la placa de video achica, hace zoom y mueve la foto); feh solo para «solo fotos» si se
         eligió ([apps.fotos] viewer = "feh") o si no está mpv."""
-        if mode in (TODAY, FAVORITES, DATE) or parse_date_mode(mode):  # con los videos (de ese día, guardados…), si hay mpv
+        if mode in (TODAY, FAVORITES, DATE) or parse_date_mode(mode) or parse_search_mode(mode):  # con los videos (de ese día, guardados…), si hay mpv
             return bool(shutil.which("mpv"))
         if mode != "photos":
             return True
@@ -493,7 +563,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.reset_view()
         self.fail_text = ""
         dm = parse_date_mode(mode)
-        mode = mode if mode in ALL_MODES or dm else "photos"
+        sm = parse_search_mode(mode)
+        mode = mode if mode in ALL_MODES or dm or sm else "photos"
         if self.command:
             return await super().open(folder)
         if folder is None:
@@ -516,12 +587,13 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         elif mode == FAVORITES:
             files = await asyncio.to_thread(self.favorite_files, folder)
         elif dm:
-            files = await asyncio.to_thread(self.date_files, folder, *dm)
-            kind = date_kind(mode)
-            if kind == "photos":
-                files = [f for f in files if os.path.splitext(f)[1].lower() in self.exts]
-            elif kind == "videos":
-                files = [f for f in files if is_video(f)]
+            files = self.only_kind(await asyncio.to_thread(self.date_files, folder, *dm), date_kind(mode))
+        elif sm:
+            found = await self.search_files(folder, sm[1])
+            if found is None:
+                self.fail_text = self.searcher.error or "No pude buscar"
+                return False
+            files = self.only_kind(found, sm[0])
         else:
             files = await asyncio.to_thread(self.mode_files, folder, mode)
         if not files:
@@ -530,7 +602,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                               "mixed": "No hay fotos ni videos en esta carpeta",
                               TODAY: "No hay fotos de esta fecha en otros años",
                               FAVORITES: "Todavía no hay favoritas: 1 guarda la foto que se está viendo"
-                              }.get(mode, f"No hay {'videos' if date_kind(mode) == 'videos' else 'fotos'} de "
+                              }.get(mode, f"No encontré {MODE_NAMES[sm[0]] if sm[0] != 'mixed' else 'nada'} "
+                                         f"para «{sm[1]}»" if sm else
+                                         f"No hay {'videos' if date_kind(mode) == 'videos' else 'fotos'} de "
                                          f"{date_range_text(*dm) if dm else mode_name(mode)}")
             return False
         files = await asyncio.to_thread(self.arrange, files, mode)  # el orden elegido con 2 (o el de siempre)

@@ -1084,6 +1084,17 @@ async def main() -> int:
                       f"cuántas hay en esas fechas: {r2}")
             _, _, body = await http(port, "GET", "/api/fotos/fechas?" + up.urlencode({"path": "/etc"}))
             check("error" in json.loads(body), "una carpeta que no es de Fotos: no")
+            print("Fotos: buscar por texto desde el celular")
+            _, _, body = await http(port, "GET", "/api/fotos/buscar?" + up.urlencode({"path": str(tmp_r)}))
+            r = json.loads(body)
+            check(("status" in r and "history" in r) or "Falta el buscador" in r.get("error", ""),
+                  f"sin q: si está el buscador (y las últimas búsquedas), o qué falta: {r}")
+            _, _, body = await http(port, "GET", "/api/fotos/buscar?" + up.urlencode({"path": "/etc", "q": "x"}))
+            check("error" in json.loads(body), "fuera de las carpetas de Fotos: no")
+            st_, _, _ = await http(port, "GET", "/api/fotos/miniatura?" + up.urlencode({"p": "/etc/passwd"}))
+            check(st_ == 404, f"miniatura de algo que no es de Fotos: 404 ({st_})")
+            check(server.valid_mode("search:mixed:perro") and not server.valid_mode("search:otra:perro"),
+                  "abrir una búsqueda: el modo search:… es válido")
             check(server.valid_mode("date:2015-12") and server.valid_mode("date:1990..2005-6")
                   and not server.valid_mode("date:x"),
                   "abrir un mes: el modo date:AAAA-M es válido")

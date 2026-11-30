@@ -533,6 +533,7 @@ SUB_PICTURE = "fotos:date"    # CC = la fecha de cada foto en una esquina (el d�
 NUMBER1 = "fotos:favorite"    # 1 = ★ guardar la foto en Favoritas (otra vez: sacarla); se ven desde Carpetas ▸
 NUMBER2 = "fotos:order"       # 2 = el orden: al azar → de la más vieja → de la más nueva → carpeta por carpeta (queda elegido)
 NUMBER3 = "fotos:dates"       # 3 = elegir por fecha: desde qué mes y año (y hasta cuál, si se quiere)
+NUMBER4 = "fotos:search"      # 4 = buscar por texto («perro en la playa»), si está el buscador
 
 [keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, OK acerca y Atrás aleja
 UP = "fotos:scroll:up"
@@ -746,6 +747,9 @@ map = true                           # verde = dónde se sacó la foto (con GPS)
 map_tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"   # de dónde salen los mosaicos del mapa
 scroll_step = 150                    # píxeles que se mueve la foto con zoom por cada flecha
 zoom_step = 25                       # % que acerca o aleja cada paso de zoom
+search_dir = ""                      # buscar por texto (4, o «Buscar» en Carpetas): el índice de rclip y los
+                                     # modelos ("" = ~/.local/share/tele-cec/buscador; ver apps/photosearch.py)
+search_results = 80                  # cuántas fotos muestra una búsqueda (de la más parecida a la menos)
 command = []                         # otro visor en vez de feh ({carpeta} = la carpeta elegida)
 
 [apps.juegos]                        # Juegos: las ROMs de MAME (ver README → Juegos)

@@ -80,6 +80,13 @@
   input:focus { border-color: rgba(255,255,255,0.4); }
   .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 2px; }
   .hint { color: var(--faint); font-size: 13px; padding: 8px 6px 0; }
+  .sgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 10px 2px 0; }
+  .sgrid button { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,0.06); }
+  .sgrid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .sgrid .vid { position: absolute; right: 4px; bottom: 4px; font-size: 12px; font-weight: 700; padding: 1px 6px;
+    border-radius: 6px; background: rgba(0,0,0,0.6); color: #fff; }
+  .shead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 12px 6px 0; }
+  .shead .sub { color: var(--muted); font-size: 14px; }
   .dsel { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; padding: 0 2px; }
   .dsel select { font: inherit; font-weight: 700; color: var(--text); background: rgba(255,255,255,0.08);
     border: 2px solid transparent; border-radius: 12px; padding: 11px 10px; width: 100%; min-width: 0; outline: none; }
@@ -281,6 +288,7 @@
   <symbol id="i-star-o" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M4.6 8.6L12 16l7.4-7.4-1.4-1.4-6 6-6-6z"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15.4 4.6L8 12l7.4 7.4 1.4-1.4-6-6 6-6z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M10 3a7 7 0 015.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z"/></symbol>
   <symbol id="i-cal" viewBox="0 0 24 24"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h2V2zM5 10v9h14v-9H5z"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><path d="M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zm0 3v13h8V5H8zm4 14.2a1 1 0 100 2 1 1 0 000-2z"/></symbol>
@@ -832,6 +840,93 @@ function datesPage(app, root) {
   };
 }
 
+// Fotos «Buscar»: por texto («perro en la playa»); los resultados en miniatura y «▶ Ver en la TV».
+function photoSearchPage(app, root) {
+  const st = {q: "", res: null};  // lo último buscado (queda al volver a esta página)
+  return {
+    title: app.name,
+    async render(body, page) {
+      const q = el("input");
+      q.type = "search";
+      q.placeholder = "¿Qué buscás? «perro en la playa»…";
+      q.enterKeyHint = "search";
+      q.autocomplete = "off";
+      q.value = st.q;
+      const go = el("button", "go", "Buscar");
+      const bar = el("div", "bar");
+      bar.append(q, go);
+      const info = note(""), chips = el("div", "seg"), out = el("div");
+      body.replaceChildren(bar, info, chips, out);
+      const run = async (text) => {
+        text = text.trim();
+        if (!text) return;
+        st.q = q.value = text;
+        q.blur();
+        buzz();
+        info.textContent = r0 && r0.status === "listo" ? "Buscando…" : "Buscando… (antes se prepara el buscador: hasta un minuto)";
+        info.style.display = "";
+        out.replaceChildren();
+        const r = await get(`/api/fotos/buscar?path=${encodeURIComponent(root)}&q=${encodeURIComponent(text)}`);
+        if (stack[stack.length - 1] !== page || st.q !== text) return;
+        if (r.error) { info.textContent = r.error; return; }
+        st.res = r;
+        if (r0) r0.status = "listo";
+        showResults(r);
+      };
+      const showResults = (r) => {
+        info.style.display = "none";
+        const head = el("div", "shead");
+        const tx = el("div", "sub", r.total ? `${r.total} para «${r.q}», de la más parecida a la menos` : `No encontré nada para «${r.q}»`);
+        head.appendChild(tx);
+        if (r.total) {
+          const tv = el("button", "go", "▶ Ver en la TV");
+          tv.addEventListener("click", async () => { buzz(); const x = await openApp(app, {folder: root, mode: r.mode}); if (x.ok) back(); });
+          head.appendChild(tv);
+        }
+        const grid = el("div", "sgrid");
+        r.items.forEach((it) => {
+          const b = el("button");
+          const img = el("img");
+          img.loading = "lazy";
+          img.alt = it.name;
+          img.src = "/api/fotos/miniatura?p=" + encodeURIComponent(it.path);
+          img.addEventListener("error", () => { img.remove(); b.appendChild(el("div", "note", it.name)); }, {once: true});
+          b.appendChild(img);
+          if (it.video) b.appendChild(el("span", "vid", "▶ video"));
+          b.addEventListener("click", () => sheet((sh) => {  // verla grande en el celular
+            sh.appendChild(el("div", "np-title", it.name));
+            const box = el("div", "ph-box");
+            const url = "/api/fotos/archivo?p=" + encodeURIComponent(it.path);
+            const m = el(it.video ? "video" : "img");
+            if (it.video) { m.controls = true; m.playsInline = true; m.preload = "metadata"; }
+            m.src = url;
+            box.appendChild(m);
+            sh.appendChild(box);
+          }));
+          grid.appendChild(b);
+        });
+        out.replaceChildren(head, grid);
+      };
+      go.addEventListener("click", () => run(q.value));
+      q.addEventListener("keydown", (e) => { if (e.key === "Enter") run(q.value); });
+      let r0 = null;
+      if (st.res) showResults(st.res);
+      else info.textContent = "Cargando…";
+      r0 = await get(`/api/fotos/buscar?path=${encodeURIComponent(root)}`);
+      if (stack[stack.length - 1] !== page) return;
+      if (r0.error) { info.textContent = r0.error; info.style.display = ""; return; }
+      retitle(page, r0.title);
+      if (!st.res) info.textContent = r0.status === "listo" ? "Escribí qué buscar: «torta de cumpleaños», «nieve», «perro»…"
+        : "Preparando el buscador (tarda hasta un minuto). Ya podés escribir.";
+      (r0.history || []).forEach((h) => {
+        const c = el("button", "", h);
+        c.addEventListener("click", () => run(h));
+        chips.appendChild(c);
+      });
+    },
+  };
+}
+
 // Radio: elegir la emisora (tocar la fila pone la última que sonó, como OK en la TV)
 function radioPage(app) {
   return {
@@ -869,10 +964,11 @@ function folderPage(app, path, atDefault) {
       const shown = [];  // [fila, texto para filtrar]
       r.items.forEach((f) => {
         const it = {name: f.fav ? f.name.replace(/^★ /, "") : f.name, sub: f.sub, enabled: f.enabled,
-                    glyph: f.kind === "dates" ? "cal" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
+                    glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
         rows.appendChild(row(it, () => {
           if (f.kind === "dir") show(folderPage(app, f.path));
           else if (f.kind === "dates") show(datesPage(app, f.path));
+          else if (f.kind === "search") show(photoSearchPage(app, f.path));
           else if (!f.enabled) toast((f.kind === "empty" ? f.name : f.sub) || "No hay nada para mostrar");
           else if (f.kind === "file" && f.resume && !f.direct) {  // quedó a la mitad: ¿seguir o desde el principio?
             optionsSheet(f.name, `Quedó en ${fmt(f.resume)}`, [

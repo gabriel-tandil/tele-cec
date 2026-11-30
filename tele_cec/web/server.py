@@ -128,6 +128,8 @@ class WebRemote:
         self.remote_apps = {str(a) for a in cfg.get("remote_apps", REMOTE_APPS)}
         self._qr_url = ""
         self._qr_warned = False
+        self._thumbs: dict[str, bytes] = {}   # miniaturas de Fotos (para los resultados de una búsqueda)
+        self._thumb_lock = asyncio.Lock()
         self.server: asyncio.AbstractServer | None = None
         self._state: dict[str, Any] | None = None
         self._state_at = 0.0
@@ -239,6 +241,10 @@ class WebRemote:
                 return _json(await self.menu.folders(query))
             if path == "/api/fotos/fechas":  # «Por fecha»: los años y cuántas fotos hay entre dos fechas
                 return _json(await self.menu.dates(query))
+            if path == "/api/fotos/buscar":  # buscar por texto (sin q: si está el buscador y las últimas búsquedas)
+                return _json(await self.menu.search(query))
+            if path == "/api/fotos/miniatura":  # una foto (o un cuadro de un video) chiquita, para los resultados
+                return await self.photo_thumb(query)
             if path == "/api/games":
                 return _json(await self.menu.games())
             if path == "/api/radio":
@@ -589,6 +595,27 @@ class WebRemote:
         if not any(path.is_relative_to(r) for r in roots) or size <= 0:
             return None
         return path, size
+
+    async def photo_thumb(self, query: dict[str, str]) -> tuple[int, bytes, str, dict[str, str]]:
+        """Una miniatura JPEG (~320 px) de una foto o de un video de las carpetas de Fotos (se guardan unas
+        cuantas en memoria)."""
+        act = self.ctl.activities.get("fotos")
+        found = None
+        if isinstance(act, activities_mod.PhotosActivity):
+            found = await asyncio.to_thread(self._photo_path, act, query.get("p", ""))
+        if found is None:
+            return 404, b"", "text/plain", {}
+        path = found[0]
+        data = self._thumbs.get(str(path))
+        if data is None:
+            async with self._thumb_lock:  # de a una: en una Pi, muchas a la vez frenan la presentación
+                data = await asyncio.to_thread(_make_thumb, path)
+            if data is None:
+                return 404, b"", "text/plain", {}
+            if len(self._thumbs) >= THUMBS_KEPT:
+                self._thumbs.pop(next(iter(self._thumbs)))
+            self._thumbs[str(path)] = data
+        return 200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"}
 
     async def photo_file(self, query: dict[str, str],
                          headers: dict[str, str]) -> tuple[int, bytes | FileSlice, str, dict[str, str]]:
@@ -946,6 +973,38 @@ def _size_text(n: int) -> str:
     else:
         txt = f"{mb:.1f} MB"
     return txt.replace(".", ",")
+
+
+THUMBS_KEPT = 400
+THUMB_PX = 320
+
+
+def _make_thumb(path: Path) -> bytes | None:
+    """La miniatura JPEG de una foto (con Pillow, leyendo la JPEG ya achicada) o de un video (un cuadro, con
+    ffmpeg). None si no se puede."""
+    import io  # noqa: PLC0415
+    try:
+        from PIL import Image, ImageOps  # noqa: PLC0415
+    except ImportError:
+        return None
+    try:
+        if path.suffix.lower() in activities_mod.VIDEO_EXT:
+            if not shutil.which("ffmpeg"):
+                return None
+            out = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", "1", "-i", str(path), "-frames:v", "1",
+                                  "-vf", f"scale={THUMB_PX}:-2", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+                                 capture_output=True, timeout=30, check=False).stdout
+            return out or None
+        with Image.open(path) as img:
+            img.draft("RGB", (THUMB_PX, THUMB_PX))  # una JPEG grande se lee ya achicada (mucho más rápido)
+            img = ImageOps.exif_transpose(img)
+            img.thumbnail((THUMB_PX, THUMB_PX))
+            buf = io.BytesIO()
+            img.convert("RGB").save(buf, "JPEG", quality=72)
+            return buf.getvalue()
+    except Exception:  # noqa: BLE001
+        log.debug("Miniatura: no pude con %s", path, exc_info=True)
+        return None
 
 
 def _disposition(kind: str, name: str) -> str:

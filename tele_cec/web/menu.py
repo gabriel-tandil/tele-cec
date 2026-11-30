@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import apps as activities_mod
 from ..apps import photodates
+from ..apps import photosearch as photosearch_mod
 
 if TYPE_CHECKING:
     from ..controller import Controller
@@ -201,6 +202,31 @@ class MenuWeb:
             what, count, total = await asyncio.to_thread(dates_summary, act, root, *dm)
             out.update(what=what, count=count, total=total, mode=activities_mod.photos.date_mode(*dm))
         return out
+
+    async def search(self, query: dict[str, str]) -> dict[str, Any]:
+        """Buscar fotos por texto en una carpeta configurada: sin `q`, si está el buscador (y lo empieza a cargar)
+        y las últimas búsquedas; con `q`, lo encontrado (del más parecido al menos) y el modo para verlo en la TV."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or act.command:
+            return {"error": "no hay Fotos"}
+        if not act.searcher.installed():
+            return {"error": act.searcher.missing_text()}
+        root = self.allowed_folder("fotos", query.get("path", ""))
+        if root is None or not root.is_dir():
+            return {"error": "esa carpeta no está entre las configuradas"}
+        q = " ".join(str(query.get("q") or "").split())[:200]
+        if not q:
+            act.searcher.warm()
+            return {"title": f"{act.name} · Buscar", "status": act.searcher.status(),
+                    "history": await asyncio.to_thread(photosearch_mod.history)}
+        files = await act.search_files(root, q)
+        if files is None:
+            return {"error": act.searcher.error or "No pude buscar"}
+        await asyncio.to_thread(photosearch_mod.remember, q)
+        en, _n = act.search_found.get(q, ("", 0))
+        return {"q": q, "en": en, "total": len(files), "mode": activities_mod.photos.search_mode(q),
+                "items": [{"path": f, "name": Path(f).name, "video": activities_mod.photos.is_video(f)}
+                          for f in files]}
 
     # ---------------------------------------------------------------- Radio
     async def radio(self) -> dict[str, Any]:

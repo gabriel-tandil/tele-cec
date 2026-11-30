@@ -208,7 +208,7 @@ class MediaMixin:
         scroll:left|right|up|down (mover la foto con zoom), mode (solo fotos → fotos y videos → solo videos),
         date (la fecha de cada foto en una esquina: prender / apagar), favorite (guardar la foto en Favoritas, o
         sacarla), order (al azar → de la más vieja → de la más nueva → carpeta por carpeta; order:oldest elige uno),
-        dates (elegir desde y hasta qué fecha)."""
+        dates (elegir desde y hasta qué fecha), search (buscar por texto)."""
         f = self.activities.get("fotos")
         if not isinstance(f, activities_mod.PhotosActivity) or not f.running():
             log.info("Fotos no está abierto: no ejecuto fotos:%s", arg)
@@ -261,6 +261,8 @@ class MediaMixin:
             await self._fotos_map(f)
         elif cmd in ("dates", "fechas"):
             await self._fotos_dates(f)
+        elif cmd in ("search", "buscar"):
+            await self._fotos_search(f)
         elif cmd in ("date", "fecha"):
             on = await f.toggle_date()
             if on is None:
@@ -336,20 +338,27 @@ class MediaMixin:
                     f.current_folder)
         await self.dates_open(root, fotos=f)
 
+    async def _fotos_search(self, f: activities_mod.PhotosActivity) -> None:
+        """4 en Fotos: buscar por texto sobre la presentación, en toda la carpeta configurada en la que se mira."""
+        if f.command or f.current_folder is None:
+            await self.toast("Con un visor propio ([apps.fotos] command) no se puede buscar", 3000)
+            return
+        root = next((r for r in f.roots() if f.current_folder.is_relative_to(r) and f.list_file(r).is_file()),
+                    f.current_folder)
+        await self.search_open(root, fotos=f)
+
     async def _fotos_cycle(self, f: activities_mod.PhotosActivity, want: str = "") -> None:
         """▼ en Fotos: solo fotos → fotos y videos → solo videos → solo fotos, en la misma carpeta y siguiendo
         desde la foto que se estaba viendo (fotos:mode:mixed elige uno en particular)."""
-        from ..apps.photos import MODES, date_kind, date_mode, date_range_text, parse_date_mode
+        from ..apps.photos import MODES, mode_kind, with_kind
         from ..apps.photos import mode_name as name_of
         if f.command or f.current_folder is None:
             await self.toast("Con un visor propio ([apps.fotos] command) no hay otros modos", 3000)
             return
         old = f.mode
-        dm = parse_date_mode(old)
-        if dm:  # «Por fecha»: las mismas fechas, cambiando qué se ve (fotos y videos → solo videos → solo fotos)
-            kind = date_kind(old)
-            new_kind = want if want in MODES else MODES[(MODES.index(kind) + 1) % len(MODES)]
-            new = date_mode(*dm, kind=new_kind)
+        kind = mode_kind(old)
+        if kind:  # «Por fecha» o una búsqueda: lo mismo, cambiando qué se ve (fotos y videos → solo videos → …)
+            new = with_kind(old, want if want in MODES else MODES[(MODES.index(kind) + 1) % len(MODES)])
         elif old not in MODES:  # desde «Un día como hoy»: a la carpeta entera, siguiendo desde la foto que se veía
             new = want if want in MODES else "photos"
         else:
@@ -371,10 +380,10 @@ class MediaMixin:
                 await f.open(f.current_folder, mode=old, start=start)  # se queda como estaba
                 await self.overlay.toast(why, 3500)
                 return
-            if dm:
-                kind = date_kind(new)
-                nxt = MODES[(MODES.index(kind) + 1) % len(MODES)]
-                text = f"Fotos de {date_range_text(*dm)}: {name_of(kind)} · ▼ {name_of(nxt)}"
+            if kind:
+                new_kind = mode_kind(new) or "mixed"
+                nxt = MODES[(MODES.index(new_kind) + 1) % len(MODES)]
+                text = f"Fotos de {name_of(with_kind(new, 'mixed'))}: {name_of(new_kind)} · ▼ {name_of(nxt)}"
             else:
                 nxt = MODES[(MODES.index(new) + 1) % len(MODES)]
                 text = f"Fotos: {name_of(new)} · ▼ {name_of(nxt)}"
