@@ -40,6 +40,7 @@ BT_POLL_SECONDS = 2.0  # cada cuánto se mira qué encontró la búsqueda
 HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Atrás volver"
 MAP_HINT = "▲ u OK acercar · ▼ alejar · Atrás volver a las fotos"
 MAP_SIZE = 30          # el mapa en el panel, en tamaños de letra (30 = 900 px en 1080p)
+LIST_PAGE = 8          # Canal ± en una lista del menú: de a tantas filas
 PMAP_HINT = "flechas mueven · Canal + / − acercan y alejan · 1–9 ir a un lugar · OK ver las de la zona · Atrás volver"
 GROUP_HINT = "▲ ▼ elegir · OK abrir · ▶ carpetas · Atrás volver"
 KEEP = "\0mismo"   # menu_open(group=KEEP): quedarse en la lista en que estaba
@@ -694,6 +695,22 @@ class MenuMixin:
         log.debug("Menú: %s", self._menu_items[self._menu_sel]["name"])
         self._menu_restart_timer()
 
+    async def _menu_page(self, sub: str) -> None:
+        """Canal ± en una lista (carpetas, viajes, radios…): de a una página (Canal + sube, Canal − baja), sin dar
+        la vuelta."""
+        n = len(self._menu_items)
+        if n < 2:
+            self._menu_restart_timer()
+            return
+        new = max(0, min(n - 1, self._menu_sel + (-LIST_PAGE if sub == "zoom_in" else LIST_PAGE)))
+        if new != self._menu_sel:
+            self._menu_sel = new
+            self._menu_chip = False
+            if self._menu_mode == "search":
+                self._search["sel"] = new
+            await self.overlay.select(new)
+        self._menu_restart_timer()
+
     async def _menu_choose(self, index: int) -> None:
         if not 0 <= index < len(self._menu_items):
             self._menu_restart_timer()
@@ -1018,8 +1035,11 @@ class MenuMixin:
                 await self._menu_choose(int(rest) - 1)
             except ValueError:
                 log.warning("menu:pick:%s inválido (número de opción)", rest)
-        elif sub in ("zoom_in", "zoom_out"):  # (Canal ± fuera de un mapa: nada)
-            self._menu_restart_timer()
+        elif sub in ("zoom_in", "zoom_out"):  # Canal ± fuera de un mapa: en una lista, de a una página
+            if self._menu_mode == "activities":  # (la lista de actividades es corta: nada)
+                self._menu_restart_timer()
+            else:
+                await self._menu_page(sub)
         else:
             log.warning("menu:%s desconocida (up, down, left, right, ok, back, close, pick:N)", arg)
 
@@ -2110,7 +2130,9 @@ class MenuMixin:
     async def _trips_key(self, sub: str, rest: str = "") -> None:
         st = self._trips
         items = st.get("items") or []
-        if sub in ("up", "previous", "prev", "down"):
+        if sub in ("zoom_in", "zoom_out"):
+            await self._menu_page(sub)
+        elif sub in ("up", "previous", "prev", "down"):
             if items:
                 self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
                 await self.overlay.select(self._menu_sel)
@@ -2323,7 +2345,9 @@ class MenuMixin:
 
     async def _search_key(self, sub: str, rest: str = "") -> None:
         st = self._search
-        if sub == "pick" and rest.isdigit():
+        if sub in ("zoom_in", "zoom_out"):
+            await self._menu_page(sub)
+        elif sub == "pick" and rest.isdigit():
             ch, replace, _letters, _i = st["t9"].press(rest)
             if ch:
                 text = st["text"][:-1] + ch if replace and st["text"] else st["text"] + ch

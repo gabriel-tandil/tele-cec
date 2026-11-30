@@ -248,8 +248,8 @@ NUMBER9 = "menu:pick:9"
 HELP = "menu:help"
 DOT = "menu:help"             # el punto (•): la ayuda, como con todo cerrado (muchas TVs no mandan Ayuda)
 F2_RED = "menu:delete"        # rojo dos veces: borrar el resaltado (un sitio del Navegador o un «Seguir viendo» de Videos)
-CHANNEL_UP = "menu:zoom_in"   # en un mapa: acercar
-CHANNEL_DOWN = "menu:zoom_out" # en un mapa: alejar
+CHANNEL_UP = "menu:zoom_in"   # en un mapa: acercar; en una lista (carpetas, viajes…): una página arriba
+CHANNEL_DOWN = "menu:zoom_out" # en un mapa: alejar; en una lista: una página abajo
 FORWARD = "menu:zoom_in"      # (algunos controles, como el Philips, mandan Canal ± como ⏭ ⏮)
 BACKWARD = "menu:zoom_out"
 
@@ -316,7 +316,8 @@ FAST_FORWARD = "yt:seek:+60"  # ⏪ ⏩: de a 1 minuto
 REWIND = "yt:seek:-60"
 CHANNEL_UP = "yt:next"        # Canal ±: el video siguiente / anterior de la lista
 CHANNEL_DOWN = "yt:previous"
-FORWARD = ""
+FORWARD = "yt:next"           # (el control Philips manda Canal ± como ⏭ ⏮)
+BACKWARD = "yt:previous"
 F1_BLUE = "yt:home"           # azul = el inicio de YouTube
 SUB_PICTURE = "yt:subtitles"  # CC = prender o apagar los subtítulos
 NUMBER1 = "yt:like"           # 1 = ★ me gusta en el video que se está viendo (otra vez: sacarlo)
@@ -343,8 +344,8 @@ PLAY = "web:play"             # el video de la página
 PAUSE = "web:pause"
 PAUSE_PLAY_FUNCTION = "web:play_pause"
 STOP = "web:pause"
-FORWARD = ""
-BACKWARD = ""
+FORWARD = "web:scroll:up"     # (el control Philips manda Canal ± como ⏭ ⏮: lo mismo que Canal ±)
+BACKWARD = "web:scroll:down"
 NUMBER0 = "web:go"
 NUMBER1 = "web:fav"           # 1 = ★ guardar la página en los sitios (otra vez: sacarla), como el 1 en las otras apps
 NUMBER2 = ""                  # (los sitios se abren desde la lista, con el amarillo; "web:site:N" abre el N.º)
@@ -514,7 +515,7 @@ AN_RETURN = "close:radio"
 [keys.fotos]                  # Fotos (mpv; o feh con viewer = "feh")
 LEFT = "fotos:previous"
 RIGHT = "fotos:next"
-BACKWARD = "fotos:previous"    # ⏮ ⏭ siempre pasan las fotos (también con zoom, donde las flechas mueven la foto)
+BACKWARD = "fotos:previous"    # ⏮ ⏭ · Canal ±: foto anterior / siguiente (con zoom acercan y alejan, como Canal ±)
 FORWARD = "fotos:next"
 CHANNEL_DOWN = "fotos:previous"
 CHANNEL_UP = "fotos:next"
@@ -553,6 +554,8 @@ CHANNEL_UP = "fotos:zoom_in"
 EXIT = "fotos:zoom_out"       # desde el primer paso vuelve a la foto entera y sigue la presentación
 AN_RETURN = "fotos:zoom_out"
 CHANNEL_DOWN = "fotos:zoom_out"
+FORWARD = "fotos:zoom_in"     # (el control Philips manda Canal ± como ⏭ ⏮: lo mismo que Canal ±)
+BACKWARD = "fotos:zoom_out"
 PLAY = "fotos:fit"            # ⏯ = foto entera de una y sigue la presentación
 PAUSE = "fotos:fit"
 PAUSE_PLAY_FUNCTION = "fotos:fit"

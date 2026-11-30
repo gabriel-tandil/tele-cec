@@ -138,15 +138,18 @@ GTK solo mueve el foco con flechas dentro de cada bloque (una fila de portadas, 
 | OK · ▶ · ⏸ | Play / pausa (si estás buscando, salta ahí) | OK: pausar o seguir la presentación · ▶ ⏸: con música de fondo, la música |
 | ◀ ▶ | Buscar de a 10 s: la barra muestra a dónde (en videos, con una miniatura) y salta al soltar | Foto anterior / siguiente |
 | ⏪ ⏩ | Buscar de a 1 minuto | — |
-| ■ Stop | Cerrar y volver al menú (Videos se acuerda por dónde ibas) | Cerrar y volver al menú (la música de fondo sigue) |
+| ■ Stop | Cerrar y volver a la pantalla del menú desde la que lo abriste (Videos se acuerda por dónde ibas) | Cerrar y volver a la pantalla del menú desde la que la abriste: la carpeta, Viajes, el mapa… (la música de fondo sigue) |
 | ▲ ▼ | Volumen | ▲ = zoom (ver abajo) · ▼ = cambiar de modo: solo fotos → fotos y videos → solo videos |
-| Canal −/+ | Video o tema anterior / siguiente | Foto anterior / siguiente (también con zoom) |
+| Canal −/+ | Video o tema anterior / siguiente | Foto anterior / siguiente (con zoom: alejar / acercar) |
 | Atrás | Cerrar y volver al menú, como ■ (buscando con ◀ ▶: deja de buscar, sin saltar) | Cerrar y volver al menú (con zoom: alejar) |
 | CC (subtítulos) | Videos: subtítulos | La fecha en una esquina (prender / apagar) |
 | 🔵 Azul | Qué es: el nombre (en Música, tema, artista y disco), por dónde va y el número | Qué foto es (carpeta, archivo y número, en letra grande); **otra vez**, con el cartel a la vista: dónde se sacó (un mapa, si tiene GPS) |
 | 🔴 Rojo | Videos: idioma de audio · Música: aleatorio (mezclar / volver al orden) | Girar la foto |
 | 🟡 Amarillo | Videos: proporción (16:9, 4:3…) · Música: repetir (toda la lista → este tema → no repetir) | Una foto al azar |
 | 1 | Videos: ★ guardar el video en **Favoritos** (otra vez lo saca) | ★ Guardar la foto en **Favoritas** (otra vez la saca) |
+| 2 | — | El orden: al azar → de la más vieja → de la más nueva → carpeta por carpeta (con una búsqueda, también «de la más parecida») |
+| 3 · 4 · 5 | — | Elegir **fechas** (desde y hasta) · **buscar** por texto · las fotos de **este lugar** (GPS) |
+| 6 · 7 | — | El **mapa** de las fotos · los **viajes** armados solos |
 
 En Música, la barra dice abajo a la derecha si está en **aleatorio** y si **repite la lista** o **el tema**. Es lo mismo que muestran los botones del reproductor del celular: se puede cambiar desde cualquiera de los dos.
 
@@ -155,11 +158,13 @@ En Música, la barra dice abajo a la derecha si está en **aleatorio** y si **re
 | Tecla | Fotos con zoom |
 |---|---|
 | ◀ ▶ ▲ ▼ | Mover la foto (ver otra parte) |
-| OK · Canal + | Acercar más |
+| OK · Canal + | Acercar más (el control Philips manda Canal ± como ⏭ ⏮: hacen lo mismo) |
 | Atrás · Canal − | Alejar; desde el primer paso vuelve a la foto entera |
 | ▶ · ⏸ | Foto entera de una |
 
-Al salir del zoom (o al pasar a otra foto con Canal ±) la presentación sigue sola, salvo que la hubieras pausado vos antes.
+Al salir del zoom la presentación sigue sola, salvo que la hubieras pausado vos antes.
+
+**Filtros de Fotos** (se combinan entre sí, y cada tecla cambia solo lo suyo): ▼ qué se ve (fotos, videos o ambos), **3** las fechas (rojo las saca), **4** el texto (con el índice de rclip; ver `apps/photosearch.py`), **5** el lugar de la foto que se ve (otra vez lo saca), **6** una zona del mapa, **7** un viaje. Mientras se mira, arriba a la izquierda dice qué se está filtrando (`show_filter`), y el azul también, con el orden. En **Carpetas ▸** están «Por fecha», «Buscar», «Mapa» y «Viajes», y lo mismo en el celular. Las fechas, las ubicaciones y el índice de la búsqueda se completan de fondo; el índice, solo con la TV sin usar (`search_index`, `search_skip`).
 
 **Fotos y videos**: la presentación tiene tres modos.
 - **Solo fotos** (el de siempre).

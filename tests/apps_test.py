@@ -817,9 +817,12 @@ async def main() -> int:
           f"si ya estaba en pausa no la toca; ⏯ = foto entera: {out}")
     check(fotos.paused and await ctl.context() == "fotos", "y sigue en pausa")
     await press("SELECT")
-    out = await press("UP", "FORWARD")
-    check([x for x in out if x.startswith("feh:")] == ["feh:h", "feh:Up", "feh:next", "feh:h"],
-          f"⏭ con zoom: otra foto, sin zoom, sigue la presentación: {out}")
+    out = await press("UP", "FORWARD", "BACKWARD")
+    check([x for x in out if x.startswith("feh:")] == ["feh:h", "feh:Up", "feh:Up", "feh:Down"],
+          f"⏭ ⏮ con zoom (el Philips manda así Canal ±): acercan y alejan, como Canal ±: {out}")
+    out = await press("PAUSE_PLAY_FUNCTION")
+    check([x for x in out if x.startswith("feh:")][-1:] == ["feh:h"],
+          f"⏯ con zoom: la foto entera y sigue la presentación: {out}")
     check(await ctl.context() == "fotos" and not fotos.paused, "vuelve a 'fotos'")
     await press("UP")
 
@@ -1550,7 +1553,10 @@ async def main() -> int:
     out = await press("FORWARD", "BACKWARD")
     check(out == ["feh:next", "feh:previous"], f"⏭ ⏮ pasan las fotos aunque suene música: {out}")
     out = await press("UP", "FORWARD")
-    check("feh:next" in out and await ctl.context() == "fotos", f"con zoom, ⏭ pasa de foto y sale del zoom: {out}")
+    check([x for x in out if x.startswith("feh:")] == ["feh:h", "feh:Up", "feh:Up"]
+          and await ctl.context() == "fotos_zoom", f"con zoom, ⏭ acerca (como Canal +), aunque suene música: {out}")
+    out = await press("PLAY")
+    check(await ctl.context() == "fotos", f"⏯ con zoom: foto entera y sigue: {out}")
     out = await press("SELECT", "RIGHT")
     check(out == ["feh:h", "feh:next"], f"OK pausa las fotos y ▶ pasa de foto: {out}")
     log.clear()
@@ -4802,6 +4808,27 @@ echo '</mame>'
         check(ctl.cfg.action_for("menu", parse_key("FORWARD"))[0] == "menu:zoom_in"
               and ctl.cfg.action_for("menu", parse_key("BACKWARD"))[0] == "menu:zoom_out",
               "Canal ± del control Philips (llegan como ⏭ ⏮): en el mapa acercan y alejan")
+        # En todas las pantallas: el Philips manda Canal ± como ⏭ ⏮, así que tienen que hacer lo mismo.
+        odd = []
+        for ctx_ in ctl.cfg.bindings:
+            if ctx_ in ("player", "navegador_text"):  # Netflix: ⏭ = saltar, ⏮ = −10 s · escribiendo: ⏮ borra
+                continue
+            for ch, fw in (("CHANNEL_UP", "FORWARD"), ("CHANNEL_DOWN", "BACKWARD")):
+                a1 = ctl.cfg.action_for(ctx_, parse_key(ch))
+                a2 = ctl.cfg.action_for(ctx_, parse_key(fw))
+                if a1 and (a2 is None or a2[0] != a1[0]):
+                    odd.append((ctx_, ch, a1[0], a2 and a2[0]))
+        check(not odd, f"Canal ± y ⏭ ⏮ hacen lo mismo en todas las pantallas (salvo Netflix): {odd}")
+        # Canal ± en una lista del menú: de a una página
+        await ctl.menu_close()
+        ctl._menu_open = True
+        await ctl._picker_show("fotos", root, 0)
+        n_items = len(ctl._menu_items)
+        await ctl.a_menu("zoom_out")
+        sel_down = ctl._menu_sel
+        await ctl.a_menu("zoom_in")
+        check(sel_down == min(n_items - 1, 8) and ctl._menu_sel == 0,
+              f"en una lista, Canal − baja una página y Canal + sube (sin dar la vuelta): {sel_down} de {n_items}")
     finally:
         ctl.switch_to = real_switch_to  # type: ignore[method-assign]
         pd.running, pd.close, pd.trip_list = real_running_r, real_close_r, real_tl_r  # type: ignore[method-assign]
