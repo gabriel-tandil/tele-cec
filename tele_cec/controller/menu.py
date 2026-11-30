@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import fileinfo, photodates, photomap, resume
+from ..apps import mapview, photoplaces
 from ..apps import photosearch as photosearch_mod
 from ..apps.navegador.t9 import T9
 from ..apps.library import fold
@@ -39,6 +40,7 @@ BT_POLL_SECONDS = 2.0  # cada cuánto se mira qué encontró la búsqueda
 HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Atrás volver"
 MAP_HINT = "▲ u OK acercar · ▼ alejar · Atrás volver a las fotos"
 MAP_SIZE = 30          # el mapa en el panel, en tamaños de letra (30 = 900 px en 1080p)
+PMAP_HINT = "flechas mueven · Canal + / − acercan y alejan · 1–9 ir a un lugar · OK ver las de la zona · Atrás volver"
 GROUP_HINT = "▲ ▼ elegir · OK abrir · ▶ carpetas · Atrás volver"
 KEEP = "\0mismo"   # menu_open(group=KEEP): quedarse en la lista en que estaba
 BACKGROUND_BADGE = {"Playing": "sonando", "Paused": "en pausa"}  # si no, «abierto» (sin nada cargado)
@@ -244,6 +246,14 @@ def _search_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
             "current": False, "sub": "Escribí qué buscar: «perro en la playa», «torta de cumpleaños»…"}
 
 
+def _map_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
+    """«Mapa» en la carpeta configurada: dónde hay fotos (si se leen las ubicaciones y está Pillow)."""
+    if not act.cfg.get("places", True) or not photomap.available():
+        return None
+    return {"kind": "photomap", "path": str(root), "name": "Mapa", "icon": "mapa.svg", "enabled": True,
+            "current": False, "sub": "Dónde hay fotos: elegí una zona o un lugar"}
+
+
 def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
     """«120 fotos y 3 videos» con los números ya contados."""
     parts = [_plural(photos_n, unit)] if photos_n else []
@@ -368,6 +378,8 @@ class MenuMixin:
         self._map: dict = {}  # el mapa de la foto que se está mostrando (azul dos veces en Fotos)
         self._dates: dict = {}  # el selector de fechas de Fotos (ver dates_open)
         self._search: dict = {}  # buscar fotos por texto (ver search_open)
+        self._pmap: mapview.MapState | None = None  # el mapa de las fotos (ver photo_map_open)
+        self._pmap_info: dict = {}  # sobre la presentación: {"resume": …}
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
         self._sound_on = bool(self.cfg.menu.get("sound", True))
         self.phone_qr = None  # la página del celular lo pone (WebRemote.phone_qr): el QR abajo del menú
@@ -501,7 +513,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -575,7 +587,8 @@ class MenuMixin:
     async def menu_close(self) -> None:
         resume_photos = ((self._menu_mode == "map" and self._map.get("resume"))  # el mapa había pausado las fotos
                          or (self._menu_mode == "dates" and self._dates.get("resume"))  # o el selector de fechas
-                         or (self._menu_mode == "search" and self._search.get("resume")))  # o el de buscar
+                         or (self._menu_mode == "search" and self._search.get("resume"))  # o el de buscar
+                         or (self._menu_mode == "photomap" and self._pmap_info.get("resume")))  # o el mapa
         self._sound_scan_stop()
         self._android_stop()
         self._menu_open = False
@@ -784,6 +797,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "search":
             await self._search_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "photomap":
+            await self._pmap_key(sub, rest)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
@@ -995,6 +1011,9 @@ class MenuMixin:
                 search = _search_item(act, path)
                 if search:
                     items.append(search)
+                pmap = _map_item(act, path)
+                if pmap:
+                    items.append(pmap)
         for d in subfolders:
             items.append({"kind": "dir", "path": str(d), "name": d.name, "icon": "folder", "sub": "",
                           "enabled": True, "current": False})
@@ -1177,6 +1196,9 @@ class MenuMixin:
         if item.get("kind") == "search":
             await self.search_open(Path(item["path"]))
             return
+        if item.get("kind") == "photomap":
+            await self.photo_map_open(Path(item["path"]))
+            return
         if item.get("kind") != "dir":
             self._menu_restart_timer()
             return
@@ -1205,6 +1227,9 @@ class MenuMixin:
             return
         if item.get("kind") == "search":
             await self.search_open(Path(item["path"]))
+            return
+        if item.get("kind") == "photomap":
+            await self.photo_map_open(Path(item["path"]))
             return
         act = self.activities[self._picker_act]
         if not item.get("enabled", True):
@@ -1692,7 +1717,8 @@ class MenuMixin:
 
     async def _map_key(self, sub: str) -> None:
         m = self._map
-        zoom = m["zoom"] + {"up": 1, "ok": 1, "right": 1, "down": -1, "left": -1}.get(sub, 0)
+        zoom = m["zoom"] + {"up": 1, "ok": 1, "right": 1, "zoom_in": 1, "down": -1, "left": -1,
+                            "zoom_out": -1}.get(sub, 0)
         if sub in ("back", "close", "", "next", "toggle"):
             await self.menu_close()
             return
@@ -1900,11 +1926,120 @@ class MenuMixin:
         if self._menu_timer:
             self._menu_timer.cancel()
             self._menu_timer = None
-        self._dates["resume"] = self._search["resume"] = False  # otra presentación: no hay que seguir la de antes
+        self._dates["resume"] = self._search["resume"] = self._pmap_info["resume"] = False  # otra presentación
         self._switching = True
         await self.overlay.busy(busy)
         self._macro_task = asyncio.create_task(
             self._menu_switch({"id": "fotos", "name": act.name, "folder": folder, "mode": mode}))
+
+    # ---------------------------------------------------------------- el mapa de las fotos
+    async def photo_map_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+        """Dónde hay fotos, en un mapa: círculos con cuántas, una zona en el medio y los lugares con más. Desde
+        Carpetas ▸ «Mapa» o, con `fotos` (6 mientras se mira), sobre la presentación: muestra lo que se estaba
+        mirando (fechas, texto…) y arranca donde se sacó la foto que se ve, si se sabe."""
+        act = self.activities["fotos"]
+        assert isinstance(act, activities_mod.PhotosActivity)
+        if not photomap.available():
+            await self.overlay.toast("Para el mapa falta Pillow (sudo apt install python3-pil)", 3500)
+            self._menu_restart_timer()
+            return
+        base, here, info = None, None, {"resume": False, "over_show": fotos is not None}
+        if fotos is not None:
+            flt = activities_mod.photos.parse_filter(fotos.mode)
+            base = flt.replace(near=None, where="") if flt else (
+                activities_mod.photos.Filter(fotos.mode) if fotos.mode in ("photos", "videos") else None)
+            photo = await fotos.photo_info()
+            if photo:
+                here = await asyncio.to_thread(photoplaces.places().gps, photo["path"])
+            info["resume"] = not fotos.paused
+            if info["resume"]:
+                await fotos.toggle_pause()
+            self._menu_from_ctx = self._ctx
+        self._pmap_info = info
+        self._menu_mode, self._menu_open = "photomap", True
+        old, self._pmap = self._pmap, None  # mientras se arma, las teclas no mueven el mapa de antes
+        await self.overlay.busy("Armando el mapa de las fotos…")
+        st = await mapview.load(act, root, base)
+        if self._menu_mode != "photomap":
+            return  # se cerró mientras se armaba
+        if not st.points:
+            await self.menu_close() if fotos is not None else await self._picker_show(
+                "fotos", self._picker_path, self._menu_sel)
+            await self.overlay.toast("Todavía no sé dónde se sacó ninguna foto" + (f" ({st.reading})" if st.reading
+                                                                                 else ""), 4000)
+            return
+        if here:
+            st.lat, st.lon, st.zoom = here[0], here[1], mapview.PHOTO_ZOOM
+        elif old is not None and old.root == root:
+            st.lat, st.lon, st.zoom = old.lat, old.lon, old.zoom  # donde había quedado
+        self._pmap = st
+        await self._pmap_render()
+        log.info("Menú: Fotos · Mapa")
+
+    async def _pmap_render(self, note: str = "") -> None:
+        st = self._pmap
+        assert st is not None
+        act = self.activities["fotos"]
+        tiles = str(act.cfg.get("map_tiles") or photomap.TILES)
+        try:
+            out, failed = await asyncio.to_thread(mapview.render, st, LOG_DIR, tiles)
+        except Exception:  # noqa: BLE001
+            log.exception("Mapa de fotos: no pude armarlo")
+            await self.menu_close()
+            await self.overlay.toast("No pude armar el mapa", 3000)
+            return
+        if self._menu_mode != "photomap" or self._pmap is not st:
+            return
+        n = await asyncio.to_thread(mapview.inside, st)
+        name = await asyncio.to_thread(mapview.where, st)
+        km = mapview.km_text(mapview.radius_km(st))
+        lines = [f"{'Cerca de ' + name if name else 'En el círculo'}: "
+                 + (_plural(n, act.unit) if n else "ninguna foto") + f" (a {km})"]
+        if st.base is not None and st.base.parts_text():
+            lines.append("Con: " + " · ".join(st.base.parts_text()))
+        lines.append("")
+        lines += [f"{i} · {place} ({count:,})".replace(",", ".") for i, (place, _la, _lo, count)
+                  in enumerate(st.places, 1)]
+        status = note or ("Sin conexión: faltan partes del mapa" if failed else st.reading)
+        await self.overlay.image(f"Fotos en el mapa · zoom {st.zoom}", str(out), lines, status=status,
+                                 hint=PMAP_HINT, size=MAP_SIZE)
+        self._menu_restart_timer()
+
+    async def _pmap_key(self, sub: str, rest: str = "") -> None:
+        st = self._pmap
+        if st is None:
+            await self.menu_close()
+            return
+        moves = {"left": (-0.25, 0), "right": (0.25, 0), "up": (0, -0.25), "down": (0, 0.25)}
+        if sub in moves:
+            mapview.pan(st, *moves[sub])
+            await self._pmap_render()
+        elif sub in ("zoom_in", "zoom_out"):
+            if mapview.zoom(st, 1 if sub == "zoom_in" else -1):
+                await self._pmap_render()
+            else:
+                self._menu_restart_timer()
+        elif sub == "pick" and rest.isdigit():
+            if mapview.go(st, int(rest) - 1):
+                await self._pmap_render()
+            else:
+                self._menu_restart_timer()
+        elif sub == "ok":
+            if not await asyncio.to_thread(mapview.inside, st):
+                await self._pmap_render("No hay fotos en el círculo: movelo o alejá el mapa")
+                return
+            flt = mapview.view_filter(st)
+            log.info("Menú: Fotos en el mapa: %s", flt.name())
+            await self._fotos_reopen(str(st.root), flt.mode(), "Abriendo las fotos de esa zona…")
+        elif sub == "close":
+            await self.menu_close()
+        elif sub in ("back", "", "next", "toggle"):
+            if self._pmap_info.get("over_show"):
+                await self.menu_close()  # sobre la presentación: sigue
+            else:
+                await self._picker_show("fotos", self._picker_path, self._menu_sel)
+        else:
+            self._menu_restart_timer()
 
     # ---------------------------------------------------------------- Buscar (Fotos): por texto
     async def search_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:

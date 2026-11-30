@@ -243,6 +243,17 @@ class WebRemote:
                 return _json(await self.menu.photo_filter(query))
             if path == "/api/fotos/miniatura":  # una foto (o un cuadro de un video) chiquita, para los resultados
                 return await self.photo_thumb(query)
+            if path == "/api/fotos/mapa":  # el mapa de las fotos (dónde hay; centrar, acercar, ir a un lugar)
+                return _json(await self.menu.photo_map(query))
+            if path == "/api/fotos/mapa.png":  # la imagen del último mapa pedido
+                png = self.menu.photo_map_png()
+                try:
+                    data = await asyncio.to_thread(png.read_bytes) if png else None
+                except OSError:
+                    data = None
+                if data is None:
+                    return 404, b"", "text/plain", {}
+                return 200, data, "image/png", {"Cache-Control": "no-store"}
             if path == "/api/games":
                 return _json(await self.menu.games())
             if path == "/api/radio":

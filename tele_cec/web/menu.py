@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import apps as activities_mod
-from ..apps import photodates
+from ..apps import mapview, photodates, photomap
 from ..apps import photosearch as photosearch_mod
+from ..system.procs import LOG_DIR
 
 if TYPE_CHECKING:
     from ..controller import Controller
@@ -37,6 +38,11 @@ def icon_url(icon: str) -> str:
 
 
 PHOTO_PREVIEW = 150   # cuántas miniaturas manda al celular un filtro de Fotos
+MAP_STATE_S = 120     # el mapa del celular: cuánto se guardan los puntos (dónde hay fotos) entre un toque y otro
+
+
+def _count_n(n: int, unit: tuple[str, str]) -> str:
+    return f"{n:,} {unit[0] if n == 1 else unit[1]}".replace(",", ".") if n else "ninguna foto"
 
 
 class MenuWeb:
@@ -46,6 +52,8 @@ class MenuWeb:
         self._items: list[dict[str, Any]] = []
         self._at = 0.0
         self._lock = asyncio.Lock()
+        self._map_states: dict[str, tuple[float, mapview.MapState]] = {}   # el mapa de Fotos del celular
+        self._map_png: Path | None = None
 
     def invalidate(self) -> None:
         self._at = 0.0
@@ -224,6 +232,56 @@ class MenuWeb:
         return {"what": flt.name(), "mode": flt.mode(), "total": len(files),
                 "count": _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt),
                 "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in files[:PHOTO_PREVIEW]]}
+
+    async def photo_map(self, query: dict[str, str]) -> dict[str, Any]:
+        """El mapa de las fotos para el celular: lat, lon y z (o tap=x,y: centrar donde se tocó, en partes del
+        ancho y el alto; zoom=±1; go=N: al lugar N de la lista). Devuelve la imagen, cuántas hay en la zona del medio,
+        los lugares con más fotos y el modo para verlas en la TV."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or act.command:
+            return {"error": "no hay Fotos"}
+        if not photomap.available():
+            return {"error": "Para el mapa falta Pillow (sudo apt install python3-pil)"}
+        root = self.allowed_folder("fotos", query.get("path", ""))
+        if root is None or not root.is_dir():
+            return {"error": "esa carpeta no está entre las configuradas"}
+        key = str(root)
+        cached = self._map_states.get(key)
+        if cached is None or time.monotonic() - cached[0] > MAP_STATE_S:
+            st = await mapview.load(act, root)
+            self._map_states[key] = (time.monotonic(), st)
+        else:
+            st = cached[1]
+        if not st.points:
+            return {"error": "Todavía no sé dónde se sacó ninguna foto" + (f" ({st.reading})" if st.reading else "")}
+        try:
+            if query.get("lat") and query.get("lon"):
+                st.lat, st.lon = float(query["lat"]), float(query["lon"])
+            if query.get("z"):
+                st.zoom = int(query["z"])
+            mapview.zoom(st, 0)  # dentro de los límites
+            if query.get("tap"):
+                fx, fy = (float(v) for v in query["tap"].split(","))
+                mapview.pan(st, max(0.0, min(1.0, fx)) - 0.5, max(0.0, min(1.0, fy)) - 0.5)
+            if query.get("zoom"):
+                mapview.zoom(st, 1 if int(query["zoom"]) > 0 else -1)
+            if query.get("go"):
+                mapview.go(st, int(query["go"]))
+        except ValueError:
+            return {"error": "pedido inválido"}
+        tiles = str(act.cfg.get("map_tiles") or photomap.TILES)
+        out, failed = await asyncio.to_thread(mapview.render, st, LOG_DIR / "celular", tiles)
+        n = await asyncio.to_thread(mapview.inside, st)
+        name = await asyncio.to_thread(mapview.where, st)
+        self._map_png = out
+        return {"img": f"/api/fotos/mapa.png?v={st.n}", "lat": round(st.lat, 6), "lon": round(st.lon, 6),
+                "z": st.zoom, "where": name, "count": n, "km": mapview.km_text(mapview.radius_km(st)),
+                "count_text": _count_n(n, act.unit), "mode": mapview.view_filter(st).mode() if n else "",
+                "places": [{"name": p, "count": c} for p, _la, _lo, c in st.places],
+                "status": "Sin conexión: faltan partes del mapa" if failed else st.reading}
+
+    def photo_map_png(self) -> Path | None:
+        return self._map_png
 
     # ---------------------------------------------------------------- Radio
     async def radio(self) -> dict[str, Any]:

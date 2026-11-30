@@ -1084,6 +1084,10 @@ async def main() -> int:
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:q=perro"}))
             r = json.loads(body)
             check("Falta el buscador" in r.get("error", "") or "total" in r, f"con texto sin el buscador: lo dice: {r}")
+            _, _, body = await http(port, "GET", "/api/fotos/mapa?" + up.urlencode({"path": "/etc"}))
+            check("error" in json.loads(body), "mapa de una carpeta que no es de Fotos: no")
+            _, _, body = await http(port, "GET", "/api/fotos/mapa?" + up.urlencode({"path": str(tmp_r), "z": "x"}))
+            check("error" in json.loads(body), f"mapa: un pedido raro o sin ubicaciones: lo dice ({json.loads(body)})")
             st_, _, _ = await http(port, "GET", "/api/fotos/miniatura?" + up.urlencode({"p": "/etc/passwd"}))
             check(st_ == 404, f"miniatura de algo que no es de Fotos: 404 ({st_})")
             check(server.valid_mode("search:mixed:perro") and not server.valid_mode("search:otra:perro"),

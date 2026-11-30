@@ -165,6 +165,30 @@ class PhotoPlaces:
         return [f for f in files if f in keep]
 
 
+def top_places(points: list[GPS], name_of: Callable[[float, float], str | None], n: int = 9,
+               cell_deg: float = 0.05) -> list[tuple[str, float, float, int]]:
+    """Los lugares con más fotos: [(nombre, latitud, longitud, cuántas)], de más a menos. Junta los puntos en celdas
+    de ~5 km, nombra cada celda (name_of: la ciudad más cercana) y suma las del mismo nombre."""
+    cells: dict[tuple[int, int], list[float]] = {}
+    for lat, lon in points:
+        c = cells.setdefault((round(lat / cell_deg), round(lon / cell_deg)), [0.0, 0.0, 0])
+        c[0] += lat
+        c[1] += lon
+        c[2] += 1
+    by_name: dict[str, list[float]] = {}
+    for sl, so, k in cells.values():
+        lat, lon = sl / k, so / k
+        name = name_of(lat, lon) or f"{lat:.2f}, {lon:.2f}"
+        b = by_name.setdefault(name, [0.0, 0.0, 0, 0.0, 0.0, 0])
+        b[0] += sl
+        b[1] += so
+        b[2] += k
+        if k > b[5]:  # el centro: el de la celda con más fotos (no el promedio, que puede caer en el campo)
+            b[3], b[4], b[5] = lat, lon, k
+    out = [(name, b[3], b[4], int(b[2])) for name, b in by_name.items()]
+    return sorted(out, key=lambda t: -t[3])[:n]
+
+
 _places: PhotoPlaces | None = None
 
 

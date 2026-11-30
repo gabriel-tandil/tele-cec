@@ -4415,6 +4415,135 @@ echo '</mame>'
                       and all(st_ == sfiles[0] for _m, st_ in seen5),
                       f"5: este lugar sin perder lo demás, desde la misma foto; otra vez 5: sin el lugar: {seen5}")
                 check(any("no tiene GPS" in x for x in out5), f"una foto sin GPS lo dice: {out5}")
+                # El mapa de las fotos (6 o Carpetas ▸ «Mapa»)
+                print("Fotos: el mapa de las fotos (6)")
+                from tele_cec.apps import photomap as photomap_mod
+                import os as os_
+                import urllib.request as ureq
+                tcache = tmp / "mosaicos"
+                old_tile = tcache / "5" / "1" / "2.png"
+                old_tile.parent.mkdir(parents=True)
+                old_tile.write_bytes(b"\x89PNG viejo")
+                os_.utime(old_tile, (1, 1))  # muy viejo: se vuelve a pedir
+
+                class FakeResp:
+                    def __init__(self, data):
+                        self.data = data
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *a):
+                        return False
+
+                    def read(self):
+                        return self.data
+                real_urlopen = ureq.urlopen
+                try:
+                    ureq.urlopen = lambda *a, **k: FakeResp(b"<html>error</html>")  # type: ignore[assignment]
+                    got_t = photomap_mod.MapMaker(cache_dir=tcache)._fetch(5, 1, 2)
+                    check(got_t == b"\x89PNG viejo" and old_tile.read_bytes() == b"\x89PNG viejo",
+                          "mapa: si llega algo que no es una imagen, se usa el mosaico viejo (y no se pisa)")
+
+                    def boom(*a, **k):
+                        raise OSError("sin internet")
+                    ureq.urlopen = boom  # type: ignore[assignment]
+                    check(photomap_mod.MapMaker(cache_dir=tcache)._fetch(5, 1, 2) == b"\x89PNG viejo"
+                          and old_tile.exists(), "sin internet: el viejo (nunca se borra)")
+                    ureq.urlopen = lambda *a, **k: FakeResp(b"\x89PNG nuevo")  # type: ignore[assignment]
+                    check(photomap_mod.MapMaker(cache_dir=tcache)._fetch(5, 1, 2) == b"\x89PNG nuevo"
+                          and old_tile.read_bytes() == b"\x89PNG nuevo" and not old_tile.with_suffix(".tmp").exists(),
+                          "con uno nuevo bueno: lo reemplaza")
+                finally:
+                    ureq.urlopen = real_urlopen
+                from tele_cec.apps import mapview as mapview_mod
+                fake_gps.update({sfiles[0]: (-41.13, -71.30), sfiles[2]: (-41.135, -71.305), sfiles[3]: (-37.3, -59.1)})
+                for f_ in sfiles:
+                    pl._load()[f_] = list(fake_gps[f_]) if f_ in fake_gps else 0
+                placenames_mod._names = nm  # Bariloche y Lejos (ver arriba)
+                mst = await mapview_mod.load(pd, pf_root)
+                check(sorted(mst.points) == sorted([(-41.13, -71.30), (-41.135, -71.305), (-37.3, -59.1)])
+                      and [p_[0] for p_ in mst.places] == ["Bariloche", "Lejos"] and mst.places[0][3] == 2
+                      and (mst.lat, mst.lon) == (mst.places[0][1], mst.places[0][2]),
+                      f"los puntos y los lugares con más fotos (arranca en el primero): {mst.places} {mst.points}")
+                mst.zoom = 12
+                check(mapview_mod.inside(mst) == 2 and mapview_mod.where(mst) == "Bariloche"
+                      and 3 < mapview_mod.radius_km(mst) < 10, f"en el círculo: {mapview_mod.inside(mst)}, "
+                      f"{mapview_mod.radius_km(mst):.1f} km")
+                vf = mapview_mod.view_filter(mst)
+                check(vf.where == "Bariloche" and vf.near and abs(vf.near[0] + 41.13) < 0.01, f"OK: el filtro de la zona: {vf}")
+                lat0 = mst.lat
+                mapview_mod.pan(mst, 0, -0.25)
+                check(mst.lat > lat0 and mapview_mod.zoom(mst, 1) and mst.zoom == 13 and not mapview_mod.zoom(mst, 99)
+                      or mst.zoom == 18, "flechas mueven y Canal ± acerca y aleja (con tope)")
+                check(mapview_mod.go(mst, 1) and mapview_mod.where(mst) == "Lejos" and not mapview_mod.go(mst, 5),
+                      "un número va a un lugar de la lista")
+                # En la TV, sobre la presentación
+                rendered: list = []
+
+                def fake_render(st_, out_dir, tiles=""):
+                    rendered.append((st_.lat, st_.lon, st_.zoom))
+                    out_ = out_dir / "mapa-prueba.png"
+                    out_.write_bytes(b"png")
+                    return out_, 0
+                real_render = mapview_mod.render
+                mapview_mod.render = fake_render
+                real6 = (pd.photo_info, pd.running, pd.toggle_pause)
+                pauses6: list = []
+
+                async def tp6():
+                    pauses6.append(1)
+                    pd.paused = not pd.paused  # type: ignore[misc]
+
+                async def info6():
+                    return {"path": sfiles[0], "index": 1, "total": 3}
+                pd.photo_info, pd.running, pd.toggle_pause = info6, (lambda: True), tp6  # type: ignore[method-assign]
+                pd.current_folder, pd.mode, pd.paused = pf_root, "filter:kind=photos&date=2018..2020", False  # type: ignore[misc]
+                real_fotos6 = ctl.activities["fotos"]
+                ctl.activities["fotos"] = pd
+                reopened6: list = []
+
+                async def fake_switch6(item):
+                    reopened6.append(item["mode"])
+                    ctl._switching = False
+                real_sw6 = ctl._menu_switch
+                ctl._menu_switch = fake_switch6  # type: ignore[method-assign]
+                ov = ctl.overlay
+                try:
+                    n_log = len(log)
+                    await ctl.a_fotos("photomap")
+                    imgs = [x for x in log[n_log:] if x.startswith("ov:image")]
+                    check(ctl._menu_mode == "photomap" and pd.paused and rendered[-1][2] == mapview_mod.PHOTO_ZOOM
+                          and abs(rendered[-1][0] + 41.13) < 1e-6 and imgs,
+                          f"6 en la presentación: el mapa, donde se sacó la foto que se ve: {rendered[-1:]} {imgs}")
+                    await ctl.a_menu("zoom_out")
+                    await ctl.a_menu("right")
+                    await ctl.a_menu("pick:1")
+                    check(rendered[-1][2] == mapview_mod.START_ZOOM and len(rendered) == 4,
+                          f"Canal −, ▶ y 1 (ir a Bariloche): {rendered}")
+                    await ctl.a_menu("ok")
+                    await asyncio.sleep(0)
+                    check(reopened6 and photos_mod.parse_filter(reopened6[0]).where == "Bariloche"
+                          and photos_mod.parse_filter(reopened6[0]).kind == "photos"
+                          and photos_mod.parse_filter(reopened6[0]).dated,
+                          f"OK: las de la zona, sin perder lo demás (solo fotos, fechas): {reopened6}")
+                    await ov.hide()
+                    ctl._menu_open, ctl._menu_mode = False, "activities"
+                    pd.paused = False  # type: ignore[misc]
+                    await ctl.a_fotos("photomap")
+                    await ctl.a_menu("back")
+                    check(not ctl._menu_open and not pd.paused, "Atrás: sigue la presentación")
+                    check(ctl.cfg.action_for("fotos", parse_key("NUMBER6"))[0] == "fotos:photomap"
+                          and ctl.cfg.action_for("menu", parse_key("CHANNEL_UP"))[0] == "menu:zoom_in",
+                          "el 6 abre el mapa; en el menú, Canal ± acercan y alejan")
+                    rows6 = ctl._picker_entries("fotos", pd.roots()[0])[1]
+                    check(any(r_["kind"] == "photomap" for r_ in rows6), "en Carpetas está «Mapa»")
+                finally:
+                    mapview_mod.render = real_render
+                    pd.photo_info, pd.running, pd.toggle_pause = real6  # type: ignore[method-assign]
+                    ctl.activities["fotos"] = real_fotos6
+                    ctl._menu_switch = real_sw6  # type: ignore[method-assign]
+                    ctl._menu_open, ctl._menu_mode = False, "activities"
             finally:
                 photoplaces_mod.gps_of = real_gps_of
             searcher.installed = lambda: False  # type: ignore[method-assign]

@@ -266,6 +266,11 @@ class MediaMixin:
             await self._fotos_search(f)
         elif cmd in ("place", "lugar"):
             await self._fotos_place(f)
+        elif cmd in ("photomap", "mapa"):
+            if f.command or f.current_folder is None:
+                await self.toast("Con un visor propio ([apps.fotos] command) no hay mapa de las fotos", 3000)
+            else:
+                await self.photo_map_open(self._fotos_root(f), fotos=f)
         elif cmd in ("date", "fecha"):
             on = await f.toggle_date()
             if on is None:

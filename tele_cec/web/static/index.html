@@ -87,6 +87,11 @@
     border-radius: 6px; background: rgba(0,0,0,0.6); color: #fff; }
   .shead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 12px 6px 0; }
   .shead .sub { color: var(--muted); font-size: 14px; }
+  .mapbox { position: relative; margin: 6px 2px 0; border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.06); }
+  .mapbox img { display: block; width: 100%; height: auto; touch-action: manipulation; }
+  .mapbox .zb { position: absolute; right: 8px; display: grid; gap: 6px; top: 8px; }
+  .mapbox .zb button { width: 44px; height: 44px; border-radius: 10px; background: rgba(0,0,0,0.62); color: #fff;
+    font-size: 26px; font-weight: 700; }
   .dsel { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; padding: 0 2px; }
   .dsel select { font: inherit; font-weight: 700; color: var(--text); background: rgba(255,255,255,0.08);
     border: 2px solid transparent; border-radius: 12px; padding: 11px 10px; width: 100%; min-width: 0; outline: none; }
@@ -289,6 +294,7 @@
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M4.6 8.6L12 16l7.4-7.4-1.4-1.4-6 6-6-6z"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15.4 4.6L8 12l7.4 7.4 1.4-1.4-6-6 6-6z"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><path d="M10 3a7 7 0 015.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 3l6 2 6-2v16l-6 2-6-2-6 2V5l6-2zm1 2.4v12.2l4 1.3V6.7l-4-1.3z"/></symbol>
   <symbol id="i-cal" viewBox="0 0 24 24"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h2V2zM5 10v9h14v-9H5z"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><path d="M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zm0 3v13h8V5H8zm4 14.2a1 1 0 100 2 1 1 0 000-2z"/></symbol>
@@ -930,6 +936,71 @@ function filterPage(app, root, focus) {
   };
 }
 
+// Fotos «Mapa»: dónde hay fotos. Tocar el mapa lo centra ahí; + y − acercan y alejan; los lugares con más fotos
+// van directo. «▶ Ver en la TV» muestra las de la zona del medio (el círculo azul).
+function mapPage(app, root) {
+  const st = {lat: null, lon: null, z: null};  // dónde quedó (al volver a esta página)
+  return {
+    title: app.name,
+    async render(body, page) {
+      const img = el("img");
+      img.alt = "Mapa de las fotos";
+      const box = el("div", "mapbox");
+      const zb = el("div", "zb");
+      const plus = el("button", "", "+"), minus = el("button", "", "−");
+      zb.append(plus, minus);
+      box.append(img, zb);
+      const info = el("div", "shead");
+      const tx = el("div", "sub");
+      const tv = el("button", "go", "▶ Ver en la TV");
+      info.append(tx, tv);
+      const chips = el("div", "seg");
+      const status = note("Armando el mapa…");
+      body.replaceChildren(status, box, info, el("div", "sect", "Lugares con más fotos"), chips);
+      let cur = null, asked = 0;
+      async function ask(extra) {
+        const n = ++asked;
+        const p = new URLSearchParams({path: root});
+        if (st.lat != null) { p.set("lat", st.lat); p.set("lon", st.lon); p.set("z", st.z); }
+        Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
+        status.style.display = "";
+        status.textContent = "Armando el mapa…";
+        const r = await get("/api/fotos/mapa?" + p.toString());
+        if (stack[stack.length - 1] !== page || n !== asked) return;
+        if (r.error) { status.textContent = r.error; return; }
+        cur = r;
+        Object.assign(st, {lat: r.lat, lon: r.lon, z: r.z});
+        img.src = r.img;
+        status.textContent = r.status || "";
+        status.style.display = r.status ? "" : "none";
+        tx.textContent = `${r.where ? "Cerca de " + r.where : "En el círculo"}: ${r.count_text} (a ${r.km})`;
+        tv.disabled = !r.count;
+        if (!chips.childElementCount) {
+          r.places.forEach((pl, i) => {
+            const c = el("button", "", `${pl.name} (${pl.count.toLocaleString("es-AR")})`);
+            c.addEventListener("click", () => { buzz(); ask({go: i}); });
+            chips.appendChild(c);
+          });
+        }
+      }
+      img.addEventListener("click", (ev) => {
+        const b = img.getBoundingClientRect();
+        buzz();
+        ask({tap: `${((ev.clientX - b.left) / b.width).toFixed(4)},${((ev.clientY - b.top) / b.height).toFixed(4)}`});
+      });
+      plus.addEventListener("click", () => { buzz(); ask({zoom: 1}); });
+      minus.addEventListener("click", () => { buzz(); ask({zoom: -1}); });
+      tv.addEventListener("click", async () => {
+        if (!cur || !cur.mode) return;
+        buzz();
+        const x = await openApp(app, {folder: root, mode: cur.mode});
+        if (x.ok) back();
+      });
+      ask();
+    },
+  };
+}
+
 // Radio: elegir la emisora (tocar la fila pone la última que sonó, como OK en la TV)
 function radioPage(app) {
   return {
@@ -967,11 +1038,12 @@ function folderPage(app, path, atDefault) {
       const shown = [];  // [fila, texto para filtrar]
       r.items.forEach((f) => {
         const it = {name: f.fav ? f.name.replace(/^★ /, "") : f.name, sub: f.sub, enabled: f.enabled,
-                    glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
+                    glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "photomap" ? "map" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
         rows.appendChild(row(it, () => {
           if (f.kind === "dir") show(folderPage(app, f.path));
           else if (f.kind === "dates") show(filterPage(app, f.path, "dates"));
           else if (f.kind === "search") show(filterPage(app, f.path, "search"));
+          else if (f.kind === "photomap") show(mapPage(app, f.path));
           else if (!f.enabled) toast((f.kind === "empty" ? f.name : f.sub) || "No hay nada para mostrar");
           else if (f.kind === "file" && f.resume && !f.direct) {  // quedó a la mitad: ¿seguir o desde el principio?
             optionsSheet(f.name, `Quedó en ${fmt(f.resume)}`, [
