@@ -1062,7 +1062,7 @@ async def main() -> int:
             _, _, body = await http(port, "GET", "/api/fotos/actual")
             check(not json.loads(body)["ok"], "con Fotos cerrado: no")
 
-            print("Fotos: «📅 Por fecha» desde el celular")
+            print("Fotos: «Por fecha» desde el celular")
             import types as ty
             import urllib.parse as up
             from tele_cec.controller.menu import MenuMixin as MM

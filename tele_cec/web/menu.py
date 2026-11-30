@@ -141,7 +141,7 @@ class MenuWeb:
         except (OSError, RuntimeError):
             return None
         if isinstance(act, activities_mod.PhotosActivity) and not act.command:
-            unresolved = Path(folder)  # «📅 Por fecha» no existe: no se puede resolver
+            unresolved = Path(folder)  # «Por fecha» no existe: no se puede resolver
             if activities_mod.photos.date_folder(unresolved, act.roots()) is not None:
                 return unresolved
         for root in act.roots():
@@ -167,7 +167,7 @@ class MenuWeb:
         elif query.get("path"):
             path = self.allowed_folder(ident, query["path"])
             virtual = (path is not None and isinstance(act, activities_mod.PhotosActivity)
-                       and activities_mod.photos.date_folder(path, act.roots()) is not None)  # «📅 Por fecha»
+                       and activities_mod.photos.date_folder(path, act.roots()) is not None)  # «Por fecha»
             if path is None or not (virtual or path.is_dir()):
                 return {"error": "esa carpeta no está entre las configuradas"}
         elif query.get("default"):  # directo en la carpeta predeterminada (la que se abriría)

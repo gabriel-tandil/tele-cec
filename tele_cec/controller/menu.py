@@ -238,7 +238,7 @@ def _media_text(files: list[str], unit: tuple[str, str]) -> str:
 
 
 def _dates_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
-    """«📅 Por fecha» en la carpeta configurada: desde qué año y hasta cuál."""
+    """«Por fecha» en la carpeta configurada: desde qué año y hasta cuál."""
     return {"kind": "dir", "path": str(root / activities_mod.photos.DATES_DIR),
             "name": activities_mod.photos.DATES_DIR, "icon": "folder", "enabled": True, "current": False,
             "sub": "Elegí desde qué año y hasta cuál"}
@@ -253,7 +253,7 @@ def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
 
 
 def _date_entries(act: activities_mod.PhotosActivity, root: Path, year: int | None, months: bool = False) -> list[dict]:
-    """«📅 Por fecha»: ¿desde qué año? (los años, el más nuevo primero); adentro de uno, ¿hasta cuál? («▶ Solo
+    """«Por fecha»: ¿desde qué año? (los años, el más nuevo primero); adentro de uno, ¿hasta cuál? («▶ Solo
     AAAA», sus meses y «▶ AAAA a BBBB» por cada año que sigue); o los meses de un año. Las que solo se sabe que
     son de entre dos años («1900-1980») entran en todos los que tocan su rango."""
     photos = activities_mod.photos
@@ -995,7 +995,7 @@ class MenuMixin:
             return f"{act.name} · ★ Favoritos", _video_favorite_items(act)
         if isinstance(act, activities_mod.PhotosActivity) and not act.command:
             by_date = activities_mod.photos.date_folder(path, act.roots())
-            if by_date is not None:  # «📅 Por fecha» (no es una carpeta de verdad)
+            if by_date is not None:  # «Por fecha» (no es una carpeta de verdad)
                 root_, year_, months_ = by_date
                 where = (f"{activities_mod.describe_folder(root_)} › {activities_mod.photos.DATES_DIR}"
                          + ("" if year_ is None else f" › meses de {year_}" if months_ else f" › desde {year_}"))

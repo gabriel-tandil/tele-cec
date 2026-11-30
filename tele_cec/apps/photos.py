@@ -12,7 +12,7 @@ los tres modos (también con [apps.fotos] shuffle = true); al cambiar de modo co
 «Un día como hoy» también va al azar (con [apps.fotos] today_shuffle = false, del año más viejo al más nuevo).
 El orden (2 en el control, mientras se mira): al azar → de la más vieja a la más nueva → de la más nueva a la más vieja
 → carpeta por carpeta; sigue desde la foto que se veía y queda elegido para las próximas veces (en todos los modos).
-«📅 Por fecha» (en Carpetas ▸): las fotos y videos de un año o de un mes, con la fecha que se sepa (del nombre, de la
+«Por fecha» (en Carpetas ▸): las fotos y videos de un año o de un mes, con la fecha que se sepa (del nombre, de la
 foto o de las carpetas), de la más vieja a la más nueva (salvo que se haya elegido otro orden con 2).
 La fecha de cada foto en una esquina (CC en el control, con mpv): el día, o el mes, o el año, según lo que se sepa
 (del nombre, de la foto o de las carpetas). Queda prendida o apagada para las próximas veces.
@@ -48,9 +48,9 @@ from .mpv import SCRIPTS, Mpv, base_args, mpv_pids
 MODES = ("photos", "mixed", "videos")   # los que pasa ▼
 TODAY = "today"                          # «Un día como hoy»: las fotos de esta fecha en otros años
 FAVORITES = "favorites"                  # «★ Favoritas»: las guardadas con 1
-DATE = "date"   # «📅 Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes), «date:1990..2005»
+DATE = "date"   # «Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes), «date:1990..2005»
 ALL_MODES = MODES + (TODAY, FAVORITES)
-DATES_DIR = "📅 Por fecha"   # la carpeta (que no existe) de los años y los meses, adentro de cada carpeta configurada
+DATES_DIR = "Por fecha"   # la carpeta (que no existe) de los años y los meses, adentro de cada carpeta configurada
 ORDERS = ("random", "oldest", "newest", "folder")   # los que pasa 2
 ORDER_NAMES = {"random": "al azar", "oldest": "de la más vieja a la más nueva",
                "newest": "de la más nueva a la más vieja", "folder": "carpeta por carpeta",
@@ -78,7 +78,7 @@ def is_video(path: str) -> bool:
 
 
 def date_mode(year: int, month: int | None = None, until: int | None = None) -> str:
-    """El modo de «📅 Por fecha»: el año entero (month None), un mes (1-12), las de ese año sin mes (0) o de un año
+    """El modo de «Por fecha»: el año entero (month None), un mes (1-12), las de ese año sin mes (0) o de un año
     a otro (until)."""
     if until is not None and until != year:
         return f"{DATE}:{year}..{until}"
@@ -116,11 +116,11 @@ def mode_name(mode: str) -> str:
     return f"{photodates.MONTHS[month - 1]} de {year}" if month else f"{year}, sin mes"
 
 
-MONTHS_DIR = "meses"   # «📅 Por fecha/2015/meses»: los meses de ese año
+MONTHS_DIR = "meses"   # «Por fecha/2015/meses»: los meses de ese año
 
 
 def date_folder(path: Path, roots: list[Path]) -> tuple[Path, int | None, bool] | None:
-    """(carpeta configurada, año, meses) si `path` es «📅 Por fecha» (año None: ¿desde qué año?), uno de sus años
+    """(carpeta configurada, año, meses) si `path` es «Por fecha» (año None: ¿desde qué año?), uno de sus años
     (¿hasta qué año?) o los meses de un año («…/2015/meses»); si no, None."""
     for root in roots:
         try:
@@ -275,7 +275,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return out
         return files  # al azar (open la mezcla), carpeta por carpeta (mode_files ya viene así) o como se guardaron
 
-    # ------------------------------------------------------------ «📅 Por fecha»
+    # ------------------------------------------------------------ «Por fecha»
     def date_buckets(self, folder: Path) -> dict[tuple[int, int], list[str]] | None:
         """{(año, mes): archivos} de la lista guardada (mes 0: se sabe el año pero no el mes); las de un rango de
         años («1980-2000») van aparte (date_ranges) y las sin fecha no entran. None si la carpeta todavía no se

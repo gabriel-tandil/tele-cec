@@ -3960,7 +3960,7 @@ echo '</mame>'
           "en orden: feh también la deja como viene (ya va en el orden elegido con 2)")
     check("--sort=filename" in pm.default_args(tmp / "mix"), "sin la lista: por nombre")
 
-    print("Fotos: el orden (2) y «📅 Por fecha»")
+    print("Fotos: el orden (2) y «Por fecha»")
     pf_root = tmp / "porfecha"
     (pf_root / "2020" / "11").mkdir(parents=True)
     for n in ("IMG_20201130_185306.jpg", "VID_20201108_154412.3gp", "IMG_20201101_090000.jpg",
@@ -4031,7 +4031,7 @@ echo '</mame>'
         rows = ctl._picker_entries("fotos", root)[1]
         row = next((r for r in rows if r["name"] == photos_mod.DATES_DIR), None)
         check(row is not None and row["kind"] == "dir" and row["path"] == str(root / photos_mod.DATES_DIR),
-              f"en la carpeta configurada está «📅 Por fecha»: {row}")
+              f"en la carpeta configurada está «Por fecha»: {row}")
         title, rows = ctl._picker_entries("fotos", root / photos_mod.DATES_DIR)
         check([r["name"] for r in rows] == ["2020", "2018", "1980", "1900"] and rows[0]["sub"] == "3 fotos y 2 videos"
               and rows[2]["sub"] == "1 foto · 1 con fecha aproximada"
