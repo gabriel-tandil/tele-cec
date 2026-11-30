@@ -12,8 +12,9 @@ los tres modos (también con [apps.fotos] shuffle = true); al cambiar de modo co
 «Un día como hoy» también va al azar (con [apps.fotos] today_shuffle = false, del año más viejo al más nuevo).
 El orden (2 en el control, mientras se mira): al azar → de la más vieja a la más nueva → de la más nueva a la más vieja
 → carpeta por carpeta; sigue desde la foto que se veía y queda elegido para las próximas veces (en todos los modos).
-«Por fecha» (en Carpetas ▸): las fotos y videos de un año o de un mes, con la fecha que se sepa (del nombre, de la
-foto o de las carpetas), de la más vieja a la más nueva (salvo que se haya elegido otro orden con 2).
+«Por fecha» (en Carpetas ▸, o 3 mientras se mira): desde qué mes y año y, si se quiere, hasta cuál; con la fecha
+que se sepa (del nombre, de la foto o de las carpetas) y también las de fecha aproximada que podrían ser de esos
+meses, de la más vieja a la más nueva (salvo que se haya elegido otro orden con 2).
 La fecha de cada foto en una esquina (CC en el control, con mpv): el día, o el mes, o el año, según lo que se sepa
 (del nombre, de la foto o de las carpetas). Queda prendida o apagada para las próximas veces.
 Favoritas (1 en el control): guarda la foto que se ve en una lista (~/.local/share/tele-cec/fotos-favoritas.txt);
@@ -77,26 +78,45 @@ def is_video(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in VIDEO_EXT
 
 
-def date_mode(year: int, month: int | None = None, until: int | None = None) -> str:
-    """El modo de «Por fecha»: el año entero (month None), un mes (1-12), las de ese año sin mes (0) o de un año
-    a otro (until)."""
-    if until is not None and until != year:
-        return f"{DATE}:{year}..{until}"
-    return f"{DATE}:{year}" if month is None else f"{DATE}:{year}-{month}"
+YM = tuple[int, int]   # (año, mes)
 
 
-def parse_date_mode(mode: str | None) -> tuple[int, int | None, int | None] | None:
-    """(año, mes, hasta qué año) de «date:2015-12» (mes None: el año entero; 0: sin mes) o de «date:1990..2005»
-    (hasta None: ese año solo); None si no es de «Por fecha»."""
-    year = r"((?:18|19|20)\d{2})"
-    m = re.fullmatch(DATE + ":" + year + r"\.\." + year, mode or "")
-    if m:
-        a, b = int(m.group(1)), int(m.group(2))
-        return (a, None, b) if a < b else None
-    m = re.fullmatch(DATE + ":" + year + r"(?:-(\d{1,2}))?", mode or "")
-    if not m or (m.group(2) is not None and int(m.group(2)) > 12):
+def date_mode(start: YM, end: YM | None = None) -> str:
+    """El modo de «Por fecha» de `start` a `end` (los dos incluidos; mes 0: el año entero): «date:2015-3»,
+    «date:2015», «date:2015-3..2020-12», «date:1990..2005». Sin end (o igual): solo ese mes o ese año."""
+    def ym(y: int, m: int) -> str:
+        return f"{y}-{m}" if m else str(y)
+    if end is None or end == start:
+        return f"{DATE}:{ym(*start)}"
+    return f"{DATE}:{ym(*start)}..{ym(*end)}"
+
+
+def parse_date_mode(mode: str | None) -> tuple[YM, YM] | None:
+    """((año, mes), (año, mes)) de «date:…» (ver date_mode), con los meses completos: «date:2015» es
+    ((2015, 1), (2015, 12)); None si no es de «Por fecha» o si termina antes de empezar."""
+    ym = r"((?:18|19|20)\d{2})(?:-(\d{1,2}))?"
+    m = re.fullmatch(DATE + ":" + ym + r"(?:\.\." + ym + ")?", mode or "")
+    if not m:
         return None
-    return int(m.group(1)), (int(m.group(2)) if m.group(2) is not None else None), None
+    y1, m1 = int(m.group(1)), int(m.group(2) or 0)
+    y2, m2 = (int(m.group(3)), int(m.group(4) or 0)) if m.group(3) else (y1, m1)
+    if m1 > 12 or m2 > 12:
+        return None
+    start, end = (y1, m1 or 1), (y2, m2 or 12)
+    return (start, end) if start <= end else None
+
+
+def date_range_text(start: YM, end: YM) -> str:
+    """«marzo de 2015», «2015», «2015 a 2020», «marzo a junio de 2015», «marzo de 2015 a junio de 2020»."""
+    months = photodates.MONTHS
+    whole = start[1] == 1 and end[1] == 12
+    if start == end:
+        return f"{months[start[1] - 1]} de {start[0]}"
+    if whole:
+        return str(start[0]) if start[0] == end[0] else f"{start[0]} a {end[0]}"
+    if start[0] == end[0]:
+        return f"{months[start[1] - 1]} a {months[end[1] - 1]} de {start[0]}"
+    return f"{months[start[1] - 1]} de {start[0]} a {months[end[1] - 1]} de {end[0]}"
 
 
 def valid_mode(mode: str | None) -> bool:
@@ -104,35 +124,10 @@ def valid_mode(mode: str | None) -> bool:
 
 
 def mode_name(mode: str) -> str:
-    """«solo fotos», «favoritas», «2015», «diciembre de 2015», «2015, sin mes»."""
+    """«solo fotos», «favoritas», «2015», «diciembre de 2015», «2015 a 2020»…"""
     dm = parse_date_mode(mode)
-    if dm is None:
-        return MODE_NAMES.get(mode, mode)
-    year, month, until = dm
-    if until:
-        return f"{year} a {until}"
-    if month is None:
-        return str(year)
-    return f"{photodates.MONTHS[month - 1]} de {year}" if month else f"{year}, sin mes"
+    return MODE_NAMES.get(mode, mode) if dm is None else date_range_text(*dm)
 
-
-MONTHS_DIR = "meses"   # «Por fecha/2015/meses»: los meses de ese año
-
-
-def date_folder(path: Path, roots: list[Path]) -> tuple[Path, int | None, bool] | None:
-    """(carpeta configurada, año, meses) si `path` es «Por fecha» (año None: ¿desde qué año?), uno de sus años
-    (¿hasta qué año?) o los meses de un año («…/2015/meses»); si no, None."""
-    for root in roots:
-        try:
-            rel = path.relative_to(root).parts
-        except ValueError:
-            continue
-        if rel[:1] != (DATES_DIR,) or len(rel) > 3 or (len(rel) == 3 and rel[2] != MONTHS_DIR):
-            return None
-        if len(rel) == 1:
-            return root, None, False
-        return (root, int(rel[1]), len(rel) == 3) if re.fullmatch(r"(?:18|19|20)\d{2}", rel[1]) else None
-    return None
 
 log = logging.getLogger("actividades")
 
@@ -311,16 +306,29 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return {}
         return self._buckets[2]
 
-    def date_files(self, folder: Path, year: int, month: int | None, until: int | None = None) -> list[str]:
-        """Los archivos de ese mes (0: los de ese año sin mes) o de esos años (month None: de `year` a `until`,
-        o solo `year`), con las imprecisas cuyo rango de años toca esos («entre 1900 y 1980» entra en 1950)."""
+    def date_files(self, folder: Path, start: YM, end: YM) -> list[str]:
+        """Los archivos de `start` a `end` ((año, mes), los dos incluidos), con las de fecha aproximada que podrían
+        ser de esos meses: las que solo tienen el año (2015 entra en marzo de 2015) o un rango de años
+        («entre 1900 y 1980» entra en 1950). Primero las aproximadas."""
         buckets = self.date_buckets(folder) or {}
-        if month is not None:
-            return [f for f in buckets.get((year, month), [])]
-        last = until or year
-        out = [f for (r0, r1), fs in sorted(self.date_ranges(folder).items()) if r0 <= last and r1 >= year
-               for f in fs]
-        return out + [f for (y, _m), fs in sorted(buckets.items()) if year <= y <= last for f in fs]
+        approx = [f for (r0, r1), fs in sorted(self.date_ranges(folder).items()) if r0 <= end[0] and r1 >= start[0]
+                  for f in fs]
+        approx += [f for (y, m), fs in sorted(buckets.items()) if not m and start[0] <= y <= end[0] for f in fs]
+        return approx + [f for (y, m), fs in sorted(buckets.items()) if m and start <= (y, m) <= end for f in fs]
+
+    def date_count(self, folder: Path, start: YM, end: YM) -> tuple[int, int, int]:
+        """(fotos, videos, cuántas de esas con fecha aproximada) de `start` a `end`."""
+        buckets = self.date_buckets(folder) or {}
+        files = self.date_files(folder, start, end)
+        exact = sum(len(fs) for (y, m), fs in buckets.items() if m and start <= (y, m) <= end)
+        videos = sum(1 for f in files if is_video(f))
+        return len(files) - videos, videos, len(files) - exact
+
+    def date_years(self, folder: Path) -> tuple[int, int] | None:
+        """(el año más viejo, el más nuevo) que se sabe de las fotos; None si no se sabe ninguno."""
+        years = [y for y, _m in self.date_buckets(folder) or {}]
+        years += [y for r in self.date_ranges(folder) for y in r]
+        return (min(years), max(years)) if years else None
 
     def _corner_on(self) -> bool:
         return self.show_date or self._show_year

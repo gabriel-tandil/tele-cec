@@ -237,6 +237,8 @@ class WebRemote:
                 return _json(await self.menu.items())
             if path == "/api/folders":
                 return _json(await self.menu.folders(query))
+            if path == "/api/fotos/fechas":  # «Por fecha»: los años y cuántas fotos hay entre dos fechas
+                return _json(await self.menu.dates(query))
             if path == "/api/games":
                 return _json(await self.menu.games())
             if path == "/api/radio":

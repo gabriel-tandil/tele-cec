@@ -60,7 +60,7 @@ DEMO_ITEMS = [
 ]
 DEFAULT_HINT = "▲ ▼ elegir · OK abrir · Atrás cerrar"
 # Páginas que se manejan con teclas: con [menu] keyboard, mientras se ven, el panel toma el teclado.
-INTERACTIVE_PAGES = {"menu", "help", "image"}
+INTERACTIVE_PAGES = {"menu", "help", "image", "dates"}
 # Teclas del teclado → tecla CEC equivalente (el servicio las trata igual que las del control).
 KEYBOARD_KEYS = {
     "Up": "UP", "KP_Up": "UP", "Down": "DOWN", "KP_Down": "DOWN",
@@ -156,6 +156,18 @@ def _css(font: int) -> bytes:
     .qr-cell .qr {{ padding: {px(0.18)}; border-radius: {px(0.18)}; }}
     .qr-url {{ font-size: {px(0.6)}; font-weight: bold; color: #ffd166; }}
     .toast {{ font-size: {px(1.1)}; }}
+    .date-cap {{ font-size: {px(0.66)}; opacity: 0.72; font-weight: bold; }}
+    .date-side {{ font-size: {px(0.8)}; font-weight: bold; }}
+    .date-cell {{ font-size: {px(1.15)}; font-weight: bold; padding: {px(0.3)} {px(0.6)};
+        border-radius: {px(0.45)}; border: 2px solid rgba(255, 255, 255, 0.22); font-feature-settings: "tnum"; }}
+    .date-cell.sel {{ background-color: #f2f2f2; color: #111111; border-color: #f2f2f2; }}
+    .date-cell.off {{ opacity: 0.4; }}
+    .date-near {{ font-size: {px(0.66)}; opacity: 0.45; }}
+    .date-what {{ font-size: {px(1)}; font-weight: bold; }}
+    .date-go {{ font-size: {px(0.95)}; font-weight: bold; padding: {px(0.3)} {px(1.0)};
+        border-radius: {px(0.45)}; border: 2px solid rgba(255, 255, 255, 0.28); }}
+    .date-go.sel {{ background-color: #f2f2f2; color: #111111; border-color: #f2f2f2; }}
+    .date-go.off {{ opacity: 0.45; }}
     """.encode()
 
 
@@ -311,6 +323,35 @@ class Panel:
         self.img_hint.get_style_context().add_class("hint")
         imgbox.pack_start(self.img_hint, False, False, 0)
         self.stack.add_named(imgbox, "image")
+
+        # Página "dates": el selector de fechas de Fotos (desde mes y año, hasta mes y año, «▶ Ver»)
+        datebox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(self.font * 0.3))
+        datebox.set_size_request(min(round(width * 0.8), round(self.width * 1.5)), -1)
+        self.date_title = Gtk.Label(label="", xalign=0)
+        self.date_title.get_style_context().add_class("title")
+        self.date_title.set_margin_bottom(round(self.font * 0.3))
+        datebox.pack_start(self.date_title, False, False, 0)
+        self.date_grid = Gtk.Grid(column_spacing=round(self.font * 0.5), row_spacing=round(self.font * 0.15))
+        self.date_grid.set_halign(Gtk.Align.CENTER)
+        datebox.pack_start(self.date_grid, False, False, 0)
+        self.date_what = Gtk.Label(label="", xalign=0.5)
+        self.date_what.get_style_context().add_class("date-what")
+        self.date_what.set_margin_top(round(self.font * 0.4))
+        datebox.pack_start(self.date_what, False, False, 0)
+        self.date_count = Gtk.Label(label="", xalign=0.5)
+        self.date_count.get_style_context().add_class("sub")
+        datebox.pack_start(self.date_count, False, False, 0)
+        self.date_go = Gtk.Label(label="▶ Ver las fotos")
+        self.date_go.get_style_context().add_class("date-go")
+        self.date_go.set_halign(Gtk.Align.CENTER)
+        self.date_go.set_margin_top(round(self.font * 0.3))
+        datebox.pack_start(self.date_go, False, False, 0)
+        self.date_hint = Gtk.Label(label="", xalign=0.5)
+        self.date_hint.get_style_context().add_class("hint")
+        self.date_hint.set_line_wrap(True)
+        self.date_hint.set_margin_top(round(self.font * 0.35))
+        datebox.pack_start(self.date_hint, False, False, 0)
+        self.stack.add_named(datebox, "dates")
 
         # Página "busy": spinner + texto
         busy = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=round(self.font * 0.6))
@@ -607,6 +648,61 @@ class Panel:
         self._toast_id += 1
         self._present("image")
 
+    def _show_dates(self, msg: dict) -> None:
+        """Desde: [mes] [año]   Hasta: [mes] [año]; arriba y abajo del elegido, el valor de antes y el de después
+        (lo que ponen ▲ ▼). Abajo, qué fechas son, cuántas fotos hay y el botón «▶ Ver»."""
+        self.date_title.set_text(str(msg.get("title") or ""))
+        for child in self.date_grid.get_children():
+            self.date_grid.remove(child)
+        fields = list(msg.get("fields") or [])
+        sel = int(msg.get("selected") or 0)
+        width_chars = [11, 4, 11, 4]   # «todo el año» / «septiembre»; el año
+
+        def small(text: str, cls: str) -> Gtk.Label:
+            lbl = Gtk.Label(label=text)
+            lbl.get_style_context().add_class(cls)
+            return lbl
+        for side, (label, col) in enumerate((("Desde", 0), ("Hasta (si querés)", 2))):
+            cap = small(label, "date-side")
+            cap.set_halign(Gtk.Align.START)
+            self.date_grid.attach(cap, col + side, 0, 2, 1)
+        for i, f in enumerate(fields[:4]):
+            col = i + (1 if i >= 2 else 0)   # un hueco entre «desde» y «hasta»
+            on = i == sel
+            self.date_grid.attach(small(("▲ " + str(f.get("next") or "")) if on and f.get("next") else " ",
+                                        "date-near"), col, 1, 1, 1)
+            cell = Gtk.Label(label=str(f.get("value") or ""))
+            cell.set_width_chars(width_chars[i])
+            ctx = cell.get_style_context()
+            ctx.add_class("date-cell")
+            if on:
+                ctx.add_class("sel")
+            elif f.get("off"):
+                ctx.add_class("off")
+            self.date_grid.attach(cell, col, 2, 1, 1)
+            self.date_grid.attach(small(("▼ " + str(f.get("prev") or "")) if on and f.get("prev") else " ",
+                                        "date-near"), col, 3, 1, 1)
+            self.date_grid.attach(small("mes" if i % 2 == 0 else "año", "date-cap"), col, 4, 1, 1)
+        gap = Gtk.Label(label="")
+        gap.set_size_request(round(self.font * 1.2), -1)
+        self.date_grid.attach(gap, 2, 2, 1, 1)
+        self.date_what.set_text(str(msg.get("what") or ""))
+        self.date_count.set_text(str(msg.get("count") or ""))
+        ctx = self.date_go.get_style_context()
+        for c in ("sel", "off"):
+            ctx.remove_class(c)
+        if sel == 4:
+            ctx.add_class("sel")
+        if not msg.get("can_go", True):
+            ctx.add_class("off")
+        hint_ctx = self.date_hint.get_style_context()
+        hint_ctx.remove_class("msg" if not msg.get("is_msg") else "hint")
+        hint_ctx.add_class("msg" if msg.get("is_msg") else "hint")
+        self.date_hint.set_text(str(msg.get("hint") or ""))
+        self.date_grid.show_all()
+        self._toast_id += 1
+        self._present("dates")
+
     def _qr_cell(self) -> Gtk.Widget | None:
         """El QR de la página del celular, chico: el código y al lado «Desde el celular» y la dirección."""
         qr = self._qr or {}
@@ -676,6 +772,8 @@ class Panel:
             self._show_help(msg)
         elif op == "image":
             self._show_image(msg)
+        elif op == "dates":
+            self._show_dates(msg)
         elif op == "status":  # cambia solo la línea de estado de la página "image"
             self.img_status.set_text(str(msg.get("text") or ""))
         elif op == "busy":
@@ -767,6 +865,15 @@ def _capture(path: str, page: str) -> int:
         panel.handle({"op": "busy", "text": "Abriendo Videos…"})
     elif page == "toast":
         panel.handle({"op": "toast", "text": "Tidal no está instalado", "ms": 5000})
+    elif page == "fechas":
+        months = ["enero", "febrero", "marzo", "abril"]
+        panel.handle({"op": "dates", "title": "Fotos · Por fecha", "selected": 1, "can_go": True,
+                      "fields": [{"value": months[2], "prev": months[1], "next": months[3]},
+                                 {"value": "2015", "prev": "2014", "next": "2016"},
+                                 {"value": "junio", "prev": "mayo", "next": "julio"},
+                                 {"value": "2020", "prev": "2019", "next": "2021"}],
+                      "what": "De marzo de 2015 a junio de 2020", "count": "12.345 fotos y 321 videos · 98 con "
+                      "fecha aproximada", "hint": "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver · Atrás volver"})
     elif page in ("sonido", "silencio"):
         mute = page == "silencio"
         panel.handle({"op": "show", "title": "Sonido", "numbers": False, "selected": 0,
@@ -800,7 +907,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tele_cec.ui.menu_ui", description=__doc__.splitlines()[0])
     ap.add_argument("--demo", action="store_true", help="mostrar el panel con opciones de ejemplo y salir")
     ap.add_argument("--captura", metavar="PNG", help="guardar una imagen del panel y salir")
-    ap.add_argument("--pagina", choices=("menu", "busy", "toast", "sonido", "silencio"), default="menu", help="qué capturar")
+    ap.add_argument("--pagina", choices=("menu", "busy", "toast", "sonido", "silencio", "fechas"), default="menu", help="qué capturar")
     args = ap.parse_args(argv)
     if not Gtk.init_check(sys.argv)[0]:
         print("menu_ui: no hay sesión gráfica (WAYLAND_DISPLAY/DISPLAY)", file=sys.stderr, flush=True)

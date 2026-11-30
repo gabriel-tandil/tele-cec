@@ -228,20 +228,10 @@ def _favorites_item(act: activities_mod.PhotosActivity, path: Path) -> dict:
     return item
 
 
-def _media_text(files: list[str], unit: tuple[str, str]) -> str:
-    """«120 fotos y 3 videos», «120 fotos», «3 videos»."""
-    videos = sum(1 for f in files if activities_mod.photos.is_video(f))
-    parts = [_plural(len(files) - videos, unit)] if len(files) > videos else []
-    if videos:
-        parts.append(_plural(videos, ("video", "videos")))
-    return " y ".join(parts)
-
-
 def _dates_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
-    """«Por fecha» en la carpeta configurada: desde qué año y hasta cuál."""
-    return {"kind": "dir", "path": str(root / activities_mod.photos.DATES_DIR),
-            "name": activities_mod.photos.DATES_DIR, "icon": "folder", "enabled": True, "current": False,
-            "sub": "Elegí desde qué año y hasta cuál"}
+    """«Por fecha» en la carpeta configurada: abre el selector de fechas (desde y hasta)."""
+    return {"kind": "dates", "path": str(root), "name": activities_mod.photos.DATES_DIR, "icon": "calendario.svg",
+            "enabled": True, "current": False, "sub": "Elegí desde qué mes y año (y hasta cuál, si querés)"}
 
 
 def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
@@ -252,84 +242,18 @@ def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
     return " y ".join(parts)
 
 
-def _date_entries(act: activities_mod.PhotosActivity, root: Path, year: int | None, months: bool = False) -> list[dict]:
-    """«Por fecha»: ¿desde qué año? (los años, el más nuevo primero); adentro de uno, ¿hasta cuál? («▶ Solo
-    AAAA», sus meses y «▶ AAAA a BBBB» por cada año que sigue); o los meses de un año. Las que solo se sabe que
-    son de entre dos años («1900-1980») entran en todos los que tocan su rango."""
-    photos = activities_mod.photos
-    buckets = act.date_buckets(root)
-    if buckets is None:
-        return [{"kind": "empty", "path": str(root), "name": "Todavía no se recorrió esta carpeta", "icon": "folder",
-                 "sub": "Abrí la presentación una vez y volvé", "enabled": False, "current": False}]
-    ranges = act.date_ranges(root)
-    dates = photodates.dates()
-    busy = ""
-    if dates.busy():
-        done, total = dates.progress
-        busy = f" · buscando fechas ({100 * done // max(1, total)} %)"
-    items: list[dict] = []
-
-    def count(fs: list[str]) -> tuple[int, int]:
-        v = sum(1 for f in fs if photos.is_video(f))
-        return len(fs) - v, v
-
-    per_year: dict[int, list[int]] = {}   # {año: [fotos, videos]} de las que se sabe el año
-    for (y, _m), fs in buckets.items():
-        c = per_year.setdefault(y, [0, 0])
-        p_, v_ = count(fs)
-        c[0] += p_
-        c[1] += v_
-    spans = [(r0, r1, *count(fs)) for (r0, r1), fs in ranges.items()]
-    years = sorted(set(per_year) | {y for r0, r1, *_ in spans for y in (r0, r1)})
-
-    def between(a: int, b: int) -> tuple[str, int]:
-        """(«120 fotos y 3 videos · 40 aproximadas», cuántas en total) de los años a…b."""
-        p_ = sum(c[0] for y, c in per_year.items() if a <= y <= b)
-        v_ = sum(c[1] for y, c in per_year.items() if a <= y <= b)
-        ap, av = (sum(s[i] for s in spans if s[0] <= b and s[1] >= a) for i in (2, 3))
-        text = _count_text(p_ + ap, v_ + av, act.unit)
-        if ap + av:
-            text += f" · {ap + av} con fecha aproximada"
-        return text, p_ + v_ + ap + av
-
-    if year is None:
-        for y in reversed(years):
-            text, n = between(y, y)
-            items.append({"kind": "dir", "path": str(root / photos.DATES_DIR / str(y)), "name": str(y),
-                          "icon": "folder", "sub": text, "enabled": True, "current": False})
-        if not items:
-            items.append({"kind": "empty", "path": str(root), "name": "No encontré fechas en estas fotos",
-                          "icon": "folder", "sub": "Ni en los nombres, ni en las fotos, ni en las carpetas" + busy,
-                          "enabled": False, "current": False})
-        elif busy:
-            items[0]["sub"] += busy
-        return items
-    if months:
-        month_files = {m: fs for (y, m), fs in buckets.items() if y == year}
-        for m in sorted(month_files, key=lambda m: m or 13):  # «Sin mes» al final
-            name = photodates.MONTHS[m - 1].capitalize() if m else "Sin mes"
-            sub = _media_text(month_files[m], act.unit) + ("" if m else " · se sabe el año, no el mes")
-            items.append({"kind": "play", "mode": photos.date_mode(year, m), "path": str(root), "name": f"▶ {name}",
-                          "icon": "media-playback-start", "enabled": True, "current": False, "sub": sub})
-        if not items:
-            items.append({"kind": "empty", "path": str(root), "name": f"No hay fotos de {year} con el mes",
-                          "icon": "folder", "sub": "", "enabled": False, "current": False})
-        return items
-    text, n = between(year, year)
-    items.append({"kind": "play", "mode": photos.date_mode(year), "path": str(root), "name": f"▶ Solo {year}",
-                  "icon": "media-playback-start", "enabled": bool(n), "current": False,
-                  "sub": (text if n else f"No hay fotos de {year}") + busy})
-    if any(y == year and m for (y, m) in buckets):
-        items.append({"kind": "dir", "path": str(root / photos.DATES_DIR / str(year) / photos.MONTHS_DIR),
-                      "name": f"Meses de {year}", "icon": "folder", "enabled": True, "current": False,
-                      "sub": "Elegí un mes"})
-    for y in years:
-        if y > year:
-            text, n = between(year, y)
-            items.append({"kind": "play", "mode": photos.date_mode(year, until=y), "path": str(root),
-                          "name": f"▶ {year} a {y}", "icon": "media-playback-start", "enabled": bool(n),
-                          "current": False, "sub": text})
-    return items
+def dates_summary(act: activities_mod.PhotosActivity, root: Path, start: tuple[int, int],
+                  end: tuple[int, int]) -> tuple[str, str, int]:
+    """(«De marzo de 2015 a junio de 2020», «1.234 fotos y 20 videos · 98 con fecha aproximada», cuántos)."""
+    photos_n, videos_n, approx = act.date_count(root, start, end)
+    what = activities_mod.photos.date_range_text(start, end)
+    total = photos_n + videos_n
+    if not total:
+        return what[:1].upper() + what[1:], "No hay fotos de esas fechas", 0
+    count = _count_text(photos_n, videos_n, act.unit)
+    if approx:
+        count += f" · {approx} con fecha aproximada"
+    return what[:1].upper() + what[1:], count, total
 
 
 CONTINUE_MAX_ROOT = 20  # «Seguir viendo» en la lista de carpetas: todos (hasta este tope), del más reciente al más viejo
@@ -426,7 +350,8 @@ class MenuMixin:
         self._help_from_menu = False
         # Salida de sonido (entrada «Sonido» del menú): las salidas que se mostraron.
         self._sound_outputs: list[audio.Output] = []
-        self._map: dict = {}  # el mapa de la foto que se está mostrando (verde en Fotos)
+        self._map: dict = {}  # el mapa de la foto que se está mostrando (azul dos veces en Fotos)
+        self._dates: dict = {}  # el selector de fechas de Fotos (ver dates_open)
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
         self._sound_on = bool(self.cfg.menu.get("sound", True))
         self.phone_qr = None  # la página del celular lo pone (WebRemote.phone_qr): el QR abajo del menú
@@ -560,7 +485,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -632,7 +557,8 @@ class MenuMixin:
         self._menu_restart_timer()
 
     async def menu_close(self) -> None:
-        resume_photos = self._menu_mode == "map" and self._map.get("resume")  # el mapa había pausado las fotos
+        resume_photos = ((self._menu_mode == "map" and self._map.get("resume"))  # el mapa había pausado las fotos
+                         or (self._menu_mode == "dates" and self._dates.get("resume")))  # o el selector de fechas
         self._sound_scan_stop()
         self._android_stop()
         self._menu_open = False
@@ -836,6 +762,9 @@ class MenuMixin:
         if self._menu_open and self._menu_mode == "map":
             await self._map_key(sub)
             return
+        if self._menu_open and self._menu_mode == "dates":
+            await self._dates_key(sub, rest)
+            return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
                 await self._menu_move(+1)  # menu:next: la opción siguiente (como era antes la tecla Menú)
@@ -993,14 +922,6 @@ class MenuMixin:
             return f"{act.name} · elegir carpeta", items
         if path == activities_mod.videos.FAVORITES_DIR and isinstance(act, activities_mod.VideosActivity):
             return f"{act.name} · ★ Favoritos", _video_favorite_items(act)
-        if isinstance(act, activities_mod.PhotosActivity) and not act.command:
-            by_date = activities_mod.photos.date_folder(path, act.roots())
-            if by_date is not None:  # «Por fecha» (no es una carpeta de verdad)
-                root_, year_, months_ = by_date
-                where = (f"{activities_mod.describe_folder(root_)} › {activities_mod.photos.DATES_DIR}"
-                         + ("" if year_ is None else f" › meses de {year_}" if months_ else f" › desde {year_}"))
-                ask = "" if months_ else " · ¿hasta qué año?" if year_ else " · ¿desde qué año?"
-                return f"{act.name} · {where}{ask}", _date_entries(act, *by_date)
         pick = act.pick_files and not act.command  # los archivos, para elegir uno (Videos, Música)
         subfolders = activities_mod.list_subfolders(path)
         files = activities_mod.list_media(path, act.exts, limit=None)  # los de acá (sin las subcarpetas)
@@ -1227,6 +1148,9 @@ class MenuMixin:
 
     async def _picker_enter(self, index: int) -> None:
         item = self._menu_items[index]
+        if item.get("kind") == "dates":
+            await self.dates_open(Path(item["path"]))
+            return
         if item.get("kind") != "dir":
             self._menu_restart_timer()
             return
@@ -1249,6 +1173,9 @@ class MenuMixin:
         item = self._menu_items[index]
         if item.get("kind") == "dir":
             await self._picker_enter(index)
+            return
+        if item.get("kind") == "dates":
+            await self.dates_open(Path(item["path"]))
             return
         act = self.activities[self._picker_act]
         if not item.get("enabled", True):
@@ -1746,6 +1673,184 @@ class MenuMixin:
             await self._map_render()
         else:
             self._menu_restart_timer()
+
+    # ---------------------------------------------------------------- «Por fecha» (Fotos): desde y hasta
+    async def dates_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+        """El selector de fechas: desde (mes y año) y, si se quiere, hasta. Desde Carpetas ▸ «Por fecha» o, con
+        `fotos` (3 mientras se mira), sobre la presentación (que se pausa; Atrás la sigue)."""
+        act = self.activities["fotos"]
+        assert isinstance(act, activities_mod.PhotosActivity)
+        years = await asyncio.to_thread(act.date_years, root)
+        if years is None:
+            buckets = await asyncio.to_thread(act.date_buckets, root)
+            await self.overlay.toast("Todavía no se recorrió esta carpeta: abrí la presentación una vez"
+                                     if buckets is None else "No encontré fechas en estas fotos", 3000)
+            self._menu_restart_timer()
+            return
+        old = self._dates if self._dates.get("root") == root else {}
+        start, end = old.get("start"), old.get("end")
+        if fotos is not None:
+            dm = activities_mod.photos.parse_date_mode(fotos.mode)
+            if dm:
+                start, end = dm  # lo que se está mirando
+            else:  # la fecha de la foto que se ve
+                info = await fotos.photo_info()
+                full = await asyncio.to_thread(photodates.dates().date_of, info["path"]) if info else None
+                parts = photodates.date_parts(info["path"], full) if info else None
+                if parts and not parts[3]:
+                    start, end = (parts[0], parts[1] or 1), (parts[0], parts[1] or 12)
+        if start is None:
+            start, end = (years[1], 1), (years[1], 12)
+        st = {"root": root, "years": years, "field": 0, "typed": "", "resume": False, "over_show": fotos is not None,
+              "y1": start[0], "m1": 0 if start[1] == 1 and end[1] == 12 else start[1], "y2": None, "m2": 0}
+        if end != (st["y1"], st["m1"] or 12):  # no es solo ese mes (o ese año): con «hasta»
+            st["y2"], st["m2"] = end[0], 0 if end[1] == 12 else end[1]
+        if fotos is not None:
+            st["resume"] = not fotos.paused
+            if st["resume"]:
+                await fotos.toggle_pause()
+            self._menu_from_ctx = self._ctx
+        self._dates = st
+        self._menu_mode, self._menu_open = "dates", True
+        await self._dates_render()
+        log.info("Menú: Fotos · Por fecha")
+
+    @staticmethod
+    def _dates_range(st: dict) -> tuple[tuple[int, int], tuple[int, int]]:
+        """((año, mes), (año, mes)) de lo elegido: sin «hasta», solo ese mes (o ese año, si es «todo el año»)."""
+        start = (st["y1"], st["m1"] or 1)
+        if st["y2"] is None:
+            return start, (st["y1"], st["m1"] or 12)
+        return start, (st["y2"], st["m2"] or 12)
+
+    async def _dates_render(self, note: str = "") -> None:
+        st = self._dates
+        months = photodates.MONTHS
+        lo, hi = st["years"]
+
+        def month(m: int, first: bool) -> str:
+            return months[m - 1] if m else ("todo el año" if first or st["y2"] is not None else "—")
+
+        def cell(value: str, prev: str = "", nxt: str = "", off: bool = False) -> dict:
+            return {"value": value, "prev": prev, "next": nxt, "off": off}
+
+        typed = st["typed"]
+        y1 = (typed + "_" * (4 - len(typed))) if typed and st["field"] in (0, 1) else str(st["y1"])
+        y2 = ((typed + "_" * (4 - len(typed))) if typed and st["field"] in (2, 3)
+              else str(st["y2"]) if st["y2"] is not None else "—")
+        m_prev = lambda m: month((m - 1) % 13, True)   # noqa: E731
+        m_next = lambda m: month((m + 1) % 13, True)   # noqa: E731
+        fields = [
+            cell(month(st["m1"], True), m_prev(st["m1"]), m_next(st["m1"])),
+            cell(y1, str(st["y1"] - 1) if st["y1"] > lo else "", str(st["y1"] + 1) if st["y1"] < hi else ""),
+            cell(month(st["m2"], False) if st["y2"] is not None else "—", "", "", off=st["y2"] is None),
+            cell(y2, str(st["y2"] - 1) if st["y2"] is not None and st["y2"] > st["y1"] else
+                 ("—" if st["y2"] is not None else ""),
+                 str((st["y2"] or st["y1"] - 1) + 1) if (st["y2"] or 0) < hi else "", off=st["y2"] is None),
+        ]
+        if st["y2"] is not None:
+            fields[2]["prev"], fields[2]["next"] = m_prev(st["m2"]), m_next(st["m2"])
+        act = self.activities["fotos"]
+        st["start"], st["end"] = self._dates_range(st)  # lo elegido: queda para la próxima vez
+        what, count, total = await asyncio.to_thread(dates_summary, act, st["root"], st["start"], st["end"])
+        st["total"] = total
+        hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver · Atrás volver"
+        await self.overlay.dates(f"Fotos · {activities_mod.photos.DATES_DIR}", fields, st["field"], what, count,
+                                 note or hint, bool(total), bool(note))
+        self._menu_restart_timer()
+
+    def _dates_fix(self) -> None:
+        """Que «hasta» no quede antes de «desde»."""
+        st = self._dates
+        if st["y2"] is not None:
+            if st["y2"] < st["y1"]:
+                st["y2"] = st["y1"]
+            if st["y2"] == st["y1"] and st["m1"] and st["m2"] and st["m2"] < st["m1"]:
+                st["m2"] = st["m1"]
+
+    async def _dates_key(self, sub: str, rest: str = "") -> None:
+        st = self._dates
+        lo, hi = st["years"]
+        f = st["field"]
+        note = ""
+        if sub == "pick" and rest.isdigit():
+            st["typed"] = (st["typed"] + rest)[-4:] if st["field"] < 4 else ""
+            if st["field"] == 4:
+                st["field"] = 1
+                st["typed"] = rest
+            if len(st["typed"]) == 4:
+                y = int(st["typed"])
+                st["typed"] = ""
+                if not lo <= y <= hi:
+                    note = f"Hay fotos de {lo} a {hi}"
+                    y = max(lo, min(hi, y))
+                if st["field"] in (0, 1):
+                    st["y1"] = y
+                else:
+                    st["y2"] = max(y, st["y1"])
+                self._dates_fix()
+            await self._dates_render(note)
+            return
+        if st["typed"] and sub not in ("ok",):
+            st["typed"] = ""  # a medio escribir: otra tecla lo descarta
+        if sub in ("left", "right"):
+            st["field"] = max(0, min(4, f + (1 if sub == "right" else -1)))
+            if sub == "left" and f == 0:
+                await self._dates_back()
+                return
+        elif sub in ("up", "down") and f < 4:
+            d = 1 if sub == "up" else -1
+            if f == 0:
+                st["m1"] = (st["m1"] + d) % 13
+            elif f == 1:
+                st["y1"] = max(lo, min(hi, st["y1"] + d))
+            elif f == 2:
+                if st["y2"] is None:
+                    st["y2"], st["m2"] = st["y1"], 0
+                st["m2"] = (st["m2"] + d) % 13
+            else:
+                if st["y2"] is None:
+                    st["y2"] = st["y1"] if d > 0 else None
+                elif st["y2"] + d < st["y1"]:
+                    st["y2"], st["m2"] = None, 0  # más atrás que «desde»: sin «hasta»
+                else:
+                    st["y2"] = min(hi, st["y2"] + d)
+            self._dates_fix()
+        elif sub == "ok":
+            await self._dates_go()
+            return
+        elif sub in ("back", "close", "", "next", "toggle"):
+            if sub == "close":
+                await self.menu_close()
+            else:
+                await self._dates_back()
+            return
+        await self._dates_render(note)
+
+    async def _dates_back(self) -> None:
+        if self._dates.get("over_show"):
+            await self.menu_close()  # sobre la presentación: sigue (si se había pausado)
+            return
+        await self._picker_show("fotos", self._picker_path, self._menu_sel)  # a Carpetas, en «Por fecha»
+
+    async def _dates_go(self) -> None:
+        st = self._dates
+        if st["typed"]:
+            st["typed"] = ""
+        if not st.get("total"):
+            await self._dates_render("No hay fotos de esas fechas: cambialas con ▲ ▼")
+            return
+        mode = activities_mod.photos.date_mode(*self._dates_range(st))
+        act = self.activities["fotos"]
+        log.info("Menú: Fotos de %s", activities_mod.photos.mode_name(mode))
+        if self._menu_timer:
+            self._menu_timer.cancel()
+            self._menu_timer = None
+        st["resume"] = False  # se abre otra presentación: no hay que seguir la de antes
+        self._switching = True
+        await self.overlay.busy(f"Abriendo {act.name}…")
+        self._macro_task = asyncio.create_task(
+            self._menu_switch({"id": "fotos", "name": act.name, "folder": str(st["root"]), "mode": mode}))
 
     async def a_help(self, arg: str) -> None:
         """Ayuda: qué hace cada tecla del control en cada app (empieza por la que se está usando)."""

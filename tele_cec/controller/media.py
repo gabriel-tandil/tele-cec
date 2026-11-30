@@ -207,7 +207,8 @@ class MediaMixin:
         """Fotos: fotos:next, previous, pause, rotate, random, info, zoom_in, zoom_out, fit (sin zoom),
         scroll:left|right|up|down (mover la foto con zoom), mode (solo fotos → fotos y videos → solo videos),
         date (la fecha de cada foto en una esquina: prender / apagar), favorite (guardar la foto en Favoritas, o
-        sacarla), order (al azar → de la más vieja → de la más nueva → carpeta por carpeta; order:oldest elige uno)."""
+        sacarla), order (al azar → de la más vieja → de la más nueva → carpeta por carpeta; order:oldest elige uno),
+        dates (elegir desde y hasta qué fecha)."""
         f = self.activities.get("fotos")
         if not isinstance(f, activities_mod.PhotosActivity) or not f.running():
             log.info("Fotos no está abierto: no ejecuto fotos:%s", arg)
@@ -258,6 +259,8 @@ class MediaMixin:
                 await f.filename()  # sin el título de la ventana: el texto chico del visor
         elif cmd == "map":
             await self._fotos_map(f)
+        elif cmd in ("dates", "fechas"):
+            await self._fotos_dates(f)
         elif cmd in ("date", "fecha"):
             on = await f.toggle_date()
             if on is None:
@@ -322,6 +325,16 @@ class MediaMixin:
             return
         log.info("Fotos: mapa de %s (%.5f, %.5f)", os.path.basename(info["path"]), *gps)
         await self.map_open(f, info["path"], gps)
+
+    async def _fotos_dates(self, f: activities_mod.PhotosActivity) -> None:
+        """3 en Fotos: el selector de fechas (desde y hasta) sobre la presentación, de toda la carpeta
+        configurada en la que se está mirando."""
+        if f.command or f.current_folder is None:
+            await self.toast("Con un visor propio ([apps.fotos] command) no se puede elegir por fecha", 3000)
+            return
+        root = next((r for r in f.roots() if f.current_folder.is_relative_to(r) and f.list_file(r).is_file()),
+                    f.current_folder)
+        await self.dates_open(root, fotos=f)
 
     async def _fotos_cycle(self, f: activities_mod.PhotosActivity, want: str = "") -> None:
         """▼ en Fotos: solo fotos → fotos y videos → solo videos → solo fotos, en la misma carpeta y siguiendo

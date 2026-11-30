@@ -239,6 +239,13 @@ class FakeOverlay:
         self.log.append(f"ov:show:{selected}")
         return True
 
+    async def dates(self, title, fields, selected, what, count, hint, can_go=True, is_msg=False) -> bool:
+        self.dates_shown = {"title": title, "fields": fields, "selected": selected, "what": what, "count": count,
+                            "hint": hint, "can_go": can_go}
+        self.visible, self.busy_on = True, False
+        self.log.append("ov:dates")
+        return True
+
     async def help(self, title, rows, top, page, hint) -> bool:
         self.help_rows, self.busy_on = rows, False
         self.log.append(f"ov:help:{title}")
@@ -665,8 +672,9 @@ async def main() -> int:
     check(out == ["ov:toast:Sacada de Favoritas (0)"] and fotos.favorites() == [], f"otra vez 1 la saca: {out}")
     check(ctl.cfg.action_for("fotos_zoom", parse_key("NUMBER1"))[0] == "fotos:favorite"
           and ctl.cfg.action_for("tidal", parse_key("NUMBER1"))[0] == "music:like"
-          and ctl.cfg.action_for("fotos", parse_key("NUMBER2"))[0] == "fotos:order",
-          "también con zoom; el 1 es ★ también en Tidal; el 2 cambia el orden")
+          and ctl.cfg.action_for("fotos", parse_key("NUMBER2"))[0] == "fotos:order"
+          and ctl.cfg.action_for("fotos", parse_key("NUMBER3"))[0] == "fotos:dates",
+          "también con zoom; el 1 es ★ también en Tidal; el 2 cambia el orden; el 3 elige por fecha")
     await press("SELECT")
     fotos.current_folder = Path("/mnt/fotos-red")
     out = await press("F2_RED", "F4_YELLOW", "F1_BLUE")
@@ -3589,7 +3597,7 @@ echo '</mame>'
         row = next((i for i in its if i.get("mode") == "today"), None)
         check(row is not None and row["name"] == "▶ Un día como hoy" and row["enabled"]
               and row["sub"] == "15 de noviembre: 4 fotos y 1 video de 2009, 2014 y 2017"
-              and its.index(row) == 3 and its[4].get("mode") == "favorites" and its[5]["kind"] == "dir",
+              and its.index(row) == 3 and its[4].get("mode") == "favorites" and its[5]["kind"] == "dates",
               f"en la carpeta de Fotos, después de los modos: «Un día como hoy» (y «Favoritas») con cuántas y de qué "
               f"años: {row}")
         _, its = ctl._picker_entries("fotos", hoy / "2014")
@@ -3973,18 +3981,20 @@ echo '</mame>'
     pd = activities_mod.PhotosActivity({"folders": [str(pf_root)]})
     pd.list_file = lambda folder: tmp / "cache" / "porfecha.lst"  # type: ignore[method-assign]
     pd.write_list(pf_root)
-    check(photos_mod.parse_date_mode("date:2015") == (2015, None, None) and photos_mod.parse_date_mode("date:2015-12")
-          == (2015, 12, None) and photos_mod.parse_date_mode("date:2015-0") == (2015, 0, None)
-          and photos_mod.parse_date_mode("date:1990..2005") == (1990, None, 2005)
-          and photos_mod.parse_date_mode("date:2005..1990") is None
-          and photos_mod.date_mode(1990, until=2005) == "date:1990..2005" and photos_mod.date_mode(1990, until=1990)
-          == "date:1990"
-          and photos_mod.parse_date_mode("date:2015-13") is None and photos_mod.parse_date_mode("photos") is None
+    pm_ = photos_mod.parse_date_mode
+    check(pm_("date:2015") == ((2015, 1), (2015, 12)) and pm_("date:2015-12") == ((2015, 12), (2015, 12))
+          and pm_("date:1990..2005") == ((1990, 1), (2005, 12)) and pm_("date:2015-3..2020-6") == ((2015, 3), (2020, 6))
+          and pm_("date:2015-3..2015") == ((2015, 3), (2015, 12)) and pm_("date:2005..1990") is None
+          and pm_("date:2015-6..2015-3") is None and pm_("date:2015-13") is None and pm_("photos") is None
           and photos_mod.valid_mode("date:2015-3") and photos_mod.valid_mode("mixed")
           and not photos_mod.valid_mode("date:hola"),
-          "los modos de «Por fecha»: date:AAAA, date:AAAA-M (0: sin mes); el celular también puede pedirlos")
-    check([photos_mod.mode_name(m) for m in ("date:2015", "date:2015-12", "date:2015-0", "date:1990..2005", "mixed")]
-          == ["2015", "diciembre de 2015", "2015, sin mes", "1990 a 2005", "fotos y videos"], "cómo se llaman")
+          "los modos de «Por fecha»: date:AAAA[-M][..AAAA[-M]]; el celular también puede pedirlos")
+    check(photos_mod.date_mode((2015, 3)) == "date:2015-3" and photos_mod.date_mode((2015, 1), (2015, 12)) == "date:2015-1..2015-12"
+          and photos_mod.date_mode((1990, 0), (2005, 6)) == "date:1990..2005-6", "y al revés")
+    check([photos_mod.mode_name(m) for m in ("date:2015", "date:2015-12", "date:1990..2005", "date:2015-3..2015-6",
+                                             "date:2015-3..2020-6", "mixed")]
+          == ["2015", "diciembre de 2015", "1990 a 2005", "marzo a junio de 2015", "marzo de 2015 a junio de 2020",
+              "fotos y videos"], "cómo se llaman")
     allm = [f for f in pd.mode_files(pf_root, "mixed") if "/2020/" in f]
     check(names(pd.date_sort(allm)) == ["sin_fecha.png", "IMG_20201101_090000.jpg", "VID_20201108_154412.3gp",
                                         "VID-20201120-WA0001.mp4", "IMG_20201130_185306.jpg"],
@@ -4018,38 +4028,93 @@ echo '</mame>'
           f"los años y meses de la lista guardada: {buckets and {k: len(v) for k, v in buckets.items()}}")
     check(names(sum(pd.date_ranges(pf_root).values(), [])) == ["abuela.jpg"]
           and list(pd.date_ranges(pf_root)) == [(1900, 1980)], "las de «1900-1980/» van aparte")
-    check(len(pd.date_files(pf_root, 2020, 11)) == 5 and len(pd.date_files(pf_root, 2020, None)) == 5
-          and pd.date_files(pf_root, 2019, None) == [], "los de un mes, los de un año, y de otro año ninguno")
-    check(names(pd.date_files(pf_root, 1950, None)) == ["abuela.jpg"]
-          and names(pd.date_files(pf_root, 1970, None, 2018)) == ["abuela.jpg", "playa.jpg"]
-          and len(pd.date_files(pf_root, 2018, None, 2020)) == 6 and pd.date_files(pf_root, 1981, None, 2017) == [],
-          "de un año a otro, con las imprecisas que tocan ese rango (1900-1980 entra en 1950 y en 1970 a 2018)")
+    df = pd.date_files
+    check(len(df(pf_root, (2020, 11), (2020, 11))) == 5 and len(df(pf_root, (2020, 1), (2020, 12))) == 5
+          and df(pf_root, (2019, 1), (2019, 12)) == [] and df(pf_root, (2020, 12), (2021, 3)) == [],
+          "los de un mes, los de un año, y de otras fechas ninguno")
+    check(names(df(pf_root, (1950, 1), (1950, 12))) == ["abuela.jpg"]
+          and names(df(pf_root, (1970, 1), (2018, 12))) == ["abuela.jpg", "playa.jpg"]
+          and names(df(pf_root, (2018, 3), (2018, 3))) == ["playa.jpg"]
+          and len(df(pf_root, (2018, 1), (2020, 12))) == 6 and df(pf_root, (1981, 1), (2017, 12)) == [],
+          "con las de fecha aproximada que podrían ser: 1900-1980 entra en 1950; la de 2018 (sin mes) en marzo de 2018")
+    check(pd.date_count(pf_root, (2018, 1), (2020, 12)) == (4, 2, 1) and pd.date_years(pf_root) == (1900, 2020),
+          f"cuántas (fotos, videos, aproximadas) y de qué años hay: {pd.date_count(pf_root, (2018, 1), (2020, 12))}")
     real_fotos_d = ctl.activities["fotos"]
     ctl.activities["fotos"] = pd
     try:
         root = pd.roots()[0]
         rows = ctl._picker_entries("fotos", root)[1]
         row = next((r for r in rows if r["name"] == photos_mod.DATES_DIR), None)
-        check(row is not None and row["kind"] == "dir" and row["path"] == str(root / photos_mod.DATES_DIR),
+        check(row is not None and row["kind"] == "dates" and row["path"] == str(root),
               f"en la carpeta configurada está «Por fecha»: {row}")
-        title, rows = ctl._picker_entries("fotos", root / photos_mod.DATES_DIR)
-        check([r["name"] for r in rows] == ["2020", "2018", "1980", "1900"] and rows[0]["sub"] == "3 fotos y 2 videos"
-              and rows[2]["sub"] == "1 foto · 1 con fecha aproximada"
-              and title.endswith("¿desde qué año?"), f"adentro, desde qué año (y las puntas de 1900-1980): {title} {rows}")
-        title, rows = ctl._picker_entries("fotos", Path(rows[1]["path"]))
-        check([(r["name"], r.get("mode")) for r in rows] == [("▶ Solo 2018", "date:2018"), ("▶ 2018 a 2020", "date:2018..2020")]
-              and rows[1]["sub"] == "4 fotos y 2 videos" and all(r["path"] == str(root) for r in rows)
-              and title.endswith("desde 2018 · ¿hasta qué año?"), f"desde 2018: solo ese, o hasta cuál: {title} {rows}")
-        title, rows = ctl._picker_entries("fotos", root / photos_mod.DATES_DIR / "2020")
-        check([r["name"] for r in rows] == ["▶ Solo 2020", "Meses de 2020"] and rows[1]["kind"] == "dir",
-              f"un año con meses: entrar a sus meses: {rows}")
-        title, rows = ctl._picker_entries("fotos", Path(rows[1]["path"]))
-        check([(r["name"], r.get("mode")) for r in rows] == [("▶ Noviembre", "date:2020-11")]
-              and all(r["path"] == str(root) for r in rows), f"y los meses: {title} {rows}")
-        check(photos_mod.date_folder(root / "2020", pd.roots()) is None
-              and photos_mod.date_folder(root / photos_mod.DATES_DIR / "x", pd.roots()) is None
-              and photos_mod.date_folder(root / photos_mod.DATES_DIR / "2020" / "x", pd.roots()) is None,
-              "una carpeta de verdad no es «Por fecha»")
+        # El selector en la TV: desde Carpetas ▸ «Por fecha»
+        ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_path = True, "folders", "fotos", root
+        ctl._menu_items, ctl._menu_sel = rows, rows.index(row)
+        ctl._dates = {}
+        await ctl.a_menu("ok")
+        ov = ctl.overlay
+        dv = ov.dates_shown
+        check(ctl._menu_mode == "dates" and dv["fields"][1]["value"] == "2020" and dv["fields"][0]["value"] == "todo el año"
+              and dv["fields"][3]["value"] == "—" and dv["what"] == "2020" and dv["count"] == "3 fotos y 2 videos",
+              f"OK en «Por fecha»: el selector, en el último año, sin «hasta»: {dv}")
+        await ctl.a_menu("down")  # el mes: ▼ = el de antes (de «todo el año» a diciembre)
+        check(ov.dates_shown["fields"][0]["value"] == "diciembre" and ov.dates_shown["count"] == "No hay fotos de esas fechas"
+              and not ov.dates_shown["can_go"], f"▼ en el mes: diciembre, y no hay: {ov.dates_shown}")
+        await ctl.a_menu("down")
+        check(ov.dates_shown["what"] == "Noviembre de 2020" and ov.dates_shown["count"] == "3 fotos y 2 videos",
+              f"noviembre: {ov.dates_shown}")
+        for k in ("right", "pick:2", "pick:0", "pick:1"):
+            await ctl.a_menu(k)
+        check(ov.dates_shown["fields"][1]["value"] == "201_", f"el año, escribiéndolo con los números: {ov.dates_shown}")
+        await ctl.a_menu("pick:8")
+        check(ctl._dates["y1"] == 2018 and ov.dates_shown["what"] == "Noviembre de 2018"
+              and ov.dates_shown["count"] == "1 foto · 1 con fecha aproximada", f"2018: {ov.dates_shown}")
+        for k in ("right", "right", "up", "up", "up"):  # hasta: el año (desde «—»: 2018, 2019, 2020)
+            await ctl.a_menu(k)
+        check(ov.dates_shown["what"] == "Noviembre de 2018 a diciembre de 2020" and ov.dates_shown["count"] ==
+              "4 fotos y 2 videos · 1 con fecha aproximada", f"con «hasta»: {ov.dates_shown}")
+        for _ in range(4):
+            await ctl.a_menu("down")  # 2020 → 2019 → 2018 → sin «hasta» (no baja de «desde»)
+        check(ctl._dates["y2"] is None and ov.dates_shown["fields"][3]["value"] == "—", "más atrás que «desde»: sin «hasta»")
+        await ctl.a_menu("back")
+        check(ctl._menu_mode == "folders", "Atrás: a Carpetas")
+        await ctl.a_menu("ok")
+        check(ctl._menu_mode == "dates" and ctl._dates["y1"] == 2018 and ctl._dates["m1"] == 11,
+              "al volver a entrar, lo último elegido")
+        for k in ("right", "right", "right", "up", "up", "up"):
+            await ctl.a_menu(k)
+        switched: list = []
+
+        async def fake_switch(item):
+            switched.append(item)
+            ctl._switching = False
+        real_sw = ctl._menu_switch
+        ctl._menu_switch = fake_switch  # type: ignore[method-assign]
+        try:
+            await ctl.a_menu("ok")
+            await asyncio.sleep(0)
+        finally:
+            ctl._menu_switch = real_sw  # type: ignore[method-assign]
+        check(switched and switched[0]["mode"] == "date:2018-11..2020-12" and switched[0]["folder"] == str(root),
+              f"OK: abre la presentación de esas fechas: {switched}")
+        ctl._menu_open, ctl._menu_mode = False, "activities"
+        await ov.hide()  # el «Abriendo…» (la presentación no se abrió de verdad)
+        # 3 mientras se mira: el selector encima, con las fechas que se ven; Atrás sigue la presentación
+        pauses: list = []
+
+        async def fake_pause():
+            pauses.append(1)
+            pd.paused = not pd.paused  # type: ignore[misc]
+        real_tp, real_mode_, real_paused = pd.toggle_pause, pd.mode, getattr(pd, "paused", False)
+        pd.toggle_pause, pd.mode, pd.paused = fake_pause, "date:2020-11", False  # type: ignore[method-assign,misc]
+        try:
+            await ctl.dates_open(root, fotos=pd)
+            check(ctl._menu_mode == "dates" and pd.paused and ov.dates_shown["what"] == "Noviembre de 2020",
+                  f"3 en la presentación: pausa y abre el selector en lo que se mira: {ov.dates_shown['what']}")
+            await ctl.a_menu("back")
+            check(not ctl._menu_open and not pd.paused and len(pauses) == 2, "Atrás: cierra y sigue la presentación")
+        finally:
+            pd.toggle_pause, pd.mode, pd.paused = real_tp, real_mode_, real_paused  # type: ignore[method-assign,misc]
         opened_d: list = []
 
         async def fake_open_mpv_d(files, start):

@@ -70,6 +70,13 @@ class Overlay(HelperProcess):
         return await self.send({"op": "image", "title": title, "path": path, "lines": lines, "status": status,
                                 "hint": hint, "size": size})
 
+    async def dates(self, title: str, fields: list[dict], selected: int, what: str, count: str, hint: str,
+                    can_go: bool = True, is_msg: bool = False) -> bool:
+        """El selector de fechas de Fotos: fields = desde mes, desde año, hasta mes, hasta año ({value, prev, next,
+        off}); selected 4 = el botón «▶ Ver»."""
+        return await self.send({"op": "dates", "title": title, "fields": fields, "selected": selected, "what": what,
+                                "count": count, "hint": hint, "can_go": can_go, "is_msg": is_msg})
+
     async def status(self, text: str) -> bool:
         """Cambia la línea de estado de la página de la imagen."""
         return await self.send({"op": "status", "text": text})

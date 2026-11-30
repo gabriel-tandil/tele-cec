@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import apps as activities_mod
+from ..apps import photodates
 
 if TYPE_CHECKING:
     from ..controller import Controller
@@ -140,10 +141,6 @@ class MenuWeb:
             path = Path(folder).resolve()
         except (OSError, RuntimeError):
             return None
-        if isinstance(act, activities_mod.PhotosActivity) and not act.command:
-            unresolved = Path(folder)  # «Por fecha» no existe: no se puede resolver
-            if activities_mod.photos.date_folder(unresolved, act.roots()) is not None:
-                return unresolved
         for root in act.roots():
             try:
                 path.relative_to(Path(root).resolve())
@@ -166,9 +163,7 @@ class MenuWeb:
             path = activities_mod.videos.FAVORITES_DIR  # «★ Favoritos»: los guardados con 1
         elif query.get("path"):
             path = self.allowed_folder(ident, query["path"])
-            virtual = (path is not None and isinstance(act, activities_mod.PhotosActivity)
-                       and activities_mod.photos.date_folder(path, act.roots()) is not None)  # «Por fecha»
-            if path is None or not (virtual or path.is_dir()):
+            if path is None or not path.is_dir():
                 return {"error": "esa carpeta no está entre las configuradas"}
         elif query.get("default"):  # directo en la carpeta predeterminada (la que se abriría)
             path = await asyncio.to_thread(act.folder)
@@ -183,6 +178,29 @@ class MenuWeb:
                            "resume": round(it.get("resume") or 0), "direct": bool(it.get("direct")),
                            "fav": bool(it.get("fav"))}
                           for it in items]}
+
+    async def dates(self, query: dict[str, str]) -> dict[str, Any]:
+        """«Por fecha» de Fotos: de qué años hay fotos en esa carpeta y, con `mode` («date:2015-3..2020-6»), qué
+        fechas son y cuántas fotos y videos hay."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or act.command:
+            return {"error": "no hay Fotos"}
+        root = self.allowed_folder("fotos", query.get("path", ""))
+        if root is None or not root.is_dir():
+            return {"error": "esa carpeta no está entre las configuradas"}
+        years = await asyncio.to_thread(act.date_years, root)
+        if years is None:
+            buckets = await asyncio.to_thread(act.date_buckets, root)
+            return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
+                    if buckets is None else "No encontré fechas en estas fotos"}
+        out: dict[str, Any] = {"title": f"{act.name} · {activities_mod.photos.DATES_DIR}", "path": str(root),
+                               "years": list(years), "months": list(photodates.MONTHS)}
+        dm = activities_mod.photos.parse_date_mode(query.get("mode"))
+        if dm:
+            from ..controller.menu import dates_summary  # noqa: PLC0415
+            what, count, total = await asyncio.to_thread(dates_summary, act, root, *dm)
+            out.update(what=what, count=count, total=total, mode=activities_mod.photos.date_mode(*dm))
+        return out
 
     # ---------------------------------------------------------------- Radio
     async def radio(self) -> dict[str, Any]:

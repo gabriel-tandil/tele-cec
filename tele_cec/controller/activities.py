@@ -206,7 +206,7 @@ class ActivitiesMixin:
         if mode == TODAY:
             text = f"Un día como hoy: {photodates.month_day_text(datetime.date.today())}\n▼ toda la carpeta"
         elif parse_date_mode(mode):
-            text = f"Fotos de {mode_name(mode)}\n▼ toda la carpeta · 2 cambia el orden"
+            text = f"Fotos de {mode_name(mode)}\n▼ toda la carpeta · 3 otras fechas · 2 el orden"
         else:
             text = f"Fotos: {MODE_NAMES[mode]}\n▼ cambia a {others}"
         await self.overlay.toast(text, int(FOTOS_REMINDER_S * 1000) + 1500)

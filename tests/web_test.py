@@ -1068,15 +1068,23 @@ async def main() -> int:
             from tele_cec.controller.menu import MenuMixin as MM
             ctl._picker_entries = ty.MethodType(MM._picker_entries, ctl)
             ctl._picker_title = ty.MethodType(MM._picker_title, ctl)
-            for p_ in (tmp_r / photos_mod.DATES_DIR, tmp_r / photos_mod.DATES_DIR / "2015"):
-                _, _, body = await http(port, "GET", "/api/folders?" + up.urlencode({"app": "fotos", "path": str(p_)}))
-                r = json.loads(body)
-                check("error" not in r and r["title"].endswith("año?") and r["items"],
-                      f"{p_.name}: se puede entrar aunque no sea una carpeta de verdad: {r}")
-            _, _, body = await http(port, "GET", "/api/folders?" + up.urlencode(
-                {"app": "fotos", "path": str(tmp_r / "no-existe")}))
-            check("error" in json.loads(body), "una carpeta que no existe, sigue sin poder")
-            check(server.valid_mode("date:2015-12") and server.valid_mode("date:1990..2005")
+            _, _, body = await http(port, "GET", "/api/folders?" + up.urlencode({"app": "fotos", "path": str(tmp_r)}))
+            r = json.loads(body)
+            check(any(it["kind"] == "dates" and it["path"] == str(tmp_r) for it in r.get("items", [])),
+                  f"en la carpeta configurada está «Por fecha»: {r}")
+            _, _, body = await http(port, "GET", "/api/fotos/fechas?" + up.urlencode({"path": str(tmp_r)}))
+            r = json.loads(body)
+            check(("years" in r and len(r["months"]) == 12) or "error" in r, f"los años de las fotos (o por qué no): {r}")
+            if "years" in r:
+                y = r["years"][1]
+                _, _, body = await http(port, "GET", "/api/fotos/fechas?" + up.urlencode(
+                    {"path": str(tmp_r), "mode": f"date:{y}"}))
+                r2 = json.loads(body)
+                check(r2.get("what") == str(y) and r2.get("total", 0) > 0 and r2.get("mode") == f"date:{y}",
+                      f"cuántas hay en esas fechas: {r2}")
+            _, _, body = await http(port, "GET", "/api/fotos/fechas?" + up.urlencode({"path": "/etc"}))
+            check("error" in json.loads(body), "una carpeta que no es de Fotos: no")
+            check(server.valid_mode("date:2015-12") and server.valid_mode("date:1990..2005-6")
                   and not server.valid_mode("date:x"),
                   "abrir un mes: el modo date:AAAA-M es válido")
         finally:
