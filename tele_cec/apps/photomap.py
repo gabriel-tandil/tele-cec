@@ -113,12 +113,12 @@ class MapMaker:
             d.line([x - 14, y, x + 14, y], fill=(37, 99, 235, 255), width=3)
             d.line([x, y - 14, x, y + 14], fill=(37, 99, 235, 255), width=3)
         font = _font(22)
-        for dlat, dlon, count in dots or []:
+        for dlat, dlon, count in sorted(dots or [], key=lambda d_: -d_[2]):  # las chicas encima de las grandes
             px, py = to_pixels(dlat, dlon, zoom)
             px, py = px - left, py - top
             if not (-30 <= px <= w + 30 and -30 <= py <= h + 30):
                 continue
-            r = 9 + 4.2 * math.log2(max(1, count))
+            r = min(36.0, 9 + 3.0 * math.log2(max(1, count)))
             d.ellipse([px - r, py - r, px + r, py + r], fill=(234, 88, 12, 215), outline=(255, 255, 255, 255),
                       width=3)
             if count > 1:
@@ -178,7 +178,7 @@ def from_pixels(x: float, y: float, zoom: int) -> tuple[float, float]:
     return lat, lon
 
 
-def bubbles(points: list[tuple[float, float]], zoom: int, cell_px: int = 56) -> list[tuple[float, float, int]]:
+def bubbles(points: list[tuple[float, float]], zoom: int, cell_px: int = 80) -> list[tuple[float, float, int]]:
     """Junta los puntos que en el mapa quedarían encimados (en celdas de cell_px a ese zoom): (latitud y longitud
     del medio de los que juntó, cuántos)."""
     cells: dict[tuple[int, int], list[float]] = {}
