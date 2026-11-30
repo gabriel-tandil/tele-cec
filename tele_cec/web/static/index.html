@@ -820,7 +820,14 @@ function filterPage(app, root, focus) {
           c.addEventListener("click", () => { st.q = q.value = h; run(); });
           chips.appendChild(c);
         });
-        parts.push(el("div", "sect", "Texto"), q, chips);
+        const nsel = el("select");
+        (r0.counts || []).forEach((c) => { const o = el("option", "", `hasta ${c} fotos`); o.value = c; nsel.appendChild(o); });
+        nsel.value = String(r0.n || 80);
+        nsel.addEventListener("change", () => { st.n = +nsel.value; r0.n = st.n; if (st.q.trim()) run(); });
+        const qbox = el("div", "dsel");
+        qbox.style.gridTemplateColumns = "minmax(0, 1fr) auto";
+        qbox.append(q, nsel);
+        parts.push(el("div", "sect", "Texto"), qbox, chips);
       }
       // Las fechas
       const sel = (opts, value, onChange) => {
@@ -879,7 +886,7 @@ function filterPage(app, root, focus) {
         const n = ++asked;
         info.style.display = "";
         info.textContent = st.q.trim() && r0.status !== "listo" ? "Buscando… (antes se prepara el buscador: hasta un minuto)" : "Buscando…";
-        const r = await get(`/api/fotos/filtro?path=${encodeURIComponent(root)}&mode=${encodeURIComponent(mode())}`);
+        const r = await get(`/api/fotos/filtro?path=${encodeURIComponent(root)}&mode=${encodeURIComponent(mode())}${st.n ? "&n=" + st.n : ""}`);
         if (stack[stack.length - 1] !== page || n !== asked) return;
         if (r.error) { info.textContent = r.error; out.replaceChildren(); return; }
         if (st.q.trim()) r0.status = "listo";

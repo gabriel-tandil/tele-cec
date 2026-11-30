@@ -89,6 +89,8 @@ def is_video(path: str) -> bool:
 
 
 YM = tuple[int, int]   # (año, mes)
+SEARCH_COUNTS = (40, 80, 150, 300, 600)   # cuántas fotos puede mostrar una búsqueda (se elige en Buscar)
+SEARCH_COUNT_FILE = "fotos-busqueda-cuantas"   # en ~/.cache/tele-cec: la última elegida
 SEARCH_WIDE = 5000     # una búsqueda con fechas o solo fotos/videos: las mejores de todas, y de esas las que pasan
 BUCKETS_FRESH_S = 30.0   # «Por fecha»: la lista de la carpeta se vuelve a leer como mucho cada tanto
 
@@ -385,6 +387,31 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     def _order_file(self) -> Path:
         return LOG_DIR / ORDER_FILE
 
+    def _count_file(self) -> Path:
+        return LOG_DIR / SEARCH_COUNT_FILE
+
+    def search_results(self) -> int:
+        """Cuántas fotos muestra una búsqueda por texto: lo último elegido (en Buscar, o en el celular) o, si nunca se
+        eligió, [apps.fotos] search_results (80)."""
+        try:
+            n = int(self._count_file().read_text("utf-8").strip())
+        except (OSError, ValueError):
+            n = int(self.cfg.get("search_results", 80) or 80)
+        return max(1, min(n, 5000))
+
+    def set_search_results(self, n: int) -> None:
+        f = self._count_file()
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(f"{max(1, min(int(n), 5000))}\n", "utf-8")
+        except OSError as exc:
+            log.warning("Fotos: no pude guardar cuántas fotos muestra una búsqueda (%s)", exc)
+
+    def next_search_results(self) -> int:
+        """La cantidad que sigue (40 → 80 → 150 → 300 → 600 → 40)."""
+        n = self.search_results()
+        return next((c for c in SEARCH_COUNTS if c > n), SEARCH_COUNTS[0])
+
     def _load_order(self) -> str | None:
         """Lo último que se eligió con 2 (o [apps.fotos] order; None: el de siempre)."""
         try:
@@ -577,7 +604,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         """Las fotos y videos más parecidos a lo buscado que están en la lista de esa carpeta (y que pasan `keep`,
         si se da: las fechas, solo fotos…), del más parecido al menos ([apps.fotos] search_results, 80 si no se
         dice). None si el buscador no anda."""
-        n = max(1, int(self.cfg.get("search_results", 80) or 80))
+        n = self.search_results()
         # De más: algunas pueden no estar en esta carpeta; con otro filtro, muchas más (las mejores de esas fechas).
         found = await self.searcher.search(q, n * 3 if keep is None else SEARCH_WIDE)
         if found is None:

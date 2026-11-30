@@ -2325,6 +2325,12 @@ class MenuMixin:
         items = [{"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
                   "name": f"▶ Buscar «{text}»" if text else "Escribí con los números", "enabled": bool(text),
                   "sub": status if text else "2 = a b c · 3 = d e f … · 0 = espacio (seguido: la letra siguiente)"}]
+        act = self.activities["fotos"]
+        n = act.search_results()
+        items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
+                      "name": f"Cuántas fotos: {n}", "enabled": True, "count": True,
+                      "sub": "OK cambia: " + " → ".join(str(c) for c in activities_mod.photos.SEARCH_COUNTS)
+                      + " (queda para las próximas)"})
         if st.get("had_q"):  # sobre una búsqueda: sacarla (quedan las fechas, o toda la carpeta)
             others = st["base"].replace(q="")
             items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
@@ -2374,6 +2380,11 @@ class MenuMixin:
             self._menu_restart_timer()
         elif sub == "ok":
             item = self._menu_items[st["sel"]] if self._menu_items else {}
+            if item.get("count"):
+                act = self.activities["fotos"]
+                await asyncio.to_thread(act.set_search_results, act.next_search_results())
+                await self._search_render(f"Las búsquedas muestran hasta {act.search_results()} fotos")
+                return
             if item.get("clear"):
                 await self._fotos_reopen(str(st["root"]), self._filter_mode(st["base"].replace(q="")),
                                          "Sin la búsqueda…")

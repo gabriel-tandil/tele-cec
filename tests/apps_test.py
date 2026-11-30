@@ -471,6 +471,7 @@ async def main() -> int:
     from tele_cec.apps import photos as photos_main
     photos_main.DATA_DIR = tmp / "datos"  # las fotos favoritas: no tocar las de verdad
     photos_main.PhotosActivity._order_file = lambda self: tmp / "cache" / "fotos-orden"  # el orden (2): tampoco
+    photos_main.PhotosActivity._count_file = lambda self: tmp / "cache" / "fotos-busqueda-cuantas"  # ni cuántas
     from tele_cec.apps import videos as videos_main
     videos_main.DATA_DIR = tmp / "datos"  # los videos favoritos: tampoco
     from tele_cec.apps import navegador as navegador_main
@@ -4625,7 +4626,7 @@ echo '</mame>'
             try:
                 await ctl.search_open(root, fotos=pd)
                 check(ctl._menu_mode == "search" and pd.paused and "solo videos" in ov.title
-                      and ov.items[1]["name"] == "«dog»", f"4 en la presentación: {ov.title} {ov.items[1:2]}")
+                      and ov.items[2]["name"] == "«dog»", f"4 en la presentación: {ov.title} {ov.items[2:3]}")
                 await ctl.a_menu("back")
                 check(not ctl._menu_open and not pd.paused and len(pauses_s) == 2, "Atrás: sigue la presentación")
                 # 3 sobre una búsqueda: las fechas cambian, el texto y qué se ve quedan; rojo saca las fechas
@@ -4658,8 +4659,19 @@ echo '</mame>'
                     pd.mode, pd.paused = "filter:date=2018..2020&q=playa", False  # type: ignore[misc]
                     await ctl.search_open(root, fotos=pd)
                     clear = next((i for i, it in enumerate(ov.items) if it.get("clear")), None)
-                    check(clear == 1 and ov.items[1]["name"] == "✕ Sin buscar «playa»"
-                          and ov.items[1]["sub"] == "Volver a 2018 a 2020", f"…y sacar la búsqueda: {ov.items[1:2]}")
+                    check(clear == 2 and ov.items[2]["name"] == "✕ Sin buscar «playa»"
+                          and ov.items[2]["sub"] == "Volver a 2018 a 2020", f"…y sacar la búsqueda: {ov.items[2:3]}")
+                    # Cuántas fotos: OK en esa fila la cambia (y queda para las próximas)
+                    check(ov.items[1]["name"] == f"Cuántas fotos: {pd.search_results()}" and pd.search_results() == 80,
+                          f"la fila de cuántas fotos: {ov.items[1]}")
+                    await ctl.a_menu("down")
+                    await ctl.a_menu("ok")
+                    check(pd.search_results() == 150 and ov.items[1]["name"] == "Cuántas fotos: 150"
+                          and ctl._menu_mode == "search", f"OK la cambia a la siguiente: {ov.items[1]}")
+                    for _ in range(3):
+                        await ctl.a_menu("ok")
+                    check(pd.search_results() == 40, "…y da la vuelta (40 → 80 → 150 → 300 → 600 → 40)")
+                    await ctl.a_menu("ok")
                     await ctl.a_menu("down")
                     await ctl.a_menu("ok")
                     await asyncio.sleep(0)

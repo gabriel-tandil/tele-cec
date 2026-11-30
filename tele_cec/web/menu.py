@@ -216,7 +216,10 @@ class MenuWeb:
             return {"title": f"{act.name} · Buscar y filtrar", "path": str(root),
                     "years": list(years) if years else None, "months": list(photodates.MONTHS),
                     "search": searching, "status": act.searcher.status() if searching else "",
+                    "n": act.search_results(), "counts": list(photos.SEARCH_COUNTS),
                     "history": await asyncio.to_thread(photosearch_mod.history) if searching else []}
+        if query.get("n", "").isdigit() and int(query["n"]) in photos.SEARCH_COUNTS:
+            await asyncio.to_thread(act.set_search_results, int(query["n"]))  # (queda para las próximas, también en la TV)
         flt = photos.parse_filter(query.get("mode"))
         if flt is None:
             return {"error": "Elegí fechas o escribí qué buscar"}
