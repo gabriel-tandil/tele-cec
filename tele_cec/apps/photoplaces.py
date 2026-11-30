@@ -78,8 +78,9 @@ class PhotoPlaces:
             return [f for f in files if f not in data]
 
     def update(self, files: list[str]) -> int:
-        """Lee las ubicaciones que faltan (bloquea: llamarla en un hilo). Devuelve cuántas leyó."""
-        todo = self.missing(files)
+        """Lee las ubicaciones que faltan (bloquea: llamarla en un hilo). Devuelve cuántas leyó. Primero las de
+        las carpetas más nuevas (las de los celulares, que son las que suelen tener GPS)."""
+        todo = sorted(self.missing(files), reverse=True)
         if not todo:
             return 0
         t0, checked, found = time.monotonic(), 0.0, 0
