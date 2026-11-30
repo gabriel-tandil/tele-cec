@@ -48,7 +48,7 @@ from .mpv import SCRIPTS, Mpv, base_args, mpv_pids
 MODES = ("photos", "mixed", "videos")   # los que pasa ▼
 TODAY = "today"                          # «Un día como hoy»: las fotos de esta fecha en otros años
 FAVORITES = "favorites"                  # «★ Favoritas»: las guardadas con 1
-DATE = "date"                            # «📅 Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes)
+DATE = "date"   # «📅 Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes), «date:1990..2005»
 ALL_MODES = MODES + (TODAY, FAVORITES)
 DATES_DIR = "📅 Por fecha"   # la carpeta (que no existe) de los años y los meses, adentro de cada carpeta configurada
 ORDERS = ("random", "oldest", "newest", "folder")   # los que pasa 2
@@ -77,17 +77,26 @@ def is_video(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in VIDEO_EXT
 
 
-def date_mode(year: int, month: int | None = None) -> str:
-    """El modo de «📅 Por fecha»: el año entero (month None), un mes (1-12) o las de ese año sin mes (0)."""
+def date_mode(year: int, month: int | None = None, until: int | None = None) -> str:
+    """El modo de «📅 Por fecha»: el año entero (month None), un mes (1-12), las de ese año sin mes (0) o de un año
+    a otro (until)."""
+    if until is not None and until != year:
+        return f"{DATE}:{year}..{until}"
     return f"{DATE}:{year}" if month is None else f"{DATE}:{year}-{month}"
 
 
-def parse_date_mode(mode: str | None) -> tuple[int, int | None] | None:
-    """(año, mes) de «date:2015-12» (mes None: el año entero; 0: sin mes); None si no es de «Por fecha»."""
-    m = re.fullmatch(DATE + r":((?:19|20)\d{2})(?:-(\d{1,2}))?", mode or "")
+def parse_date_mode(mode: str | None) -> tuple[int, int | None, int | None] | None:
+    """(año, mes, hasta qué año) de «date:2015-12» (mes None: el año entero; 0: sin mes) o de «date:1990..2005»
+    (hasta None: ese año solo); None si no es de «Por fecha»."""
+    year = r"((?:18|19|20)\d{2})"
+    m = re.fullmatch(DATE + ":" + year + r"\.\." + year, mode or "")
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        return (a, None, b) if a < b else None
+    m = re.fullmatch(DATE + ":" + year + r"(?:-(\d{1,2}))?", mode or "")
     if not m or (m.group(2) is not None and int(m.group(2)) > 12):
         return None
-    return int(m.group(1)), (int(m.group(2)) if m.group(2) is not None else None)
+    return int(m.group(1)), (int(m.group(2)) if m.group(2) is not None else None), None
 
 
 def valid_mode(mode: str | None) -> bool:
@@ -99,24 +108,30 @@ def mode_name(mode: str) -> str:
     dm = parse_date_mode(mode)
     if dm is None:
         return MODE_NAMES.get(mode, mode)
-    year, month = dm
+    year, month, until = dm
+    if until:
+        return f"{year} a {until}"
     if month is None:
         return str(year)
     return f"{photodates.MONTHS[month - 1]} de {year}" if month else f"{year}, sin mes"
 
 
-def date_folder(path: Path, roots: list[Path]) -> tuple[Path, int | None] | None:
-    """(carpeta configurada, año) si `path` es «📅 Por fecha» (año None) o uno de sus años; si no, None."""
+MONTHS_DIR = "meses"   # «📅 Por fecha/2015/meses»: los meses de ese año
+
+
+def date_folder(path: Path, roots: list[Path]) -> tuple[Path, int | None, bool] | None:
+    """(carpeta configurada, año, meses) si `path` es «📅 Por fecha» (año None: ¿desde qué año?), uno de sus años
+    (¿hasta qué año?) o los meses de un año («…/2015/meses»); si no, None."""
     for root in roots:
         try:
             rel = path.relative_to(root).parts
         except ValueError:
             continue
-        if rel[:1] != (DATES_DIR,) or len(rel) > 2:
+        if rel[:1] != (DATES_DIR,) or len(rel) > 3 or (len(rel) == 3 and rel[2] != MONTHS_DIR):
             return None
         if len(rel) == 1:
-            return root, None
-        return (root, int(rel[1])) if re.fullmatch(r"(?:19|20)\d{2}", rel[1]) else None
+            return root, None, False
+        return (root, int(rel[1]), len(rel) == 3) if re.fullmatch(r"(?:18|19|20)\d{2}", rel[1]) else None
     return None
 
 log = logging.getLogger("actividades")
@@ -165,7 +180,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self._favorites: list[str] | None = None   # las guardadas con 1 (ver favorites.py)
         self.order: str | None = self._load_order()   # el elegido con 2 (None: el de siempre, según el modo)
         self.order_now = "random"   # el que tiene la presentación abierta
-        self._buckets: tuple[tuple, dict[tuple[int, int], list[str]]] | None = None   # «Por fecha» (ver date_buckets)
+        self._buckets: tuple[tuple, dict, dict] | None = None   # «Por fecha» (ver date_buckets)
         self.reset_view()
 
     def favorites_file(self) -> Path:  # las favoritas (1 en el control): ver favorites.py
@@ -263,7 +278,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     # ------------------------------------------------------------ «📅 Por fecha»
     def date_buckets(self, folder: Path) -> dict[tuple[int, int], list[str]] | None:
         """{(año, mes): archivos} de la lista guardada (mes 0: se sabe el año pero no el mes); las de un rango de
-        años («1980-2000») o sin fecha no entran. None si la carpeta todavía no se recorrió. Sin mpv, solo fotos."""
+        años («1980-2000») van aparte (date_ranges) y las sin fecha no entran. None si la carpeta todavía no se
+        recorrió. Sin mpv, solo fotos."""
         lst = self.list_file(folder)
         try:
             mtime = lst.stat().st_mtime
@@ -277,19 +293,34 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         if self._buckets is not None and self._buckets[0] == stamp:
             return self._buckets[1]
         out: dict[tuple[int, int], list[str]] = {}
+        ranges: dict[tuple[int, int], list[str]] = {}
         for f in files:
             parts = photodates.date_parts(f, known.get(f))
-            if parts is None or parts[3]:
+            if parts is None:
                 continue
-            out.setdefault((parts[0], parts[1] or 0), []).append(f)
-        self._buckets = (stamp, out)
+            if parts[3]:
+                ranges.setdefault((parts[0], parts[3]), []).append(f)
+            else:
+                out.setdefault((parts[0], parts[1] or 0), []).append(f)
+        self._buckets = (stamp, out, ranges)
         return out
 
-    def date_files(self, folder: Path, year: int, month: int | None) -> list[str]:
-        """Los archivos de ese año (month None) o de ese mes (0: los de ese año sin mes)."""
+    def date_ranges(self, folder: Path) -> dict[tuple[int, int], list[str]]:
+        """{(desde, hasta): archivos} de las que solo se sabe que son de entre dos años («1900-1980/»)."""
+        if self.date_buckets(folder) is None or self._buckets is None:
+            return {}
+        return self._buckets[2]
+
+    def date_files(self, folder: Path, year: int, month: int | None, until: int | None = None) -> list[str]:
+        """Los archivos de ese mes (0: los de ese año sin mes) o de esos años (month None: de `year` a `until`,
+        o solo `year`), con las imprecisas cuyo rango de años toca esos («entre 1900 y 1980» entra en 1950)."""
         buckets = self.date_buckets(folder) or {}
-        return [f for (y, m), fs in sorted(buckets.items()) if y == year and (month is None or m == month)
-                for f in fs]
+        if month is not None:
+            return [f for f in buckets.get((year, month), [])]
+        last = until or year
+        out = [f for (r0, r1), fs in sorted(self.date_ranges(folder).items()) if r0 <= last and r1 >= year
+               for f in fs]
+        return out + [f for (y, _m), fs in sorted(buckets.items()) if year <= y <= last for f in fs]
 
     def _corner_on(self) -> bool:
         return self.show_date or self._show_year

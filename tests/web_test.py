@@ -1071,12 +1071,13 @@ async def main() -> int:
             for p_ in (tmp_r / photos_mod.DATES_DIR, tmp_r / photos_mod.DATES_DIR / "2015"):
                 _, _, body = await http(port, "GET", "/api/folders?" + up.urlencode({"app": "fotos", "path": str(p_)}))
                 r = json.loads(body)
-                check("error" not in r and r["title"].endswith(p_.name) and r["items"],
+                check("error" not in r and r["title"].endswith("año?") and r["items"],
                       f"{p_.name}: se puede entrar aunque no sea una carpeta de verdad: {r}")
             _, _, body = await http(port, "GET", "/api/folders?" + up.urlencode(
                 {"app": "fotos", "path": str(tmp_r / "no-existe")}))
             check("error" in json.loads(body), "una carpeta que no existe, sigue sin poder")
-            check(server.valid_mode("date:2015-12") and not server.valid_mode("date:x"),
+            check(server.valid_mode("date:2015-12") and server.valid_mode("date:1990..2005")
+                  and not server.valid_mode("date:x"),
                   "abrir un mes: el modo date:AAAA-M es válido")
         finally:
             photos_mod.DATA_DIR = real_data_dir

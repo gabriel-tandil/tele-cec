@@ -238,33 +238,65 @@ def _media_text(files: list[str], unit: tuple[str, str]) -> str:
 
 
 def _dates_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
-    """«📅 Por fecha» en la carpeta configurada: entra a los años."""
+    """«📅 Por fecha» en la carpeta configurada: desde qué año y hasta cuál."""
     return {"kind": "dir", "path": str(root / activities_mod.photos.DATES_DIR),
             "name": activities_mod.photos.DATES_DIR, "icon": "folder", "enabled": True, "current": False,
-            "sub": "Elegí el año y el mes"}
+            "sub": "Elegí desde qué año y hasta cuál"}
 
 
-def _date_entries(act: activities_mod.PhotosActivity, root: Path, year: int | None) -> list[dict]:
-    """«📅 Por fecha»: los años (el más nuevo primero) o, adentro de uno, «▶ Todo el año» y sus meses."""
+def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
+    """«120 fotos y 3 videos» con los números ya contados."""
+    parts = [_plural(photos_n, unit)] if photos_n else []
+    if videos_n:
+        parts.append(_plural(videos_n, ("video", "videos")))
+    return " y ".join(parts)
+
+
+def _date_entries(act: activities_mod.PhotosActivity, root: Path, year: int | None, months: bool = False) -> list[dict]:
+    """«📅 Por fecha»: ¿desde qué año? (los años, el más nuevo primero); adentro de uno, ¿hasta cuál? («▶ Solo
+    AAAA», sus meses y «▶ AAAA a BBBB» por cada año que sigue); o los meses de un año. Las que solo se sabe que
+    son de entre dos años («1900-1980») entran en todos los que tocan su rango."""
     photos = activities_mod.photos
     buckets = act.date_buckets(root)
     if buckets is None:
         return [{"kind": "empty", "path": str(root), "name": "Todavía no se recorrió esta carpeta", "icon": "folder",
                  "sub": "Abrí la presentación una vez y volvé", "enabled": False, "current": False}]
+    ranges = act.date_ranges(root)
     dates = photodates.dates()
     busy = ""
     if dates.busy():
         done, total = dates.progress
         busy = f" · buscando fechas ({100 * done // max(1, total)} %)"
     items: list[dict] = []
+
+    def count(fs: list[str]) -> tuple[int, int]:
+        v = sum(1 for f in fs if photos.is_video(f))
+        return len(fs) - v, v
+
+    per_year: dict[int, list[int]] = {}   # {año: [fotos, videos]} de las que se sabe el año
+    for (y, _m), fs in buckets.items():
+        c = per_year.setdefault(y, [0, 0])
+        p_, v_ = count(fs)
+        c[0] += p_
+        c[1] += v_
+    spans = [(r0, r1, *count(fs)) for (r0, r1), fs in ranges.items()]
+    years = sorted(set(per_year) | {y for r0, r1, *_ in spans for y in (r0, r1)})
+
+    def between(a: int, b: int) -> tuple[str, int]:
+        """(«120 fotos y 3 videos · 40 aproximadas», cuántas en total) de los años a…b."""
+        p_ = sum(c[0] for y, c in per_year.items() if a <= y <= b)
+        v_ = sum(c[1] for y, c in per_year.items() if a <= y <= b)
+        ap, av = (sum(s[i] for s in spans if s[0] <= b and s[1] >= a) for i in (2, 3))
+        text = _count_text(p_ + ap, v_ + av, act.unit)
+        if ap + av:
+            text += f" · {ap + av} con fecha aproximada"
+        return text, p_ + v_ + ap + av
+
     if year is None:
-        years: dict[int, list[str]] = {}
-        for (y, _m), fs in buckets.items():
-            years.setdefault(y, []).extend(fs)
-        for y in sorted(years, reverse=True):
+        for y in reversed(years):
+            text, n = between(y, y)
             items.append({"kind": "dir", "path": str(root / photos.DATES_DIR / str(y)), "name": str(y),
-                          "icon": "folder", "sub": _media_text(years[y], act.unit), "enabled": True,
-                          "current": False})
+                          "icon": "folder", "sub": text, "enabled": True, "current": False})
         if not items:
             items.append({"kind": "empty", "path": str(root), "name": "No encontré fechas en estas fotos",
                           "icon": "folder", "sub": "Ni en los nombres, ni en las fotos, ni en las carpetas" + busy,
@@ -272,16 +304,31 @@ def _date_entries(act: activities_mod.PhotosActivity, root: Path, year: int | No
         elif busy:
             items[0]["sub"] += busy
         return items
-    months = {m: fs for (y, m), fs in buckets.items() if y == year}
-    every = [f for m in sorted(months) for f in months[m]]
-    items.append({"kind": "play", "mode": photos.date_mode(year), "path": str(root), "name": f"▶ Todo {year}",
-                  "icon": "media-playback-start", "enabled": bool(every), "current": False,
-                  "sub": (_media_text(every, act.unit) if every else f"No hay fotos de {year}") + busy})
-    for m in sorted(months, key=lambda m: m or 13):  # «Sin mes» al final
-        name = photodates.MONTHS[m - 1].capitalize() if m else "Sin mes"
-        sub = _media_text(months[m], act.unit) + ("" if m else " · se sabe el año, no el mes")
-        items.append({"kind": "play", "mode": photos.date_mode(year, m), "path": str(root), "name": f"▶ {name}",
-                      "icon": "media-playback-start", "enabled": True, "current": False, "sub": sub})
+    if months:
+        month_files = {m: fs for (y, m), fs in buckets.items() if y == year}
+        for m in sorted(month_files, key=lambda m: m or 13):  # «Sin mes» al final
+            name = photodates.MONTHS[m - 1].capitalize() if m else "Sin mes"
+            sub = _media_text(month_files[m], act.unit) + ("" if m else " · se sabe el año, no el mes")
+            items.append({"kind": "play", "mode": photos.date_mode(year, m), "path": str(root), "name": f"▶ {name}",
+                          "icon": "media-playback-start", "enabled": True, "current": False, "sub": sub})
+        if not items:
+            items.append({"kind": "empty", "path": str(root), "name": f"No hay fotos de {year} con el mes",
+                          "icon": "folder", "sub": "", "enabled": False, "current": False})
+        return items
+    text, n = between(year, year)
+    items.append({"kind": "play", "mode": photos.date_mode(year), "path": str(root), "name": f"▶ Solo {year}",
+                  "icon": "media-playback-start", "enabled": bool(n), "current": False,
+                  "sub": (text if n else f"No hay fotos de {year}") + busy})
+    if any(y == year and m for (y, m) in buckets):
+        items.append({"kind": "dir", "path": str(root / photos.DATES_DIR / str(year) / photos.MONTHS_DIR),
+                      "name": f"Meses de {year}", "icon": "folder", "enabled": True, "current": False,
+                      "sub": "Elegí un mes"})
+    for y in years:
+        if y > year:
+            text, n = between(year, y)
+            items.append({"kind": "play", "mode": photos.date_mode(year, until=y), "path": str(root),
+                          "name": f"▶ {year} a {y}", "icon": "media-playback-start", "enabled": bool(n),
+                          "current": False, "sub": text})
     return items
 
 
@@ -949,7 +996,11 @@ class MenuMixin:
         if isinstance(act, activities_mod.PhotosActivity) and not act.command:
             by_date = activities_mod.photos.date_folder(path, act.roots())
             if by_date is not None:  # «📅 Por fecha» (no es una carpeta de verdad)
-                return f"{act.name} · {self._picker_title(act, path)}", _date_entries(act, *by_date)
+                root_, year_, months_ = by_date
+                where = (f"{activities_mod.describe_folder(root_)} › {activities_mod.photos.DATES_DIR}"
+                         + ("" if year_ is None else f" › meses de {year_}" if months_ else f" › desde {year_}"))
+                ask = "" if months_ else " · ¿hasta qué año?" if year_ else " · ¿desde qué año?"
+                return f"{act.name} · {where}{ask}", _date_entries(act, *by_date)
         pick = act.pick_files and not act.command  # los archivos, para elegir uno (Videos, Música)
         subfolders = activities_mod.list_subfolders(path)
         files = activities_mod.list_media(path, act.exts, limit=None)  # los de acá (sin las subcarpetas)

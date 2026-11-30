@@ -3966,18 +3966,26 @@ echo '</mame>'
     for n in ("IMG_20201130_185306.jpg", "VID_20201108_154412.3gp", "IMG_20201101_090000.jpg",
               "VID-20201120-WA0001.mp4", "sin_fecha.png"):
         (pf_root / "2020" / "11" / n).write_bytes(b"")
+    (pf_root / "1900-1980").mkdir()
+    (pf_root / "1900-1980" / "abuela.jpg").write_bytes(b"")
+    (pf_root / "2018").mkdir()
+    (pf_root / "2018" / "playa.jpg").write_bytes(b"")
     pd = activities_mod.PhotosActivity({"folders": [str(pf_root)]})
     pd.list_file = lambda folder: tmp / "cache" / "porfecha.lst"  # type: ignore[method-assign]
     pd.write_list(pf_root)
-    check(photos_mod.parse_date_mode("date:2015") == (2015, None) and photos_mod.parse_date_mode("date:2015-12")
-          == (2015, 12) and photos_mod.parse_date_mode("date:2015-0") == (2015, 0)
+    check(photos_mod.parse_date_mode("date:2015") == (2015, None, None) and photos_mod.parse_date_mode("date:2015-12")
+          == (2015, 12, None) and photos_mod.parse_date_mode("date:2015-0") == (2015, 0, None)
+          and photos_mod.parse_date_mode("date:1990..2005") == (1990, None, 2005)
+          and photos_mod.parse_date_mode("date:2005..1990") is None
+          and photos_mod.date_mode(1990, until=2005) == "date:1990..2005" and photos_mod.date_mode(1990, until=1990)
+          == "date:1990"
           and photos_mod.parse_date_mode("date:2015-13") is None and photos_mod.parse_date_mode("photos") is None
           and photos_mod.valid_mode("date:2015-3") and photos_mod.valid_mode("mixed")
           and not photos_mod.valid_mode("date:hola"),
           "los modos de «Por fecha»: date:AAAA, date:AAAA-M (0: sin mes); el celular también puede pedirlos")
-    check([photos_mod.mode_name(m) for m in ("date:2015", "date:2015-12", "date:2015-0", "mixed")]
-          == ["2015", "diciembre de 2015", "2015, sin mes", "fotos y videos"], "cómo se llaman")
-    allm = pd.mode_files(pf_root, "mixed")
+    check([photos_mod.mode_name(m) for m in ("date:2015", "date:2015-12", "date:2015-0", "date:1990..2005", "mixed")]
+          == ["2015", "diciembre de 2015", "2015, sin mes", "1990 a 2005", "fotos y videos"], "cómo se llaman")
+    allm = [f for f in pd.mode_files(pf_root, "mixed") if "/2020/" in f]
     check(names(pd.date_sort(allm)) == ["sin_fecha.png", "IMG_20201101_090000.jpg", "VID_20201108_154412.3gp",
                                         "VID-20201120-WA0001.mp4", "IMG_20201130_185306.jpg"],
           f"por fecha (la del nombre; sin fecha en el nombre, la de la carpeta 2020/11): {names(pd.date_sort(allm))}")
@@ -4006,10 +4014,16 @@ echo '</mame>'
     finally:
         pd.set_order(real_order or "")
     buckets = pd.date_buckets(pf_root)
-    check(buckets is not None and list(buckets) == [(2020, 11)] and len(buckets[(2020, 11)]) == 5,
+    check(buckets is not None and sorted(buckets) == [(2018, 0), (2020, 11)] and len(buckets[(2020, 11)]) == 5,
           f"los años y meses de la lista guardada: {buckets and {k: len(v) for k, v in buckets.items()}}")
+    check(names(sum(pd.date_ranges(pf_root).values(), [])) == ["abuela.jpg"]
+          and list(pd.date_ranges(pf_root)) == [(1900, 1980)], "las de «1900-1980/» van aparte")
     check(len(pd.date_files(pf_root, 2020, 11)) == 5 and len(pd.date_files(pf_root, 2020, None)) == 5
           and pd.date_files(pf_root, 2019, None) == [], "los de un mes, los de un año, y de otro año ninguno")
+    check(names(pd.date_files(pf_root, 1950, None)) == ["abuela.jpg"]
+          and names(pd.date_files(pf_root, 1970, None, 2018)) == ["abuela.jpg", "playa.jpg"]
+          and len(pd.date_files(pf_root, 2018, None, 2020)) == 6 and pd.date_files(pf_root, 1981, None, 2017) == [],
+          "de un año a otro, con las imprecisas que tocan ese rango (1900-1980 entra en 1950 y en 1970 a 2018)")
     real_fotos_d = ctl.activities["fotos"]
     ctl.activities["fotos"] = pd
     try:
@@ -4019,13 +4033,22 @@ echo '</mame>'
         check(row is not None and row["kind"] == "dir" and row["path"] == str(root / photos_mod.DATES_DIR),
               f"en la carpeta configurada está «📅 Por fecha»: {row}")
         title, rows = ctl._picker_entries("fotos", root / photos_mod.DATES_DIR)
-        check([r["name"] for r in rows] == ["2020"] and rows[0]["sub"] == "3 fotos y 2 videos"
-              and title.endswith("› " + photos_mod.DATES_DIR), f"adentro, los años: {title} {rows}")
-        title, rows = ctl._picker_entries("fotos", Path(rows[0]["path"]))
-        check([(r["name"], r.get("mode")) for r in rows] == [("▶ Todo 2020", "date:2020"), ("▶ Noviembre", "date:2020-11")]
-              and all(r["path"] == str(root) for r in rows), f"y en un año, todo el año y sus meses: {rows}")
+        check([r["name"] for r in rows] == ["2020", "2018", "1980", "1900"] and rows[0]["sub"] == "3 fotos y 2 videos"
+              and rows[2]["sub"] == "1 foto · 1 con fecha aproximada"
+              and title.endswith("¿desde qué año?"), f"adentro, desde qué año (y las puntas de 1900-1980): {title} {rows}")
+        title, rows = ctl._picker_entries("fotos", Path(rows[1]["path"]))
+        check([(r["name"], r.get("mode")) for r in rows] == [("▶ Solo 2018", "date:2018"), ("▶ 2018 a 2020", "date:2018..2020")]
+              and rows[1]["sub"] == "4 fotos y 2 videos" and all(r["path"] == str(root) for r in rows)
+              and title.endswith("desde 2018 · ¿hasta qué año?"), f"desde 2018: solo ese, o hasta cuál: {title} {rows}")
+        title, rows = ctl._picker_entries("fotos", root / photos_mod.DATES_DIR / "2020")
+        check([r["name"] for r in rows] == ["▶ Solo 2020", "Meses de 2020"] and rows[1]["kind"] == "dir",
+              f"un año con meses: entrar a sus meses: {rows}")
+        title, rows = ctl._picker_entries("fotos", Path(rows[1]["path"]))
+        check([(r["name"], r.get("mode")) for r in rows] == [("▶ Noviembre", "date:2020-11")]
+              and all(r["path"] == str(root) for r in rows), f"y los meses: {title} {rows}")
         check(photos_mod.date_folder(root / "2020", pd.roots()) is None
-              and photos_mod.date_folder(root / photos_mod.DATES_DIR / "x", pd.roots()) is None,
+              and photos_mod.date_folder(root / photos_mod.DATES_DIR / "x", pd.roots()) is None
+              and photos_mod.date_folder(root / photos_mod.DATES_DIR / "2020" / "x", pd.roots()) is None,
               "una carpeta de verdad no es «Por fecha»")
         opened_d: list = []
 
@@ -4042,6 +4065,9 @@ echo '</mame>'
                   f"abrir un mes: sus fotos y videos, de la más vieja: {names(opened_d)}")
             ok = await pd.open(root, mode="date:2019")
             check(not ok and pd.fail_text == "No hay fotos de 2019", f"un año sin fotos lo dice: {pd.fail_text}")
+            opened_d.clear()
+            ok = await pd.open(root, mode="date:1970..2018")
+            check(ok and names(opened_d) == ["abuela.jpg", "playa.jpg"], f"de un año a otro: {names(opened_d)}")
         finally:
             pd._open_mpv, photos_mod.shutil.which = real_om, real_which_d  # type: ignore[method-assign]
     finally:
