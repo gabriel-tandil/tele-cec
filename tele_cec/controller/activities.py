@@ -112,7 +112,8 @@ class ActivitiesMixin:
             self._switch_until = time.monotonic() + 3
             await self.overlay.hide()
         if show_menu or (self.current_app() is None and not self.page):
-            await self.menu_open()
+            if not await self.screen_restore(ident):  # la pantalla del menú desde la que se abrió (o el menú)
+                await self.menu_open()
         return {"ok": True, "message": f"{act.name} cerrado"}
 
     async def a_close(self, arg: str) -> None:

@@ -400,6 +400,7 @@ class MenuMixin:
         self._pmap: mapview.MapState | None = None  # el mapa de las fotos (ver photo_map_open)
         self._pmap_info: dict = {}  # sobre la presentación: {"resume": …}
         self._trips: dict = {}  # la lista de viajes (ver trips_open)
+        self._return_to: tuple[str, dict] | None = None  # (actividad, la pantalla del menú desde la que se abrió)
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
         self._sound_on = bool(self.cfg.menu.get("sound", True))
         self.phone_qr = None  # la página del celular lo pone (WebRemote.phone_qr): el QR abajo del menú
@@ -771,7 +772,86 @@ class MenuMixin:
         await self.overlay.busy(f"Abriendo {item['name']}…")
         self._macro_task = asyncio.create_task(self._menu_switch(item))
 
+    def _screen_now(self) -> dict | None:
+        """La pantalla del menú que se ve (para volver a ella al cerrar con ■ lo que se abra desde acá). None si es
+        una puesta encima de la presentación (3, 4, 6, 7…): ahí se vuelve a la de antes de abrir las fotos."""
+        mode = self._menu_mode
+        if mode == "activities":
+            return {"mode": mode, "group": self._menu_group, "sel": self._menu_sel}
+        if mode == "folders":
+            return {"mode": mode, "act": self._picker_act, "path": self._picker_path, "sel": self._menu_sel,
+                    "stack": list(self._picker_stack), "main_sel": self._menu_act_sel}
+        state = {"trips": self._trips, "dates": self._dates, "search": self._search,
+                 "photomap": self._pmap_info}.get(mode)
+        if state is not None:
+            if state.get("over_show"):
+                return None
+            root = self._pmap.root if mode == "photomap" and self._pmap is not None else state.get("root")
+            return {"mode": mode, "root": root, "sel": self._menu_sel, "picker": self._screen_picker()}
+        if mode in ("radio", "sites", "games"):
+            return {"mode": mode, "sel": self._menu_sel, "main_sel": self._menu_act_sel}
+        return None
+
+    def _screen_picker(self) -> dict:
+        """Carpetas, por debajo de una pantalla de Fotos (para que Atrás desde ella siga andando)."""
+        return {"act": self._picker_act, "path": self._picker_path, "stack": list(self._picker_stack),
+                "sel": self._menu_sel, "main_sel": self._menu_act_sel, "all": self._picker_all}
+
+    async def screen_restore(self, ident: str) -> bool:
+        """Al cerrar con ■: la pantalla del menú desde la que se abrió esa actividad. False si no hay (o no se pudo
+        mostrar): entonces va el menú de actividades."""
+        back = self._return_to
+        if not back or back[0] != ident:
+            return False
+        desc = back[1]
+        mode = desc["mode"]
+        try:
+            if mode == "activities":
+                await self.menu_open(desc["sel"], group=desc["group"])
+                return True
+            pk = desc if mode == "folders" else desc.get("picker")
+            if pk:
+                self._picker_act, self._picker_path = pk["act"], pk["path"]
+                self._picker_stack = list(pk["stack"])
+                self._menu_act_sel = pk["main_sel"]
+                self._picker_all = pk.get("all") or self._picker_all
+            self._menu_open = True
+            if mode == "folders":
+                return await self._picker_show(desc["act"], desc["path"], desc["sel"])
+            root = desc.get("root")
+            if mode == "trips":
+                await self.trips_open(root)
+            elif mode == "dates":
+                await self.dates_open(root)
+            elif mode == "search":
+                await self.search_open(root)
+            elif mode == "photomap":
+                await self.photo_map_open(root)
+            elif mode == "radio":
+                self._menu_act_sel = desc["main_sel"]
+                await self._radio_open()
+            elif mode == "sites":
+                self._menu_act_sel = desc["main_sel"]
+                await self._sites_open(sel=desc["sel"])
+            elif mode == "games":
+                self._menu_act_sel = desc["main_sel"]
+                await self.games_open()
+            else:
+                return False
+            if mode in ("trips", "search") and self._menu_open and self._menu_mode == mode and self._menu_items:
+                self._menu_sel = max(0, min(desc["sel"], len(self._menu_items) - 1))
+                await self.overlay.select(self._menu_sel)
+            return self._menu_open
+        except Exception:  # noqa: BLE001
+            log.exception("Menú: no pude volver a la pantalla de antes")
+            return False
+
     async def _menu_switch(self, item: dict) -> None:
+        screen = self._screen_now()  # para volver acá al cerrarla con ■
+        if screen is not None:
+            self._return_to = (item["id"], screen)
+        elif not (self._return_to and self._return_to[0] == item["id"]):
+            self._return_to = None
         ok = False
         try:
             ok = await self.switch_to(item["id"], item.get("folder"), item.get("mode"))
@@ -938,6 +1018,8 @@ class MenuMixin:
                 await self._menu_choose(int(rest) - 1)
             except ValueError:
                 log.warning("menu:pick:%s inválido (número de opción)", rest)
+        elif sub in ("zoom_in", "zoom_out"):  # (Canal ± fuera de un mapa: nada)
+            self._menu_restart_timer()
         else:
             log.warning("menu:%s desconocida (up, down, left, right, ok, back, close, pick:N)", arg)
 

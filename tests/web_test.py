@@ -1461,6 +1461,10 @@ async def main() -> int:
         async def menu_open(sel=None):
             ctl.log.append(("menu_open",))
         ctl.menu_open = menu_open
+
+        async def screen_restore(ident):
+            return False  # (abierto desde el celular: no hay pantalla del menú a la que volver)
+        ctl.screen_restore = screen_restore
         ctl._foreground = "videos"
         vids.on, ctl.cur = True, "videos"
         orig_current = ctl.current_app

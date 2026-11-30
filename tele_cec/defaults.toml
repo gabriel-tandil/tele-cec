@@ -250,6 +250,8 @@ DOT = "menu:help"             # el punto (•): la ayuda, como con todo cerrado 
 F2_RED = "menu:delete"        # rojo dos veces: borrar el resaltado (un sitio del Navegador o un «Seguir viendo» de Videos)
 CHANNEL_UP = "menu:zoom_in"   # en un mapa: acercar
 CHANNEL_DOWN = "menu:zoom_out" # en un mapa: alejar
+FORWARD = "menu:zoom_in"      # (algunos controles, como el Philips, mandan Canal ± como ⏭ ⏮)
+BACKWARD = "menu:zoom_out"
 
 [keys.tidal]
 SELECT = "music:play_pause"

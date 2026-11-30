@@ -4753,6 +4753,62 @@ echo '</mame>'
         ctl.activities["fotos"] = real_fotos_t
         ctl._menu_open, ctl._menu_mode = False, "activities"
 
+    print("■ cierra y vuelve a la pantalla del menú desde la que se abrió")
+    real_fotos_r = ctl.activities["fotos"]
+    ctl.activities["fotos"] = pd
+    real_switch_to, real_running_r, real_close_r, real_tl_r = ctl.switch_to, pd.running, pd.close, pd.trip_list
+    running_r = [False]
+
+    async def fake_switch_to(want, folder=None, mode=None):
+        running_r[0] = True
+        return True
+
+    async def fake_close_r():
+        running_r[0] = False
+    ctl.switch_to = fake_switch_to  # type: ignore[method-assign]
+    pd.running = lambda: running_r[0]  # type: ignore[method-assign]
+    pd.close = fake_close_r  # type: ignore[method-assign]
+    pd.trip_list = lambda folder: [{"trip": trips_mod.Trip("Bariloche", "20201101", "20201120", 3, 9),  # type: ignore[method-assign]
+                                    "photos": 1, "videos": 2}]
+    ov = ctl.overlay
+    try:
+        root = pd.roots()[0]
+        sub = root / "2020"
+        await ctl.menu_open()
+        ctl._menu_act_sel = 0
+        ctl._picker_stack = [(None, 0), (root, 3)]
+        ctl._menu_open = True
+        await ctl._picker_show("fotos", sub, 0)
+        await ctl._menu_switch({"id": "fotos", "name": "Fotos", "folder": str(sub), "mode": None})
+        check(ctl._return_to and ctl._return_to[1]["mode"] == "folders", f"al abrir, se anota de dónde: {ctl._return_to}")
+        await ctl.a_close("fotos")
+        check(ctl._menu_open and ctl._menu_mode == "folders" and ctl._picker_path == sub
+              and ctl._picker_stack == [(None, 0), (root, 3)], f"■: vuelve a la carpeta desde la que se abrió: {ov.title}")
+        await ctl.trips_open(root)
+        await ctl.a_menu("down")
+        await ctl._menu_switch({"id": "fotos", "name": "Fotos", "folder": str(root), "mode": "filter:days=20201101..20201120"})
+        # Encima de la presentación (3, 4, 6, 7): no cambia adónde se vuelve
+        ctl._menu_mode, ctl._dates = "dates", {"over_show": True, "root": root}
+        await ctl._menu_switch({"id": "fotos", "name": "Fotos", "folder": str(root), "mode": "filter:date=2020"})
+        await ctl.a_close("fotos")
+        check(ctl._menu_open and ctl._menu_mode == "trips" and ov.title.startswith("Fotos · Viajes"),
+              f"■ después de abrir un viaje (y cambiar las fechas con 3 encima): vuelve a Viajes: {ov.title}")
+        await ctl.a_menu("back")
+        check(ctl._menu_mode == "folders" and ctl._picker_path == sub, "y Atrás desde ahí, a Carpetas como antes")
+        await ctl.menu_open(2)
+        await ctl._menu_switch({"id": "fotos", "name": "Fotos"})
+        await ctl.a_close("fotos")
+        check(ctl._menu_mode == "activities" and ctl._menu_sel == 2, "desde el menú de actividades: vuelve a él, en la misma fila")
+        check(ctl.cfg.action_for("menu", parse_key("FORWARD"))[0] == "menu:zoom_in"
+              and ctl.cfg.action_for("menu", parse_key("BACKWARD"))[0] == "menu:zoom_out",
+              "Canal ± del control Philips (llegan como ⏭ ⏮): en el mapa acercan y alejan")
+    finally:
+        ctl.switch_to = real_switch_to  # type: ignore[method-assign]
+        pd.running, pd.close, pd.trip_list = real_running_r, real_close_r, real_tl_r  # type: ignore[method-assign]
+        ctl.activities["fotos"] = real_fotos_r
+        await ctl.menu_close()
+        ctl._return_to = None
+
     print("Fotos: el índice de la búsqueda, al día de fondo")
     from tele_cec.apps import photoindex as pix_mod, photoindex_store as pst
     import numpy as np2
@@ -4773,12 +4829,11 @@ echo '</mame>'
           and pst.indexed_paths(str(idir)) == {"/f/a.jpg", "/f/vid.mp4", "/f/c.jpg"}
           and not (idir / "indice.npy").stat().st_size > 10_000_000,
           f"lo nuevo y lo borrado van aparte (la base no se reescribe): {p2}")
-    base_mtime = (idir / "indice.npy").stat().st_mtime_ns
     st2.compact()
     st3 = pst.Store(str(idir))
     st3.read()
     check(st3.matrix()[1] == p2 and not (idir / "nuevos.txt").exists() and not (idir / "borrados.txt").exists()
-          and (idir / "indice.npy").stat().st_mtime_ns != base_mtime, "al terminar: se junta todo en la base")
+          and st3.base_paths == p2 and st3.base.shape == (3, 512), "al terminar: se junta todo en la base")
     (idir / "nuevos.txt").write_text("/f/x.jpg\n")  # a medio escribir: rutas sin sus filas
     try:
         pst.Store(str(idir)).read()
