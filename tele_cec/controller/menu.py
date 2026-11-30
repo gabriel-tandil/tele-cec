@@ -2192,6 +2192,11 @@ class MenuMixin:
         old, self._pmap = self._pmap, None  # mientras se arma, las teclas no mueven el mapa de antes
         await self.overlay.busy("Armando el mapa de las fotos…")
         st = await mapview.load(act, root, base)
+        note = ""
+        if not st.points and base is not None and self._menu_mode == "photomap":
+            # Lo que se miraba no tiene ninguna con ubicación (todavía): el mapa de toda la carpeta, avisando.
+            st = await mapview.load(act, root, None)
+            note = f"Ninguna de «{base.name()}» tiene ubicación (todavía): muestro todas"
         if self._menu_mode != "photomap":
             return  # se cerró mientras se armaba
         if not st.points:
@@ -2205,8 +2210,8 @@ class MenuMixin:
         elif old is not None and old.root == root:
             st.lat, st.lon, st.zoom = old.lat, old.lon, old.zoom  # donde había quedado
         self._pmap = st
-        await self._pmap_render()
-        log.info("Menú: Fotos · Mapa")
+        await self._pmap_render(note)
+        log.info("Menú: Fotos · Mapa%s", f" ({note})" if note else "")
 
     async def _pmap_render(self, note: str = "") -> None:
         st = self._pmap

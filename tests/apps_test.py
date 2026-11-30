@@ -4539,6 +4539,20 @@ echo '</mame>'
                     await ctl.a_fotos("photomap")
                     await ctl.a_menu("back")
                     check(not ctl._menu_open and not pd.paused, "Atrás: sigue la presentación")
+                    pd.mode, pd.paused = "filter:q=nada&date=1990", False  # type: ignore[misc]
+                    real_ff = pd.filter_files
+
+                    async def no_files(folder, flt):
+                        return []
+                    pd.filter_files = no_files  # type: ignore[method-assign]
+                    try:
+                        await ctl.a_fotos("photomap")
+                    finally:
+                        pd.filter_files = real_ff  # type: ignore[method-assign]
+                    check(ctl._menu_mode == "photomap" and ctl._pmap and len(ctl._pmap.points) == 3
+                          and "muestro todas" in (ov.status_text or ""),
+                          f"si lo que se mira no tiene ubicaciones: el mapa de todas, avisando: {ov.status_text!r}")
+                    await ctl.a_menu("back")
                     check(ctl.cfg.action_for("fotos", parse_key("NUMBER6"))[0] == "fotos:photomap"
                           and ctl.cfg.action_for("menu", parse_key("CHANNEL_UP"))[0] == "menu:zoom_in",
                           "el 6 abre el mapa; en el menú, Canal ± acercan y alejan")
