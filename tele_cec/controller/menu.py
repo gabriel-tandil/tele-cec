@@ -277,9 +277,9 @@ def _date_entries(act: activities_mod.PhotosActivity, root: Path, year: int | No
     items.append({"kind": "play", "mode": photos.date_mode(year), "path": str(root), "name": f"▶ Todo {year}",
                   "icon": "media-playback-start", "enabled": bool(every), "current": False,
                   "sub": (_media_text(every, act.unit) if every else f"No hay fotos de {year}") + busy})
-    for m in sorted(months):
+    for m in sorted(months, key=lambda m: m or 13):  # «Sin mes» al final
         name = photodates.MONTHS[m - 1].capitalize() if m else "Sin mes"
-        sub = _media_text(months[m], act.unit) + ("" if m else f" · se sabe que son de {year}, no el mes")
+        sub = _media_text(months[m], act.unit) + ("" if m else " · se sabe el año, no el mes")
         items.append({"kind": "play", "mode": photos.date_mode(year, m), "path": str(root), "name": f"▶ {name}",
                       "icon": "media-playback-start", "enabled": True, "current": False, "sub": sub})
     return items
@@ -970,7 +970,8 @@ class MenuMixin:
             # Al azar si hay fotos o videos en las subcarpetas (como lo decide la presentación al abrir).
             here = len(activities_mod.list_media(path, act.media_exts, None))
             spread = act.shuffle or (photos + videos > here if counts else bool(subfolders))
-            order = "al azar" if spread else ""
+            order = (activities_mod.photos.ORDER_NAMES[act.order] if act.order  # el elegido con 2
+                     else "al azar" if spread else "")
             if photos and has:  # ya se recorrió: cuántas fotos hay en total (con las subcarpetas)
                 items[-1]["sub"] = " · ".join([_plural(photos, act.unit)]
                                               + ([_plural(len(subfolders), ("subcarpeta", "subcarpetas"))]
