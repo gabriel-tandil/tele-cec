@@ -812,14 +812,22 @@ function filterPage(app, root, focus) {
         q.enterKeyHint = "search";
         q.autocomplete = "off";
         q.value = st.q;
-        q.addEventListener("input", () => { st.q = q.value; });
+        q.addEventListener("input", () => { st.q = q.value; showChips(); });
         q.addEventListener("keydown", (e) => { if (e.key === "Enter") { q.blur(); run(); } });
         const chips = el("div", "seg");
-        (r0.history || []).forEach((h) => {
-          const c = el("button", "", h);
-          c.addEventListener("click", () => { st.q = q.value = h; run(); });
-          chips.appendChild(c);
-        });
+        // Las búsquedas anteriores: mientras se escribe, las que lo tienen (primero las que empiezan así).
+        const showChips = () => {
+          const t = foldText(q.value.trim());
+          const all = r0.history || [];
+          const hits = t ? all.filter((h) => foldText(h).startsWith(t)).concat(
+            all.filter((h) => !foldText(h).startsWith(t) && foldText(h).includes(t))) : all;
+          chips.replaceChildren(...hits.slice(0, 15).map((h) => {
+            const c = el("button", "", h);
+            c.addEventListener("click", () => { st.q = q.value = h; run(); });
+            return c;
+          }));
+        };
+        showChips();
         const nsel = el("select");
         (r0.counts || []).forEach((c) => { const o = el("option", "", `hasta ${c} fotos`); o.value = c; nsel.appendChild(o); });
         nsel.value = String(r0.n || 80);

@@ -2338,7 +2338,7 @@ class MenuMixin:
                           "sub": "Volver a " + (others.name() if not others.empty else
                                                 "toda la carpeta" + ("" if others.kind == "mixed"
                                                                      else ", " + others.name()))})
-        for q in photosearch_mod.history():
+        for q in photosearch_mod.matching(text, photosearch_mod.history()):  # las que coinciden con lo escrito
             items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
                           "name": f"«{q}»", "enabled": True, "sub": "búsqueda anterior", "query": q})
         return items

@@ -28,7 +28,8 @@ READY_TIMEOUT_S = 180.0   # cargar los modelos en una Pi ocupada (con la present
 SEARCH_TIMEOUT_S = 60.0
 IDLE_S = 15 * 60          # sin buscar este rato: se cierra (libera ~1 GB)
 HISTORY_FILE = "fotos-busquedas"   # en ~/.cache/tele-cec: las últimas búsquedas, la más reciente primero
-HISTORY_MAX = 12
+HISTORY_MAX = 50
+HISTORY_SHOWN = 15   # cuántas se muestran en Buscar (las que coinciden con lo escrito, o las últimas)
 
 
 class PhotoSearch:
@@ -190,6 +191,22 @@ def history(path: Path | None = None) -> list[str]:
     except OSError:
         return []
     return [ln for ln in lines if ln.strip()][:HISTORY_MAX]
+
+
+def _fold(text: str) -> str:
+    import unicodedata  # noqa: PLC0415
+    return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+
+def matching(text: str, items: list[str], limit: int = HISTORY_SHOWN) -> list[str]:
+    """Las búsquedas anteriores que tienen lo escrito (sin tildes ni mayúsculas): primero las que empiezan así,
+    después las que lo tienen en el medio; cada grupo de la más reciente a la más vieja. Sin texto, las últimas."""
+    t = _fold(" ".join(text.split()))
+    if not t:
+        return items[:limit]
+    first = [q for q in items if _fold(q).startswith(t)]
+    rest = [q for q in items if t in _fold(q) and q not in first]
+    return (first + rest)[:limit]
 
 
 def remember(q: str, path: Path | None = None) -> None:

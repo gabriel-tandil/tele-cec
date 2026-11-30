@@ -4271,6 +4271,10 @@ echo '</mame>'
           and photos_mod.with_kind("search:mixed:nieve", "photos") == "filter:kind=photos&q=nieve"
           and photos_mod.mode_kind("search:videos:x") == "videos" and photos_mod.mode_kind("mixed") is None,
           "el modo de una búsqueda: search:qué se ve:lo buscado")
+    hist_ = ["nieve", "Pesca en el río", "perro en la playa", "la peña", "Perú"]
+    check(ps_mod.matching("pe", hist_) == ["Pesca en el río", "perro en la playa", "Perú", "la peña"]
+          and ps_mod.matching("PEÑ", hist_) == ["la peña"] and ps_mod.matching("", hist_, 2) == ["nieve", "Pesca en el río"],
+          "las búsquedas anteriores, filtradas con lo escrito (primero las que empiezan así; sin tildes ni mayúsculas)")
     sdir = tmp / "buscador"
     for d in ("venv/bin", "traductor", "clip-texto"):
         (sdir / d).mkdir(parents=True, exist_ok=True)
