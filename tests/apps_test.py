@@ -4661,6 +4661,98 @@ echo '</mame>'
         await searcher.stop()
         ps_mod.WORKER, ps_mod.HISTORY_FILE, ps_mod.LOG_DIR = real_worker, real_hist, real_ps_log
 
+    print("Fotos: los viajes (7)")
+    from tele_cec.apps import trips as trips_mod
+    casa, bari, mdq = (-37.32, -59.13), (-41.13, -71.30), (-38.0, -57.55)
+    data = [("20230101", casa)] * 40 + [("20230105", bari)] * 5 + [("20230106", bari)] * 4 \
+        + [("20230108", bari)] * 3 + [("20230108", (-41.96, -71.53))] * 2 + [("20230120", mdq)] * 2 \
+        + [("20230301", mdq)] * 6 + [("20230302", casa)] * 9
+    namer = lambda lat, lon: "Bariloche" if lat < -41.5 + 0.4 and lat > -41.5 else ("El Bolsón" if lat < -41.5 else  # noqa: E731
+                                                                               "Mar del Plata" if lon > -58 else "Tandil")
+    found_t = trips_mod.find(data, namer)
+    check([(t.name, t.first, t.last, t.days) for t in found_t]
+          == [("Mar del Plata", "20230301", "20230301", 1), ("Bariloche", "20230105", "20230108", 3)]
+          and found_t[1].title() == "Bariloche, enero de 2023",
+          f"viajes: días lejos de casa seguidos (uno sin fotos en el medio se perdona; 2 fotos no alcanzan): "
+          f"{[(t.name, t.first, t.last, t.days) for t in found_t]}")
+    data2 = data + [("20230107", (-41.96, -71.53))] * 6
+    check(trips_mod.find(data2, namer)[1].name == "Bariloche y El Bolsón", "dos lugares con bastantes fotos: los dos")
+    tf = photos_mod.Filter(days=("20201101", "20201120"), trip="Viaje de prueba")
+    check(photos_mod.parse_filter(tf.mode()) == tf and tf.name() == "Viaje de prueba"
+          and photos_mod.Filter(days=("20201101", "20201101")).name() == "1 de noviembre de 2020"
+          and photos_mod.parse_filter("filter:days=20201120..20201101") is None and not tf.empty,
+          f"el viaje en el filtro: {tf.mode()}")
+    real_om_t, real_which_t = pd._open_mpv, photos_mod.shutil.which
+    opened_t: list = []
+
+    async def fake_open_mpv_t(files, start):
+        opened_t[:] = list(files)
+        return True
+    pd._open_mpv = fake_open_mpv_t  # type: ignore[method-assign]
+    photos_mod.shutil.which = lambda name: "/usr/bin/" + name
+    try:
+        pd.order = None
+        ok = await pd.open(pf_root, mode=tf.mode())
+        check(ok and names(opened_t) == ["IMG_20201101_090000.jpg", "VID_20201108_154412.3gp", "VID-20201120-WA0001.mp4"],
+              f"abrir un viaje: todas las de esos días (con GPS o sin), de la más vieja: {names(opened_t)}")
+        ok = await pd.open(pf_root, mode=tf.replace(kind="videos").mode())
+        check(ok and len(opened_t) == 2, "…y ▼ solo los videos de esos días")
+    finally:
+        pd._open_mpv, photos_mod.shutil.which = real_om_t, real_which_t  # type: ignore[method-assign]
+    # En la TV
+    real_fotos_t = ctl.activities["fotos"]
+    ctl.activities["fotos"] = pd
+    real_tl = pd.trip_list
+    fake_trip = trips_mod.Trip("Bariloche", "20201101", "20201120", 3, 9)
+    pd.trip_list = lambda folder: [{"trip": fake_trip, "photos": 1, "videos": 2}]  # type: ignore[method-assign]
+    switched_t: list = []
+
+    async def fake_switch_t(item):
+        switched_t.append(item["mode"])
+        ctl._switching = False
+    real_sw_t = ctl._menu_switch
+    ctl._menu_switch = fake_switch_t  # type: ignore[method-assign]
+    real_tp_t = pd.toggle_pause
+    try:
+        root = pd.roots()[0]
+        rows = ctl._picker_entries("fotos", root)[1]
+        trow = next((r_ for r_ in rows if r_["kind"] == "trips"), None)
+        check(trow is not None and trow["name"] == "Viajes", "en Carpetas están «Viajes»")
+        ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_path = True, "folders", "fotos", root
+        ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(trow), rows
+        await ctl.a_menu("ok")
+        ov = ctl.overlay
+        check(ctl._menu_mode == "trips" and ov.items[0]["name"] == "▶ Bariloche, noviembre de 2020"
+              and ov.items[0]["sub"] == "3 días · 1 foto y 2 videos", f"la lista de viajes: {ov.items[:1]}")
+        await ctl.a_menu("ok")
+        await asyncio.sleep(0)
+        await ov.hide()
+        # 7 sobre una búsqueda con lugar: el viaje reemplaza fechas y lugar; lo buscado y qué se ve quedan
+        async def tp_t():
+            pd.paused = not pd.paused  # type: ignore[misc]
+        pd.toggle_pause = tp_t  # type: ignore[method-assign]
+        pd.mode, pd.paused = "filter:kind=photos&date=2019&q=perro&near=-41.1%2C-71.3%2C1", False  # type: ignore[misc]
+        await ctl.trips_open(root, fotos=pd)
+        await ctl.a_menu("ok")
+        await asyncio.sleep(0)
+        await ov.hide()
+        pd.mode, pd.paused = tf.replace(kind="photos").mode(), False  # type: ignore[misc]
+        await ctl.trips_open(root, fotos=pd)
+        check(ov.items[0].get("clear") and ov.items[1]["current"], f"sobre un viaje: «✕ Sin el viaje» y el actual marcado: {ov.items[:2]}")
+        await ctl.a_menu("ok")
+        await asyncio.sleep(0)
+        await ov.hide()
+        check(switched_t == ["filter:days=20201101..20201120&trip=Bariloche%2C+noviembre+de+2020",
+                             "filter:kind=photos&q=perro&days=20201101..20201120&trip=Bariloche%2C+noviembre+de+2020",
+                             "photos"], f"OK abre el viaje; sobre otro filtro deja lo buscado; ✕ lo saca: {switched_t}")
+        check(ctl.cfg.action_for("fotos", parse_key("NUMBER7"))[0] == "fotos:trips", "el 7 abre los viajes")
+    finally:
+        pd.trip_list = real_tl  # type: ignore[method-assign]
+        pd.toggle_pause = real_tp_t  # type: ignore[method-assign]
+        ctl._menu_switch = real_sw_t  # type: ignore[method-assign]
+        ctl.activities["fotos"] = real_fotos_t
+        ctl._menu_open, ctl._menu_mode = False, "activities"
+
     print("Fotos: el índice de la búsqueda, al día de fondo")
     from tele_cec.apps import photoindex as pix_mod, photoindex_store as pst
     import numpy as np2

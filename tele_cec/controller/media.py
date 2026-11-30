@@ -266,6 +266,11 @@ class MediaMixin:
             await self._fotos_search(f)
         elif cmd in ("place", "lugar"):
             await self._fotos_place(f)
+        elif cmd in ("trips", "viajes"):
+            if f.command or f.current_folder is None:
+                await self.toast("Con un visor propio ([apps.fotos] command) no hay viajes", 3000)
+            else:
+                await self.trips_open(self._fotos_root(f), fotos=f)
         elif cmd in ("photomap", "mapa"):
             if f.command or f.current_folder is None:
                 await self.toast("Con un visor propio ([apps.fotos] command) no hay mapa de las fotos", 3000)
@@ -373,7 +378,7 @@ class MediaMixin:
         root = self._fotos_root(f)
         if flt and flt.near:  # otra vez 5: sin el lugar (queda lo demás)
             rest = flt.replace(near=None, where="")
-            mode = rest.mode() if rest.dated or rest.q else rest.kind
+            mode = rest.kind if rest.empty else rest.mode()
             await self._fotos_switch(f, root, mode, start, "Sin el lugar…")
             return
         if not start:

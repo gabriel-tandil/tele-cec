@@ -243,6 +243,8 @@ class WebRemote:
                 return _json(await self.menu.photo_filter(query))
             if path == "/api/fotos/miniatura":  # una foto (o un cuadro de un video) chiquita, para los resultados
                 return await self.photo_thumb(query)
+            if path == "/api/fotos/viajes":  # los viajes armados solos
+                return _json(await self.menu.photo_trips(query))
             if path == "/api/fotos/mapa":  # el mapa de las fotos (dónde hay; centrar, acercar, ir a un lugar)
                 return _json(await self.menu.photo_map(query))
             if path == "/api/fotos/mapa.png":  # la imagen del último mapa pedido

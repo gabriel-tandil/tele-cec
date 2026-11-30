@@ -254,6 +254,25 @@ def _map_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
             "current": False, "sub": "Dónde hay fotos: elegí una zona o un lugar"}
 
 
+def _trips_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
+    """«Viajes» en la carpeta configurada: los armados solos con las fechas y las ubicaciones."""
+    if not act.cfg.get("places", True):
+        return None
+    return {"kind": "trips", "path": str(root), "name": "Viajes", "icon": "viajes.svg", "enabled": True,
+            "current": False, "sub": "Los días lejos de casa, armados solos con las fechas y los lugares"}
+
+
+def trip_rows(act: activities_mod.PhotosActivity, entries: list[dict]) -> list[dict]:
+    """Las filas de los viajes: «▶ Bariloche, enero de 2023» · «6 días · 320 fotos y 12 videos»."""
+    rows = []
+    for e in entries:
+        t = e["trip"]
+        days = f"{t.days} día" + ("" if t.days == 1 else "s")
+        rows.append({"name": f"▶ {t.title()}", "sub": " · ".join(x for x in (days, _count_text(
+            e["photos"], e["videos"], act.unit)) if x), "first": t.first, "last": t.last, "title": t.title()})
+    return rows
+
+
 def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
     """«120 fotos y 3 videos» con los números ya contados."""
     parts = [_plural(photos_n, unit)] if photos_n else []
@@ -380,6 +399,7 @@ class MenuMixin:
         self._search: dict = {}  # buscar fotos por texto (ver search_open)
         self._pmap: mapview.MapState | None = None  # el mapa de las fotos (ver photo_map_open)
         self._pmap_info: dict = {}  # sobre la presentación: {"resume": …}
+        self._trips: dict = {}  # la lista de viajes (ver trips_open)
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
         self._sound_on = bool(self.cfg.menu.get("sound", True))
         self.phone_qr = None  # la página del celular lo pone (WebRemote.phone_qr): el QR abajo del menú
@@ -513,7 +533,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -588,7 +608,8 @@ class MenuMixin:
         resume_photos = ((self._menu_mode == "map" and self._map.get("resume"))  # el mapa había pausado las fotos
                          or (self._menu_mode == "dates" and self._dates.get("resume"))  # o el selector de fechas
                          or (self._menu_mode == "search" and self._search.get("resume"))  # o el de buscar
-                         or (self._menu_mode == "photomap" and self._pmap_info.get("resume")))  # o el mapa
+                         or (self._menu_mode == "photomap" and self._pmap_info.get("resume"))  # o el mapa
+                         or (self._menu_mode == "trips" and self._trips.get("resume")))  # o los viajes
         self._sound_scan_stop()
         self._android_stop()
         self._menu_open = False
@@ -800,6 +821,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "photomap":
             await self._pmap_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "trips":
+            await self._trips_key(sub, rest)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
@@ -1014,6 +1038,9 @@ class MenuMixin:
                 pmap = _map_item(act, path)
                 if pmap:
                     items.append(pmap)
+                trip_item = _trips_item(act, path)
+                if trip_item:
+                    items.append(trip_item)
         for d in subfolders:
             items.append({"kind": "dir", "path": str(d), "name": d.name, "icon": "folder", "sub": "",
                           "enabled": True, "current": False})
@@ -1199,6 +1226,9 @@ class MenuMixin:
         if item.get("kind") == "photomap":
             await self.photo_map_open(Path(item["path"]))
             return
+        if item.get("kind") == "trips":
+            await self.trips_open(Path(item["path"]))
+            return
         if item.get("kind") != "dir":
             self._menu_restart_timer()
             return
@@ -1230,6 +1260,9 @@ class MenuMixin:
             return
         if item.get("kind") == "photomap":
             await self.photo_map_open(Path(item["path"]))
+            return
+        if item.get("kind") == "trips":
+            await self.trips_open(Path(item["path"]))
             return
         act = self.activities[self._picker_act]
         if not item.get("enabled", True):
@@ -1763,8 +1796,9 @@ class MenuMixin:
         if fotos is not None:  # lo que se estaba mirando (lo buscado, solo videos…) sigue igual con otras fechas
             flt = activities_mod.photos.parse_filter(fotos.mode)
             st["kind"] = flt.kind if flt else (fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
-            st["q"] = flt.q if flt else ""
-            st["had_dates"] = bool(flt and flt.dated)
+            st["base"] = flt or activities_mod.photos.Filter(st["kind"])  # lo demás del filtro (texto, lugar…) queda
+            st["q"] = st["base"].q
+            st["had_dates"] = bool(flt and (flt.dated or flt.days))
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
@@ -1814,11 +1848,13 @@ class MenuMixin:
         what, count, total = await asyncio.to_thread(dates_summary, act, st["root"], st["start"], st["end"],
                                                      st.get("kind", "mixed"))
         st["total"] = total
-        if st.get("q") and total:
-            count = f"Busca «{st['q']}» entre estas: {count}"
+        base = st.get("base")
+        others = base.replace(start=None, end=None, days=None, trip="").parts_text(kind=False) if base else []
+        if others and total:
+            count = f"{count} · y además: {' · '.join(others)}"
         hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver"
         hint += " · rojo: sin fechas" if self._dates_can_clear() else " · Atrás volver"
-        title = f"Fotos · {activities_mod.photos.DATES_DIR}" + (f" · con «{st['q']}»" if st.get("q") else "")
+        title = f"Fotos · {activities_mod.photos.DATES_DIR}" + (f" · con {' · '.join(others)}" if others else "")
         await self.overlay.dates(title, fields, st["field"], what, count, note or hint, bool(total), bool(note))
         self._menu_restart_timer()
 
@@ -1834,7 +1870,7 @@ class MenuMixin:
     def _dates_can_clear(self) -> bool:
         """Rojo saca las fechas: sobre una presentación con fechas o con una búsqueda (queda la búsqueda sola)."""
         st = self._dates
-        return bool(st.get("over_show") and (st.get("q") or st.get("had_dates")))
+        return bool(st.get("over_show") and st.get("base") is not None and not st["base"].empty)
 
     async def _dates_key(self, sub: str, rest: str = "") -> None:
         st = self._dates
@@ -1842,9 +1878,8 @@ class MenuMixin:
             if not self._dates_can_clear():
                 self._menu_restart_timer()
                 return
-            q, kind = st.get("q", ""), st.get("kind", "mixed")
-            mode = activities_mod.photos.search_mode(q, kind) if q else kind  # sin fechas: la búsqueda o todo
-            await self._fotos_reopen(str(st["root"]), mode, "Sin fechas…")
+            rest = st["base"].replace(start=None, end=None, days=None, trip="")  # sin fechas: lo demás, o todo
+            await self._fotos_reopen(str(st["root"]), self._filter_mode(rest), "Sin fechas…")
             return
         lo, hi = st["years"]
         f = st["field"]
@@ -1916,9 +1951,16 @@ class MenuMixin:
         if not st.get("total"):
             await self._dates_render("No hay fotos de esas fechas: cambialas con ▲ ▼")
             return
-        mode = activities_mod.photos.date_mode(*self._dates_range(st), kind=st.get("kind", "mixed"), q=st.get("q", ""))
+        start, end = self._dates_range(st)
+        base = st.get("base") or activities_mod.photos.Filter(st.get("kind", "mixed"))
+        mode = base.replace(start=start, end=end, days=None, trip="").mode()  # las fechas nuevas, lo demás igual
         log.info("Menú: Fotos de %s", activities_mod.photos.mode_name(mode))
         await self._fotos_reopen(str(st["root"]), mode, f"Buscando «{st['q']}»…" if st.get("q") else "Abriendo Fotos…")
+
+    @staticmethod
+    def _filter_mode(flt) -> str:
+        """El modo de un filtro; si ya no filtra nada, solo qué se ve (toda la carpeta)."""
+        return flt.kind if flt.empty else flt.mode()
 
     async def _fotos_reopen(self, folder: str, mode: str, busy: str) -> None:
         """Abre Fotos de nuevo con otro filtro (desde el selector de fechas o el de buscar)."""
@@ -1926,11 +1968,97 @@ class MenuMixin:
         if self._menu_timer:
             self._menu_timer.cancel()
             self._menu_timer = None
-        self._dates["resume"] = self._search["resume"] = self._pmap_info["resume"] = False  # otra presentación
+        for st_ in (self._dates, self._search, self._pmap_info, self._trips):
+            st_["resume"] = False  # otra presentación: no hay que seguir la de antes
         self._switching = True
         await self.overlay.busy(busy)
         self._macro_task = asyncio.create_task(
             self._menu_switch({"id": "fotos", "name": act.name, "folder": folder, "mode": mode}))
+
+    # ---------------------------------------------------------------- los viajes
+    async def trips_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+        """Los viajes armados solos (ver apps/trips.py), del más nuevo al más viejo: OK mira las fotos de esos días.
+        Desde Carpetas ▸ «Viajes» o, con `fotos` (7 mientras se mira), sobre la presentación: lo buscado y qué se ve
+        siguen igual (el viaje reemplaza las fechas y el lugar)."""
+        act = self.activities["fotos"]
+        assert isinstance(act, activities_mod.PhotosActivity)
+        P = activities_mod.photos
+        base = P.Filter()
+        st = {"root": root, "resume": False, "over_show": fotos is not None, "sel": 0}
+        if fotos is not None:
+            flt = P.parse_filter(fotos.mode)
+            base = flt or P.Filter(fotos.mode if fotos.mode in P.MODES else "mixed")
+            st["resume"] = not fotos.paused
+            if st["resume"]:
+                await fotos.toggle_pause()
+            self._menu_from_ctx = self._ctx
+        st["base"] = base
+        self._trips = st
+        self._menu_mode, self._menu_open = "trips", True
+        await self.overlay.busy("Buscando los viajes…")
+        entries = await asyncio.to_thread(act.trip_list, root)
+        if self._menu_mode != "trips" or self._trips is not st:
+            return
+        rows = trip_rows(act, entries)
+        items: list[dict] = []
+        if base.days:  # sobre un viaje: sacarlo
+            items.append({"kind": "play", "path": str(root), "name": f"✕ Sin el viaje ({base.trip or 'estos días'})",
+                          "icon": "viajes.svg", "enabled": True, "current": False, "clear": True,
+                          "sub": "Volver a " + (base.replace(days=None, trip="").name() if not base.replace(
+                              days=None, trip="").empty else "toda la carpeta")})
+        for r in rows:
+            items.append({"kind": "play", "path": str(root), "name": r["name"], "sub": r["sub"],
+                          "icon": "viajes.svg", "enabled": True, "current": base.days == (r["first"], r["last"]),
+                          "trip": r})
+        done, total = await asyncio.to_thread(lambda: photoplaces.places().coverage(act.mode_files(root, "mixed")))
+        reading = "" if done >= total else f" · todavía leo dónde se sacó cada foto ({100 * done // max(1, total)} %)"
+        if not rows:
+            items.append({"kind": "empty", "path": str(root), "name": "Todavía no encontré viajes", "icon": "viajes.svg",
+                          "enabled": False, "current": False,
+                          "sub": "Hacen falta fotos con GPS y con fecha lejos de casa" + reading})
+        st["items"] = items
+        self._menu_items, self._menu_sel = items, 0
+        title = f"Fotos · Viajes ({len(rows)})" + (f" · con {' · '.join(base.parts_text(kind=True))}"
+                                                  if base.q or base.kind != "mixed" else "")
+        await self.overlay.show(items, 0, title=title, numbers=False,
+                                hint="▲ ▼ elegir · OK ver las fotos de esos días · Atrás volver" + reading)
+        self._menu_restart_timer()
+        log.info("Menú: Fotos · Viajes (%d)", len(rows))
+
+    async def _trips_key(self, sub: str, rest: str = "") -> None:
+        st = self._trips
+        items = st.get("items") or []
+        if sub in ("up", "previous", "prev", "down"):
+            if items:
+                self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
+                await self.overlay.select(self._menu_sel)
+            self._menu_restart_timer()
+        elif sub == "ok":
+            item = items[self._menu_sel] if 0 <= self._menu_sel < len(items) else {}
+            base = st["base"]
+            if item.get("clear"):
+                await self._fotos_reopen(str(st["root"]), self._filter_mode(base.replace(days=None, trip="")),
+                                         "Sin el viaje…")
+            elif item.get("trip"):
+                r = item["trip"]
+                flt = base.replace(start=None, end=None, near=None, where="", days=(r["first"], r["last"]),
+                                   trip=r["title"])
+                log.info("Menú: Fotos, viaje %s", r["title"])
+                await self._fotos_reopen(str(st["root"]), flt.mode(), f"Abriendo {r['title']}…")
+            else:
+                self._menu_restart_timer()
+        elif sub == "close":
+            await self.menu_close()
+        elif sub in ("back", "left", "", "next", "toggle"):
+            if st.get("over_show"):
+                await self.menu_close()
+            else:
+                await self._picker_show("fotos", self._picker_path, self._menu_act_sel_kind("trips"))
+        else:
+            self._menu_restart_timer()
+
+    def _menu_act_sel_kind(self, kind: str) -> int:
+        return next((i for i, it in enumerate(self._picker_all) if it.get("kind") == kind), 0)
 
     # ---------------------------------------------------------------- el mapa de las fotos
     async def photo_map_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
@@ -2058,9 +2186,8 @@ class MenuMixin:
         if fotos is not None:  # lo que se estaba mirando (las fechas, solo videos…) sigue igual con otro texto
             flt = activities_mod.photos.parse_filter(fotos.mode)
             st["kind"] = flt.kind if flt else (fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
-            if flt and flt.dated:
-                st["start"], st["end"] = flt.start, flt.end
-            st["had_q"] = flt.q if flt else ""
+            st["base"] = flt or activities_mod.photos.Filter(st["kind"])  # lo demás del filtro (fechas, lugar, viaje…) queda
+            st["had_q"] = st["base"].q
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
@@ -2090,10 +2217,10 @@ class MenuMixin:
                   "name": f"▶ Buscar «{text}»" if text else "Escribí con los números", "enabled": bool(text),
                   "sub": status if text else "2 = a b c · 3 = d e f … · 0 = espacio (seguido: la letra siguiente)"}]
         if st.get("had_q"):  # sobre una búsqueda: sacarla (quedan las fechas, o toda la carpeta)
-            others = activities_mod.photos.Filter(st.get("kind", "mixed"), st.get("start"), st.get("end"))
+            others = st["base"].replace(q="")
             items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
                           "name": f"✕ Sin buscar «{st['had_q']}»", "enabled": True, "clear": True,
-                          "sub": "Volver a " + (others.name() if others.dated else
+                          "sub": "Volver a " + (others.name() if not others.empty else
                                                 "toda la carpeta" + ("" if others.kind == "mixed"
                                                                      else ", " + others.name()))})
         for q in photosearch_mod.history():
@@ -2106,7 +2233,7 @@ class MenuMixin:
         self._menu_items = self._search_items()
         st["sel"] = max(0, min(st["sel"], len(self._menu_items) - 1))
         self._menu_sel = st["sel"]
-        others = activities_mod.photos.Filter(st.get("kind", "mixed"), st.get("start"), st.get("end")).parts_text()
+        others = (st.get("base") or activities_mod.photos.Filter(st.get("kind", "mixed"))).replace(q="").parts_text()
         title = f"Fotos · Buscar{' (' + ' · '.join(others) + ')' if others else ''}: {st['text']}▏"
         hint = note or "números: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver"
         await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False)
@@ -2137,10 +2264,8 @@ class MenuMixin:
         elif sub == "ok":
             item = self._menu_items[st["sel"]] if self._menu_items else {}
             if item.get("clear"):
-                kind = st.get("kind", "mixed")
-                mode = (activities_mod.photos.date_mode(st["start"], st["end"], kind) if st.get("start")
-                        else kind)
-                await self._fotos_reopen(str(st["root"]), mode, "Sin la búsqueda…")
+                await self._fotos_reopen(str(st["root"]), self._filter_mode(st["base"].replace(q="")),
+                                         "Sin la búsqueda…")
                 return
             q = item.get("query") or st["text"].strip()
             if not q:
@@ -2165,7 +2290,7 @@ class MenuMixin:
         st = self._search
         act = self.activities["fotos"]
         await asyncio.to_thread(photosearch_mod.remember, q)
-        mode = activities_mod.photos.search_mode(q, st.get("kind", "mixed"), st.get("start"), st.get("end"))
+        mode = (st.get("base") or activities_mod.photos.Filter(st.get("kind", "mixed"))).replace(q=q).mode()
         log.info("Menú: Fotos, buscar «%s»", q)
         ready = act.searcher.status() == "listo"
         await self._fotos_reopen(str(st["root"]), mode,

@@ -45,7 +45,7 @@ from ..system.keyboard import xdotool_key
 from ..system.procs import DATA_DIR, LOG_DIR, find_pids, run_cmd
 from . import photodates
 from .favorites import FavoritesMixin
-from . import photoplaces
+from . import photoplaces, placenames, trips
 from .photoindex import PhotoIndexer
 from .photosearch import PhotoSearch
 from .folders import IMAGE_EXT, VIDEO_EXT, describe_folder, scan_media
@@ -108,6 +108,13 @@ class Filter:
     q: str = ""
     near: tuple[float, float, float] | None = None   # cerca de un lugar: (latitud, longitud, a cuántos km)
     where: str = ""                                   # el nombre de ese lugar, para mostrarlo («Bariloche»)
+    days: tuple[str, str] | None = None   # de un día a otro («AAAAMMDD», los dos incluidos): un viaje
+    trip: str = ""                        # el nombre de ese viaje, para mostrarlo («Bariloche, enero de 2023»)
+
+    @property
+    def empty(self) -> bool:
+        """Sin nada que filtre (solo qué se ve)."""
+        return not (self.dated or self.q or self.near or self.days)
 
     @property
     def dated(self) -> bool:
@@ -134,6 +141,10 @@ class Filter:
             parts["near"] = f"{self.near[0]:.5f},{self.near[1]:.5f},{self.near[2]:g}"
             if self.where:
                 parts["where"] = self.where
+        if self.days:
+            parts["days"] = f"{self.days[0]}..{self.days[1]}"
+            if self.trip:
+                parts["trip"] = self.trip
         return f"{FILTER}:" + urllib.parse.urlencode(parts)
 
     def replace(self, **kw: Any) -> Filter:
@@ -142,6 +153,8 @@ class Filter:
     def parts_text(self, kind: bool = True) -> list[str]:
         """[«perro en la playa», «2015 a 2018», «solo fotos»]: lo que filtra, para mostrar."""
         out = [f"«{self.q}»"] if self.q else []
+        if self.days:
+            out.append(self.trip or days_text(*self.days))
         if self.near:
             out.append(f"cerca de {self.where}" if self.where else "este lugar")
         if self.start and self.end:
@@ -194,9 +207,16 @@ def parse_filter(mode: str | None) -> Filter | None:
                 return None
             near = (lat, lon, km)
         where = " ".join((qs.get("where") or [""])[0].split())[:80] if near else ""
-        if kind not in MODES or (dates is None and not q and near is None):
+        days = None
+        if qs.get("days"):
+            m = re.fullmatch(r"((?:18|19|20)\d{6})\.\.((?:18|19|20)\d{6})", qs["days"][0])
+            if not m or m.group(1) > m.group(2):
+                return None
+            days = (m.group(1), m.group(2))
+        trip = " ".join((qs.get("trip") or [""])[0].split())[:120] if days else ""
+        if kind not in MODES or (dates is None and not q and near is None and days is None):
             return None
-        return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where)
+        return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where, days=days, trip=trip)
     m = re.fullmatch(DATE + r":([0-9.\-]+)(?::(photos|mixed|videos))?", mode)
     if m:
         dates = _parse_dates(m.group(1))
@@ -243,6 +263,20 @@ def mode_kind(mode: str | None) -> str | None:
 def with_kind(mode: str, kind: str) -> str:
     f = parse_filter(mode)
     return f.replace(kind=kind).mode() if f else mode
+
+
+def days_text(a: str, b: str) -> str:
+    """«12 de enero de 2023», «del 5 al 12 de enero de 2023», «del 28 de diciembre de 2022 al 3 de enero de 2023»."""
+    months = photodates.MONTHS
+    y1, m1, d1 = int(a[:4]), int(a[4:6]), int(a[6:])
+    y2, m2, d2 = int(b[:4]), int(b[4:6]), int(b[6:])
+    if a == b:
+        return f"{d1} de {months[m1 - 1]} de {y1}"
+    if (y1, m1) == (y2, m2):
+        return f"del {d1} al {d2} de {months[m1 - 1]} de {y1}"
+    if y1 == y2:
+        return f"del {d1} de {months[m1 - 1]} al {d2} de {months[m2 - 1]} de {y1}"
+    return f"del {d1} de {months[m1 - 1]} de {y1} al {d2} de {months[m2 - 1]} de {y2}"
 
 
 def date_range_text(start: YM, end: YM) -> str:
@@ -312,6 +346,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         # carpetas que no se indexan.
         self.indexer = PhotoIndexer(self.searcher.dir, [str(x) for x in self.cfg.get("search_skip") or []])
         self._filter_label = ""           # arriba a la izquierda: el filtro de lo que se mira
+        self._trips: tuple | None = None  # los viajes (ver trip_list)
         self._filter_sent: str | None = None
         self.search_found: dict[str, tuple[str, int]] = {}   # {lo buscado: (en inglés, cuántas)} para los avisos
         self.random_order = False   # la presentación abierta va al azar (la lista ya se mezcló)
@@ -447,15 +482,21 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     # ------------------------------------------------------------ filtros: texto, fechas y qué se ve
     async def filter_files(self, folder: Path, flt: Filter) -> list[str] | None:
-        """Lo que pasa el filtro: con texto, las más parecidas (de las que también son de esas fechas, de ese lugar y
-        de ese tipo); sin texto, las de esas fechas y de ese lugar. None si el buscador no anda."""
+        """Lo que pasa el filtro (todo junto: fechas, días de un viaje, lugar, texto, qué se ve). Con texto, las más
+        parecidas de las que pasan lo demás; sin texto, en el orden de la primera condición. None si el buscador no
+        anda."""
+        lists: list[list[str]] = []
+        if flt.days:
+            lists.append(await asyncio.to_thread(self.day_files, folder, *flt.days))
+        if flt.dated:
+            assert flt.start and flt.end
+            lists.append(await asyncio.to_thread(self.date_files, folder, flt.start, flt.end))
+        if flt.near:
+            lists.append(await asyncio.to_thread(self.place_files, folder, flt.near))
+        allowed = None
+        for lst in lists[1:] if not flt.q else lists:
+            allowed = set(lst) if allowed is None else allowed & set(lst)
         if flt.q:
-            allowed = None
-            if flt.dated:
-                allowed = set(await asyncio.to_thread(self.date_files, folder, flt.start, flt.end))
-            if flt.near:
-                here = set(await asyncio.to_thread(self.place_files, folder, flt.near))
-                allowed = here if allowed is None else allowed & here
             kind = flt.kind
             exts = self.exts
 
@@ -466,16 +507,57 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                     return os.path.splitext(path)[1].lower() in exts
                 return kind != "videos" or is_video(path)
             return await self.search_files(folder, flt.q, None if allowed is None and kind == "mixed" else keep)
-        if flt.dated:
-            assert flt.start and flt.end
-            files = await asyncio.to_thread(self.date_files, folder, flt.start, flt.end)
-            if flt.near:
-                here = set(await asyncio.to_thread(self.place_files, folder, flt.near))
-                files = [f for f in files if f in here]
-        else:
-            assert flt.near
-            files = await asyncio.to_thread(self.place_files, folder, flt.near)
+        files = lists[0] if lists else []
+        if allowed is not None:
+            files = [f for f in files if f in allowed]
         return self.only_kind(files, flt.kind)
+
+    def trip_list(self, folder: Path) -> list[dict[str, Any]]:
+        """Los viajes (ver trips.py), del más nuevo al más viejo: [{"trip": Trip, "photos": n, "videos": n}] con
+        cuántas fotos y videos hay esos días (todas, también las sin GPS). Se recuerda mientras no cambie lo que se
+        sabe de las fotos."""
+        files = self.mode_files(folder, "mixed")
+        known = photodates.dates().known(files)
+        gps = photoplaces.places().known(files)
+        names = placenames.names()
+        names.ensure()
+        key = (str(folder), len(files), len(known), len(gps), names.available())
+        if self._trips is not None and self._trips[0] == key:
+            return self._trips[1]
+        per_day: dict[str, list[int]] = {}
+        dated_gps = []
+        for f in files:
+            parts = photodates.date_parts(f, known.get(f))
+            if not (parts and parts[2] and not parts[3]):
+                continue
+            day = f"{parts[0]:04d}{parts[1]:02d}{parts[2]:02d}"
+            c = per_day.setdefault(day, [0, 0])
+            c[1 if is_video(f) else 0] += 1
+            if f in gps:
+                dated_gps.append((day, gps[f]))
+
+        def name_of(lat: float, lon: float) -> str | None:
+            found = names.nearest(lat, lon) if names.available() else None
+            return found[0] if found else None
+        out = []
+        for t in trips.find(dated_gps, name_of, float(self.cfg.get("trip_km", 40) or 40)):
+            n = [sum(c[i] for d, c in per_day.items() if t.first <= d <= t.last) for i in (0, 1)]
+            out.append({"trip": t, "photos": n[0], "videos": n[1]})
+        self._trips = (key, out)
+        return out
+
+    def day_files(self, folder: Path, first: str, last: str) -> list[str]:
+        """Las de la lista de esa carpeta sacadas de un día a otro («AAAAMMDD»), de las que se sabe el día."""
+        files = self.mode_files(folder, "mixed")
+        known = photodates.dates().known(files)
+        out = []
+        for f in files:
+            parts = photodates.date_parts(f, known.get(f))
+            if parts and parts[2] and not parts[3]:
+                day = f"{parts[0]:04d}{parts[1]:02d}{parts[2]:02d}"
+                if first <= day <= last:
+                    out.append(f)
+        return out
 
     def place_files(self, folder: Path, near: tuple[float, float, float]) -> list[str]:
         """Las de la lista de esa carpeta sacadas a menos de near[2] km de (near[0], near[1]) (de las que ya se

@@ -538,6 +538,7 @@ NUMBER3 = "fotos:dates"       # 3 = elegir por fecha: desde qué mes y año (y h
 NUMBER4 = "fotos:search"      # 4 = buscar por texto («perro en la playa»), si está el buscador
 NUMBER5 = "fotos:place"       # 5 = las fotos de este lugar (las sacadas cerca de esta, si tiene GPS); otra vez: sin el lugar
 NUMBER6 = "fotos:photomap"    # 6 = el mapa de las fotos: dónde hay, elegir una zona o un lugar
+NUMBER7 = "fotos:trips"       # 7 = los viajes (armados solos con las fechas y los lugares)
 
 [keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, OK acerca y Atrás aleja
 UP = "fotos:scroll:up"
@@ -759,6 +760,7 @@ search_skip = []                     # carpetas que no se indexan (p. ej. una co
 show_filter = true                   # con fechas o una búsqueda: arriba a la izquierda, qué se está filtrando
 places = true                        # leer de fondo dónde se sacó cada foto (GPS), para filtrar por lugar (5)
 place_km = 1                         # 5 = las fotos sacadas a menos de tantos km de la que se ve
+trip_km = 40                         # viajes: los días con fotos a más de tantos km de casa (la zona con más fotos)
 command = []                         # otro visor en vez de feh ({carpeta} = la carpeta elegida)
 
 [apps.juegos]                        # Juegos: las ROMs de MAME (ver README → Juegos)

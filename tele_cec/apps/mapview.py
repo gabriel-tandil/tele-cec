@@ -37,7 +37,7 @@ async def load(act, root: Path, base=None) -> MapState:
     """Junta los puntos (las fotos con GPS de lo que se ve) y los lugares con más fotos. Puede tardar un poco."""
     from .photos import Filter  # noqa: PLC0415
     files: list[str]
-    if base is not None and (base.q or base.dated):
+    if base is not None and not base.empty:
         files = await act.filter_files(root, base) or []
     else:
         files = await asyncio.to_thread(act.mode_files, root, "mixed")

@@ -282,6 +282,22 @@ class MenuWeb:
                 "places": [{"name": p, "count": c} for p, _la, _lo, c in st.places],
                 "status": "Sin conexión: faltan partes del mapa" if failed else st.reading}
 
+    async def photo_trips(self, query: dict[str, str]) -> dict[str, Any]:
+        """Los viajes armados solos (del más nuevo al más viejo), con el modo para verlos en la TV."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or act.command:
+            return {"error": "no hay Fotos"}
+        root = self.allowed_folder("fotos", query.get("path", ""))
+        if root is None or not root.is_dir():
+            return {"error": "esa carpeta no está entre las configuradas"}
+        self.ctl.power.last_activity = time.monotonic()
+        from ..controller.menu import trip_rows  # noqa: PLC0415
+        rows = trip_rows(act, await asyncio.to_thread(act.trip_list, root))
+        P = activities_mod.photos
+        return {"title": f"{act.name} · Viajes ({len(rows)})",
+                "items": [{"name": r["title"], "sub": r["sub"],
+                           "mode": P.Filter(days=(r["first"], r["last"]), trip=r["title"]).mode()} for r in rows]}
+
     def photo_map_png(self) -> Path | None:
         return self._map_png
 
