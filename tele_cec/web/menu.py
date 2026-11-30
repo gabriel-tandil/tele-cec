@@ -166,7 +166,9 @@ class MenuWeb:
             path = activities_mod.videos.FAVORITES_DIR  # «★ Favoritos»: los guardados con 1
         elif query.get("path"):
             path = self.allowed_folder(ident, query["path"])
-            if path is None or not path.is_dir():
+            virtual = (path is not None and isinstance(act, activities_mod.PhotosActivity)
+                       and activities_mod.photos.date_folder(path, act.roots()) is not None)  # «📅 Por fecha»
+            if path is None or not (virtual or path.is_dir()):
                 return {"error": "esa carpeta no está entre las configuradas"}
         elif query.get("default"):  # directo en la carpeta predeterminada (la que se abriría)
             path = await asyncio.to_thread(act.folder)
