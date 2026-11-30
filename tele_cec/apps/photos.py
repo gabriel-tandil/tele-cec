@@ -79,6 +79,7 @@ def is_video(path: str) -> bool:
 
 
 YM = tuple[int, int]   # (año, mes)
+BUCKETS_FRESH_S = 30.0   # «Por fecha»: la lista de la carpeta se vuelve a leer como mucho cada tanto
 
 
 def date_mode(start: YM, end: YM | None = None) -> str:
@@ -175,7 +176,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self._favorites: list[str] | None = None   # las guardadas con 1 (ver favorites.py)
         self.order: str | None = self._load_order()   # el elegido con 2 (None: el de siempre, según el modo)
         self.order_now = "random"   # el que tiene la presentación abierta
-        self._buckets: tuple[tuple, dict, dict] | None = None   # «Por fecha» (ver date_buckets)
+        self._buckets: tuple | None = None   # «Por fecha»: (sello, por mes, rangos, cuándo, videos) (ver date_buckets)
         self.reset_view()
 
     def favorites_file(self) -> Path:  # las favoritas (1 en el control): ver favorites.py
@@ -278,6 +279,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         lst = self.list_file(folder)
         try:
             mtime = lst.stat().st_mtime
+        except OSError:
+            return None
+        b = self._buckets
+        if b is not None and b[0][:2] == (str(folder), mtime) and time.monotonic() - b[3] < BUCKETS_FRESH_S:
+            return b[1]  # recién armado (el selector de fechas pregunta con cada tecla): sin volver a leer la lista
+        try:
             files = [ln for ln in lst.read_text(encoding="utf-8").splitlines() if ln]
         except OSError:
             return None
@@ -285,8 +292,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             files = [f for f in files if os.path.splitext(f)[1].lower() in self.exts]
         known = photodates.dates().known(files)
         stamp = (str(folder), mtime, len(files), len(known))  # se rehace si cambió la lista o se supieron más fechas
-        if self._buckets is not None and self._buckets[0] == stamp:
-            return self._buckets[1]
+        if b is not None and b[0] == stamp:
+            self._buckets = (stamp, b[1], b[2], time.monotonic(), b[4])
+            return b[1]
         out: dict[tuple[int, int], list[str]] = {}
         ranges: dict[tuple[int, int], list[str]] = {}
         for f in files:
@@ -297,7 +305,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 ranges.setdefault((parts[0], parts[3]), []).append(f)
             else:
                 out.setdefault((parts[0], parts[1] or 0), []).append(f)
-        self._buckets = (stamp, out, ranges)
+        videos = {k: sum(1 for f in fs if is_video(f)) for d in (out, ranges) for k, fs in d.items()}
+        self._buckets = (stamp, out, ranges, time.monotonic(), videos)
         return out
 
     def date_ranges(self, folder: Path) -> dict[tuple[int, int], list[str]]:
@@ -317,12 +326,18 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         return approx + [f for (y, m), fs in sorted(buckets.items()) if m and start <= (y, m) <= end for f in fs]
 
     def date_count(self, folder: Path, start: YM, end: YM) -> tuple[int, int, int]:
-        """(fotos, videos, cuántas de esas con fecha aproximada) de `start` a `end`."""
-        buckets = self.date_buckets(folder) or {}
-        files = self.date_files(folder, start, end)
-        exact = sum(len(fs) for (y, m), fs in buckets.items() if m and start <= (y, m) <= end)
-        videos = sum(1 for f in files if is_video(f))
-        return len(files) - videos, videos, len(files) - exact
+        """(fotos, videos, cuántas de esas con fecha aproximada) de `start` a `end` (como date_files, sin armar
+        la lista: con cada tecla del selector)."""
+        buckets = self.date_buckets(folder)
+        if buckets is None or self._buckets is None:
+            return 0, 0, 0
+        ranges, videos = self._buckets[2], self._buckets[4]
+        keys = [k for k in buckets if (start <= k <= end if k[1] else start[0] <= k[0] <= end[0])]
+        rkeys = [r for r in ranges if r[0] <= end[0] and r[1] >= start[0]]
+        total = sum(len(buckets[k]) for k in keys) + sum(len(ranges[r]) for r in rkeys)
+        vids = sum(videos.get(k, 0) for k in keys) + sum(videos.get(r, 0) for r in rkeys)
+        exact = sum(len(buckets[k]) for k in keys if k[1])
+        return total - vids, vids, total - exact
 
     def date_years(self, folder: Path) -> tuple[int, int] | None:
         """(el año más viejo, el más nuevo) que se sabe de las fotos; None si no se sabe ninguno."""
