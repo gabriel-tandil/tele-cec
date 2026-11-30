@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import time
+from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import photodates, photomap
@@ -263,6 +264,8 @@ class MediaMixin:
             await self._fotos_dates(f)
         elif cmd in ("search", "buscar"):
             await self._fotos_search(f)
+        elif cmd in ("place", "lugar"):
+            await self._fotos_place(f)
         elif cmd in ("date", "fecha"):
             on = await f.toggle_date()
             if on is None:
@@ -334,8 +337,7 @@ class MediaMixin:
         if f.command or f.current_folder is None:
             await self.toast("Con un visor propio ([apps.fotos] command) no se puede elegir por fecha", 3000)
             return
-        root = next((r for r in f.roots() if f.current_folder.is_relative_to(r) and f.list_file(r).is_file()),
-                    f.current_folder)
+        root = self._fotos_root(f)
         await self.dates_open(root, fotos=f)
 
     async def _fotos_search(self, f: activities_mod.PhotosActivity) -> None:
@@ -343,9 +345,75 @@ class MediaMixin:
         if f.command or f.current_folder is None:
             await self.toast("Con un visor propio ([apps.fotos] command) no se puede buscar", 3000)
             return
-        root = next((r for r in f.roots() if f.current_folder.is_relative_to(r) and f.list_file(r).is_file()),
-                    f.current_folder)
+        root = self._fotos_root(f)
         await self.search_open(root, fotos=f)
+
+    def _fotos_root(self, f: activities_mod.PhotosActivity) -> Path:
+        """La carpeta configurada en la que se está mirando (con su lista guardada): los filtros buscan en toda."""
+        assert f.current_folder is not None
+        return next((r for r in f.roots() if f.current_folder.is_relative_to(r) and f.list_file(r).is_file()),
+                    f.current_folder)
+
+    async def _fotos_place(self, f: activities_mod.PhotosActivity) -> None:
+        """5 en Fotos: las fotos sacadas cerca de donde se sacó la que se ve (si tiene GPS), sin perder lo demás del
+        filtro (fechas, lo buscado, solo fotos…), empezando por esa. Otra vez 5: sin el lugar."""
+        from ..apps import photoplaces, placenames
+        from ..apps.photos import MODES, Filter, parse_filter
+        if f.command or f.current_folder is None:
+            await self.toast("Con un visor propio ([apps.fotos] command) no se puede filtrar por lugar", 3000)
+            return
+        info = await f.photo_info()
+        start = info["path"] if info else None
+        flt = parse_filter(f.mode)
+        root = self._fotos_root(f)
+        if flt and flt.near:  # otra vez 5: sin el lugar (queda lo demás)
+            rest = flt.replace(near=None, where="")
+            mode = rest.mode() if rest.dated or rest.q else rest.kind
+            await self._fotos_switch(f, root, mode, start, "Sin el lugar…")
+            return
+        if not start:
+            return
+        gps = await asyncio.to_thread(photoplaces.places().gps, start)
+        if not gps:
+            await self.toast("Esta foto no dice dónde se sacó (no tiene GPS)", 3000)
+            return
+        names = placenames.names()
+        names.ensure()  # la primera vez baja la lista de ciudades (de fondo)
+        found = await asyncio.to_thread(names.nearest, *gps) if names.available() else None
+        km = float(f.cfg.get("place_km", 1) or 1)
+        base = flt or Filter(f.mode if f.mode in MODES else "mixed")
+        new = base.replace(near=(round(gps[0], 5), round(gps[1], 5), km), where=found[0] if found else "")
+        files = await asyncio.to_thread(f.mode_files, root, "mixed")
+        done, total = photoplaces.places().coverage(files)
+        note = "" if done >= total else f"\n(Todavía leo dónde se sacó cada foto: {100 * done // max(1, total)} %)"
+        if await self._fotos_switch(f, root, new.mode(), start, "Fotos de este lugar…"):
+            await self.toast(f"Fotos {new.parts_text()[0]} (a menos de {km:g} km) · 5 otra vez: sin el lugar{note}",
+                             4000)
+
+    async def _fotos_switch(self, f: activities_mod.PhotosActivity, folder: Path, mode: str, start: str | None,
+                            busy: str) -> bool:
+        """Vuelve a abrir la presentación con otro modo (otro filtro), siguiendo desde `start`; si no se puede, se
+        queda como estaba y lo dice."""
+        old = f.mode
+        old_folder = f.current_folder or folder
+        self._switching = True
+        self._switch_until = time.monotonic() + 60
+        try:
+            await self.overlay.busy(busy)
+            await f.close()
+            ok = await f.open(folder, mode=mode, start=start)
+            await self.overlay.hide()
+            if not ok:
+                why = f.fail_text or "No pude cambiar el filtro"
+                await f.open(old_folder, mode=old, start=start)
+                await self.overlay.toast(why, 3500)
+            return ok
+        except BaseException:
+            await self.overlay.hide()
+            raise
+        finally:
+            self._switching = False
+            self._switch_until = time.monotonic() + 3
 
     async def _fotos_cycle(self, f: activities_mod.PhotosActivity, want: str = "") -> None:
         """▼ en Fotos: solo fotos → fotos y videos → solo videos → solo fotos, en la misma carpeta y siguiendo

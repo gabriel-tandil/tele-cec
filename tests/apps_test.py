@@ -464,6 +464,10 @@ async def main() -> int:
     from tele_cec.apps import photodates as photodates_mod
     photodates_mod._dates = photodates_mod.PhotoDates(tmp / "fotos-fechas.json")  # las fechas de las fotos: tampoco
     photodates_mod._dates.pause_s = 0.0  # sin la pausa entre fotos (en la Pi va de a poco)
+    from tele_cec.apps import photoplaces as photoplaces_mod, placenames as placenames_mod
+    photoplaces_mod._places = photoplaces_mod.PhotoPlaces(tmp / "fotos-lugares.json")  # las ubicaciones: tampoco
+    photoplaces_mod._places.pause_s = 0.0
+    placenames_mod._names = placenames_mod.PlaceNames(tmp / "ciudades.tsv", url="http://127.0.0.1:9/no")  # sin internet
     from tele_cec.apps import photos as photos_main
     photos_main.DATA_DIR = tmp / "datos"  # las fotos favoritas: no tocar las de verdad
     photos_main.PhotosActivity._order_file = lambda self: tmp / "cache" / "fotos-orden"  # el orden (2): tampoco
@@ -4344,6 +4348,75 @@ echo '</mame>'
             check(ok and pd.order_now == "oldest", "«por parecido» sin texto: el de siempre (de la más vieja)")
             ok = await pd.open(pf_root, mode="mixed")
             check(ok and pd._filter_label == "", "sin filtro, nada arriba a la izquierda")
+            # Por lugar (5): dónde se sacó cada una, leído de fondo
+            print("Fotos: por lugar (5)")
+            pl = photoplaces_mod.places()
+            fake_gps = {sfiles[0]: (-41.13, -71.30), sfiles[2]: (-41.135, -71.305), sfiles[3]: (-37.3, -59.1)}
+            real_gps_of = photoplaces_mod.gps_of
+            photoplaces_mod.gps_of = lambda f: fake_gps.get(f)
+            try:
+                allf = pd.mode_files(pf_root, "mixed")
+                check(pl.coverage(allf)[0] == 0, "al principio no se sabe ninguna")
+                pl.update(allf)
+                check(pl.coverage(allf) == (len(allf), len(allf)) and len(pl.known(allf)) == 3,
+                      f"leídas de fondo: todas, 3 con GPS: {pl.coverage(allf)}")
+                check(abs(photoplaces_mod.distance_km((-41.13, -71.30), (-41.135, -71.305)) - 0.69) < 0.05
+                      and sorted(names(pl.near(allf, (-41.13, -71.30), 1))) == ["VID-20201120-WA0001.mp4", "playa.jpg"],
+                      "las de a menos de 1 km")
+                nm = placenames_mod.PlaceNames(tmp / "ciudades-prueba.tsv")
+                nm.file.write_text("Barrio\t-41.131\t-71.301\tAR\t1500\nBariloche\t-41.14\t-71.31\tAR\t110000\n"
+                                   "Lejos\t-37.3\t-59.1\tAR\t120000\n")
+                check(nm.nearest(-41.13, -71.30)[:2] == ("Bariloche", "AR") and nm.nearest(-37.31, -59.11)[0] == "Lejos",
+                      f"el nombre del lugar: la ciudad grande de al lado, no el barrio: {nm.nearest(-41.13, -71.30)}")
+                here = photos_mod.Filter(near=(-41.13, -71.3, 1.0), where="Bariloche")
+                check(photos_mod.parse_filter(here.mode()) == here and here.name() == "cerca de Bariloche"
+                      and photos_mod.parse_filter("filter:near=99,0,1") is None, f"el lugar en el filtro: {here.mode()}")
+                pd.order = None
+                ok = await pd.open(pf_root, mode=here.mode())
+                check(ok and sorted(names(opened_s)) == ["VID-20201120-WA0001.mp4", "playa.jpg"]
+                      and pd._filter_label == "Filtro: cerca de Bariloche", f"abrir por lugar: {names(opened_s)}")
+                ok = await pd.open(pf_root, mode=here.replace(kind="photos", start=(2018, 1), end=(2018, 12)).mode())
+                check(ok and names(opened_s) == ["playa.jpg"], f"lugar + fechas + solo fotos: {names(opened_s)}")
+                ok = await pd.open(pf_root, mode=here.replace(q="playa").mode())
+                check(ok and names(opened_s) == ["playa.jpg", "VID-20201120-WA0001.mp4"],
+                      f"lugar + texto: las parecidas de ese lugar: {names(opened_s)}")
+                # El 5 mientras se mira
+                seen5: list = []
+                real5 = (pd.close, pd.open, pd.photo_info, pd.running)
+
+                async def close5():
+                    return None
+
+                async def open5(folder=None, mode=None, start=None):
+                    seen5.append((mode, start))
+                    pd.mode = mode
+                    return True
+
+                async def info5():
+                    return {"path": sfiles[0], "index": 1, "total": 3}
+                pd.close, pd.open, pd.photo_info = close5, open5, info5  # type: ignore[method-assign]
+                pd.running = lambda: True  # type: ignore[method-assign]
+                pd.current_folder, pd.mode = pf_root, "filter:kind=photos&date=2018..2020"
+                real_fotos5 = ctl.activities["fotos"]
+                ctl.activities["fotos"] = pd
+                try:
+                    await ctl.a_fotos("place")
+                    await ctl.a_fotos("place")
+                    fake_gps.clear()
+                    pl._load().pop(sfiles[0], None)
+                    n_log = len(log)
+                    await ctl.a_fotos("place")
+                    out5 = log[n_log:]
+                finally:
+                    pd.close, pd.open, pd.photo_info, pd.running = real5  # type: ignore[method-assign]
+                    ctl.activities["fotos"] = real_fotos5
+                check([m for m, _s in seen5] == ["filter:kind=photos&date=2018..2020&near=-41.13000%2C-71.30000%2C1",
+                                                 "filter:kind=photos&date=2018..2020"]
+                      and all(st_ == sfiles[0] for _m, st_ in seen5),
+                      f"5: este lugar sin perder lo demás, desde la misma foto; otra vez 5: sin el lugar: {seen5}")
+                check(any("no tiene GPS" in x for x in out5), f"una foto sin GPS lo dice: {out5}")
+            finally:
+                photoplaces_mod.gps_of = real_gps_of
             searcher.installed = lambda: False  # type: ignore[method-assign]
             searcher._cache.clear()
             await searcher.stop()
@@ -4450,7 +4523,8 @@ echo '</mame>'
                       f"cada uno cambia lo suyo y deja lo demás: {reopened}")
             finally:
                 pd.toggle_pause, pd.mode = real_tp_s, "photos"  # type: ignore[method-assign]
-            check(ctl.cfg.action_for("fotos", parse_key("NUMBER4"))[0] == "fotos:search", "el 4 busca")
+            check(ctl.cfg.action_for("fotos", parse_key("NUMBER4"))[0] == "fotos:search"
+                  and ctl.cfg.action_for("fotos", parse_key("NUMBER5"))[0] == "fotos:place", "el 4 busca, el 5 este lugar")
         finally:
             ctl.activities["fotos"] = real_fotos_s
             pd.searcher = real_searcher

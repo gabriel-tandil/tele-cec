@@ -212,7 +212,7 @@ class ActivitiesMixin:
             fotos = self.activities.get("fotos")
             _en, n = getattr(fotos, "search_found", {}).get(flt.q, ("", 0)) if flt.q else ("", 0)
             found = f" ({n} {'resultado' if n == 1 else 'resultados'})" if n else ""
-            text = f"Fotos: {flt.name()}{found}\n▼ {nxt} · 3 fechas · 4 buscar · 2 el orden"
+            text = f"Fotos: {flt.name()}{found}\n▼ {nxt} · 3 fechas · 4 buscar · 5 lugar · 2 el orden"
         else:
             text = f"Fotos: {MODE_NAMES[mode]}\n▼ cambia a {others}"
         await self.overlay.toast(text, int(FOTOS_REMINDER_S * 1000) + 1500)

@@ -45,6 +45,7 @@ from ..system.keyboard import xdotool_key
 from ..system.procs import DATA_DIR, LOG_DIR, find_pids, run_cmd
 from . import photodates
 from .favorites import FavoritesMixin
+from . import photoplaces
 from .photosearch import PhotoSearch
 from .folders import IMAGE_EXT, VIDEO_EXT, describe_folder, scan_media
 from .media import MediaActivity
@@ -104,6 +105,8 @@ class Filter:
     start: YM | None = None
     end: YM | None = None
     q: str = ""
+    near: tuple[float, float, float] | None = None   # cerca de un lugar: (latitud, longitud, a cuántos km)
+    where: str = ""                                   # el nombre de ese lugar, para mostrarlo («Bariloche»)
 
     @property
     def dated(self) -> bool:
@@ -126,6 +129,10 @@ class Filter:
                 parts["date"] = f"{a}..{b}"
         if self.q:
             parts["q"] = self.q
+        if self.near:
+            parts["near"] = f"{self.near[0]:.5f},{self.near[1]:.5f},{self.near[2]:g}"
+            if self.where:
+                parts["where"] = self.where
         return f"{FILTER}:" + urllib.parse.urlencode(parts)
 
     def replace(self, **kw: Any) -> Filter:
@@ -134,6 +141,8 @@ class Filter:
     def parts_text(self, kind: bool = True) -> list[str]:
         """[«perro en la playa», «2015 a 2018», «solo fotos»]: lo que filtra, para mostrar."""
         out = [f"«{self.q}»"] if self.q else []
+        if self.near:
+            out.append(f"cerca de {self.where}" if self.where else "este lugar")
         if self.start and self.end:
             out.append(date_range_text(self.start, self.end))
         if kind and self.kind != "mixed":
@@ -174,9 +183,19 @@ def parse_filter(mode: str | None) -> Filter | None:
             dates = _parse_dates(qs["date"][0])
             if dates is None:
                 return None
-        if kind not in MODES or (dates is None and not q):
+        near = None
+        if qs.get("near"):
+            try:
+                lat, lon, km = (float(x) for x in qs["near"][0].split(","))
+            except ValueError:
+                return None
+            if not (abs(lat) <= 90 and abs(lon) <= 180 and 0 < km <= 500):
+                return None
+            near = (lat, lon, km)
+        where = " ".join((qs.get("where") or [""])[0].split())[:80] if near else ""
+        if kind not in MODES or (dates is None and not q and near is None):
             return None
-        return Filter(kind, *(dates or (None, None)), q=q)
+        return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where)
     m = re.fullmatch(DATE + r":([0-9.\-]+)(?::(photos|mixed|videos))?", mode)
     if m:
         dates = _parse_dates(m.group(1))
@@ -412,12 +431,15 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     # ------------------------------------------------------------ filtros: texto, fechas y qué se ve
     async def filter_files(self, folder: Path, flt: Filter) -> list[str] | None:
-        """Lo que pasa el filtro: con texto, las más parecidas (de las que también son de esas fechas y de ese tipo);
-        sin texto, las de esas fechas. None si el buscador no anda."""
+        """Lo que pasa el filtro: con texto, las más parecidas (de las que también son de esas fechas, de ese lugar y
+        de ese tipo); sin texto, las de esas fechas y de ese lugar. None si el buscador no anda."""
         if flt.q:
             allowed = None
             if flt.dated:
                 allowed = set(await asyncio.to_thread(self.date_files, folder, flt.start, flt.end))
+            if flt.near:
+                here = set(await asyncio.to_thread(self.place_files, folder, flt.near))
+                allowed = here if allowed is None else allowed & here
             kind = flt.kind
             exts = self.exts
 
@@ -428,8 +450,22 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                     return os.path.splitext(path)[1].lower() in exts
                 return kind != "videos" or is_video(path)
             return await self.search_files(folder, flt.q, None if allowed is None and kind == "mixed" else keep)
-        assert flt.start and flt.end
-        return self.only_kind(await asyncio.to_thread(self.date_files, folder, flt.start, flt.end), flt.kind)
+        if flt.dated:
+            assert flt.start and flt.end
+            files = await asyncio.to_thread(self.date_files, folder, flt.start, flt.end)
+            if flt.near:
+                here = set(await asyncio.to_thread(self.place_files, folder, flt.near))
+                files = [f for f in files if f in here]
+        else:
+            assert flt.near
+            files = await asyncio.to_thread(self.place_files, folder, flt.near)
+        return self.only_kind(files, flt.kind)
+
+    def place_files(self, folder: Path, near: tuple[float, float, float]) -> list[str]:
+        """Las de la lista de esa carpeta sacadas a menos de near[2] km de (near[0], near[1]) (de las que ya se
+        sabe la ubicación: se leen de fondo, ver photoplaces)."""
+        files = self.mode_files(folder, "mixed")
+        return photoplaces.places().near(files, (near[0], near[1]), near[2])
 
     def filter_fail_text(self, flt: Filter | None) -> str:
         if flt is None:
@@ -621,7 +657,19 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             dates = photodates.dates()
             dates.hold = self.running  # mientras se miran las fotos, no compite con ellas por la red
             dates.start(files)  # las fechas que falten, para «Un día como hoy» (de fondo y de a poco)
+        self._start_places(files)
         return len(files)
+
+    def _start_places(self, files: list[str]) -> bool:
+        """Las ubicaciones que falten (para filtrar por lugar), de fondo y de a poco: mientras se miran las fotos o se
+        leen las fechas, espera ([apps.fotos] places = false: nunca)."""
+        if self.command or not self.cfg.get("places", True):
+            return False
+        pl = photoplaces.places()
+        dates = photodates.dates()
+        busy = getattr(dates, "busy", lambda: False)
+        pl.hold = lambda: self.running() or busy()
+        return pl.start(files)
 
     def today_files(self, folder: Path, today: Any = None) -> tuple[list[str], int]:
         """«Un día como hoy»: (las fotos y videos de esta fecha en otros años, de la más vieja a la más nueva; ±días).
@@ -892,11 +940,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         await super().close()
         await self._set_video(False)  # si un video había pausado la música, que vuelva
         await asyncio.to_thread(photodates.dates().flush)  # las fechas leídas mientras se miraba
+        await asyncio.to_thread(photoplaces.places().flush)  # y las ubicaciones
 
     def resume_dates(self) -> bool:
         """Al arrancar el servicio: sigue leyendo de fondo las fechas que falten de las listas ya guardadas (si no,
         esperaba a la próxima vez que se abriera Fotos, y cada reinicio la cortaba). True si quedó trabajando."""
-        if self.command or not self.cfg.get("on_this_day", True):
+        if self.command or not (self.cfg.get("on_this_day", True) or self.cfg.get("places", True)):
             return False
         files: list[str] = []
         for lst in sorted(LOG_DIR.glob("fotos-*.lst")):
@@ -908,11 +957,15 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 continue
         if not files:
             return False
+        files = list(dict.fromkeys(files))
         dates = photodates.dates()
         dates.hold = self.running  # mientras se miran las fotos, no compite con ellas por la red
-        working = dates.start(list(dict.fromkeys(files)))
+        working = dates.start(files)
         if working:
             log.info("Fotos: sigo leyendo las fechas que faltan (de fondo)")
+        if self._start_places(files):
+            log.info("Fotos: sigo leyendo las ubicaciones que faltan (de fondo)")
+            working = True
         return working
 
     async def photo_info(self) -> dict[str, Any] | None:
