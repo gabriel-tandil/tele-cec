@@ -1,8 +1,8 @@
 """El indexador de la búsqueda por texto: agrega al índice las fotos y videos que faltan (y saca los que ya no van).
 
 Corre con el Python del buscador (~/.local/share/tele-cec/buscador/venv, con torch y transformers), con la prioridad
-más baja, y no importa nada de tele_cec. Lo lanza photoindex.PhotoIndexer cuando la TV no se usa, y lo corta (SIGTERM)
-apenas se toca el control:
+más baja, y no importa nada de tele_cec. Lo lanza photoindex.PhotoIndexer cuando la TV no se usa, y lo corta en el acto
+(SIGKILL a todo su grupo, también ffmpeg) apenas se toca el control: lo no guardado se rehace la próxima vez.
 
     venv/bin/python -I photoindex_worker.py CARPETA TAREAS.json
 
@@ -104,7 +104,7 @@ def main(argv: list[str]) -> int:
     proc = CLIPImageProcessor.from_pretrained(os.path.join(folder, "clip-imagen"))
     model = CLIPVisionModelWithProjection.from_pretrained(os.path.join(folder, "clip-imagen")).eval()
     store = photoindex_store.Store(folder)
-    store.read()
+    store.read(tolerant=True)  # si la vez anterior lo cortaron justo guardando, sigue con lo completo
     _out({"ready": True})
 
     def embed(images) -> list:

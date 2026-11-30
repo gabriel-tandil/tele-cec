@@ -76,8 +76,9 @@ class Store:
     def _p(self, name: str) -> str:
         return os.path.join(self.folder, name)
 
-    def read(self) -> None:
-        """Lee los cinco archivos (si no coinciden filas y rutas, ValueError: se estaba escribiendo)."""
+    def read(self, tolerant: bool = False) -> None:
+        """Lee los cinco archivos (si no coinciden filas y rutas, ValueError: se estaba escribiendo). tolerant: lo
+        nuevo que quedó a medias por un corte se recorta a lo que está completo (para el indexador, al seguir)."""
         import numpy as np
         base = np.load(self._p(BASE_NPY)) if os.path.exists(self._p(BASE_NPY)) else np.zeros((0, DIM), np.float16)
         paths = _read_lines(self._p(BASE_TXT))
@@ -86,7 +87,11 @@ class Store:
         new = np.load(self._p(NEW_NPY)) if os.path.exists(self._p(NEW_NPY)) else np.zeros((0, DIM), np.float16)
         new_paths = _read_lines(self._p(NEW_TXT))
         if len(new_paths) != new.shape[0]:
-            raise ValueError(f"lo nuevo tiene {new.shape[0]} filas y {len(new_paths)} rutas")
+            if not tolerant:
+                raise ValueError(f"lo nuevo tiene {new.shape[0]} filas y {len(new_paths)} rutas")
+            # Lo cortaron entre los dos archivos (se agrega al final): vale lo que está en los dos.
+            k = min(len(new_paths), new.shape[0])
+            new, new_paths = new[:k], new_paths[:k]
         self.base, self.base_paths = base.astype(np.float16), paths
         self.new_rows, self.new_paths = list(new.astype(np.float16)), new_paths
         self.gone = set(_read_lines(self._p(GONE_TXT)))

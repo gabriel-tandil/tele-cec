@@ -192,6 +192,7 @@ class CoreMixin:
     def used(self) -> bool:
         """Alguien tocó el control. True si esa tecla solo sirvió para despertar la Pi, cancelar la cuenta regresiva del
         reposo o retrasar el temporizador para apagar (entonces no le llega a la app: un OK no pausa la película)."""
+        self.index_stop_now()  # el índice de fotos de fondo: que no le quite nada a lo que se va a hacer
         if self.power.note_key():
             return True
         return self.sleep_timer.note_key()

@@ -4883,6 +4883,14 @@ echo '</mame>'
         half = True
     (idir / "nuevos.txt").unlink()
     check(half, "si se está escribiendo (filas ≠ rutas), quien lee se da cuenta (y sigue con el de antes)")
+    (idir / "nuevos.txt").write_text("/f/x.jpg\n/f/y.jpg\n")  # lo cortaron entre nuevos.txt y nuevos.npy
+    np2.save(idir / "nuevos.npy", np2.stack([v(5)]))
+    stt = pst.Store(str(idir))
+    stt.read(tolerant=True)
+    check(stt.new_paths == ["/f/x.jpg"] and len(stt.new_rows) == 1,
+          "el indexador, al seguir después de un corte justo guardando: se queda con lo completo")
+    (idir / "nuevos.txt").unlink()
+    (idir / "nuevos.npy").unlink()
     # Qué hay que hacer
     fdir = tmp / "fotos-ix"
     (fdir / "2026").mkdir(parents=True)
@@ -4940,6 +4948,27 @@ echo '</mame>'
         check(not ix.running() and todo[0] not in ix.add and todo[0] in meta and todo[1] in failed_ix
               and "/f/a.jpg" in ix.add,
               f"lo hecho queda anotado, lo que falló no se reintenta enseguida, la que no coincidió se rehace: {ix.add}")
+        # Una tecla lo corta en el acto (con todo su grupo), sin esperar a que termine lo que estaba haciendo
+        check(await ix.start(), "vuelve a arrancar")
+        for _ in range(100):
+            if ix.progress[0]:
+                break
+            await asyncio.sleep(0.05)
+        t_kill = time.monotonic()
+        real_fotos_k = ctl.activities["fotos"]
+        fk = activities_mod.PhotosActivity({"folders": [str(fdir)]})
+        fk.indexer = ix
+        ctl.activities["fotos"] = fk
+        try:
+            ctl.used()
+            for _ in range(100):
+                if not ix.running():
+                    break
+                await asyncio.sleep(0.02)
+        finally:
+            ctl.activities["fotos"] = real_fotos_k
+        check(not ix.running() and time.monotonic() - t_kill < 1.5,
+              f"una tecla lo corta en el acto ({time.monotonic() - t_kill:.2f} s)")
     finally:
         pix_mod.WORKER = real_ixw
         await ix.stop()
@@ -4963,8 +4992,9 @@ echo '</mame>'
     finally:
         pw.asleep, pw.entering, pw.last_activity = real_pw
         ctl.nothing_open = real_no  # type: ignore[method-assign]
-    check(not recent and quiet and not busy and asleep_ok and not entering,
-          "indexa solo sin nadie usando la TV: nada abierto y 10 min sin teclas, o en reposo; nunca con algo abierto")
+    check(not recent and quiet and not busy and asleep_ok and entering,
+          "indexa solo sin nadie usando la TV: nada abierto y 10 min sin teclas, o en reposo (también entrando: no se "
+          "corta para volver a empezar); nunca con algo abierto")
 
     print("Música: temas elegidos desde el celular")
     sargs2 = activities_mod.MusicActivity({"shuffle": True}).default_args(usb, tmp / "m.lst", 2)

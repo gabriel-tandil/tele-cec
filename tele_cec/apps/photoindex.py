@@ -53,6 +53,7 @@ class PhotoIndexer:
         self.progress = (0, 0)
         self.last_check: list[float] = []
         self._task: asyncio.Task | None = None
+        self.killed = False
 
     # ------------------------------------------------------------ lo anotado
     def _json(self, name: str) -> dict:
@@ -146,7 +147,7 @@ class PhotoIndexer:
             self.proc = await asyncio.create_subprocess_exec(
                 str(self.dir / "venv" / "bin" / "python"), "-I", str(WORKER), str(self.dir), str(jobs),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                limit=8 * 1024 * 1024)
+                limit=8 * 1024 * 1024, start_new_session=True)  # su propio grupo: kill() corta también los ffmpeg
         except OSError as exc:
             log.warning("Índice de fotos: no pude abrir el indexador: %s", exc)
             return False
@@ -154,6 +155,21 @@ class PhotoIndexer:
         self.progress = (0, len(self.add))
         self._task = asyncio.create_task(self._listen(self.proc))
         return True
+
+    def kill(self) -> None:
+        """Lo corta en el acto (también el ffmpeg de un video a medio leer): alguien usa la TV y no tiene que
+        esperar. Se pierde lo que no se guardó (a lo sumo SAVE_EVERY archivos): la próxima vez se rehace."""
+        proc = self.proc
+        if proc is None or proc.returncode is not None:
+            return
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        self.killed = True
 
     async def stop(self) -> None:
         """Lo corta (guarda lo hecho y sale)."""
@@ -211,6 +227,9 @@ class PhotoIndexer:
                 log.info("Índice de fotos: cortado (faltan %d; sigue la próxima vez)", len(self.add))
         await proc.wait()
         err.cancel()
+        if self.killed:
+            self.killed = False
+            log.info("Índice de fotos: cortado (faltan %d; sigue la próxima vez)", len(self.add))
         if bad:
             self.add = sorted(set(self.add) | set(bad), reverse=True)
             meta = self._json("indexado.json")

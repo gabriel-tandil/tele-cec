@@ -254,13 +254,19 @@ class ActivitiesMixin:
             except Exception:  # noqa: BLE001
                 log.exception("Fotos: no pude seguir leyendo las fechas")
 
+    def index_stop_now(self) -> None:
+        """Alguien tocó el control (o el celular): si el indexado de fondo está trabajando, cortarlo ya."""
+        f = self.activities.get("fotos")
+        ix = getattr(f, "indexer", None)
+        if ix is not None and ix.running():
+            log.info("Índice de fotos: alguien usa la TV, lo corto")
+            ix.kill()
+
     def _index_idle(self, check_open: bool = True) -> bool:
         """¿Se puede trabajar en el índice de fotos? Solo si nadie usa la TV: en reposo, o con el menú y ninguna
         actividad abierta (ni música de fondo) y sin tocar el control hace PHOTO_INDEX_IDLE_S."""
         p = self.power
-        if p.entering:
-            return False
-        if p.asleep:
+        if p.asleep or p.entering:  # en reposo (o entrando: se está cerrando todo) nadie la usa
             return True
         if time.monotonic() - p.last_activity < PHOTO_INDEX_IDLE_S:
             return False
@@ -282,10 +288,10 @@ class ActivitiesMixin:
             try:
                 if ix.running():
                     n += 1
-                    # Cada 2 s: ¿tocaron el control? Cada 10 s, además: ¿se abrió algo?
+                    # Las teclas lo cortan en el acto (index_stop_now); acá, por si se abrió algo de otra forma.
                     if not self._index_idle(check_open=n % 5 == 0):
                         log.info("Índice de fotos: alguien usa la TV, lo corto")
-                        await ix.stop()
+                        ix.kill()
                     await asyncio.sleep(2)
                     continue
                 if self._index_idle():
