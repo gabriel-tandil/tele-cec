@@ -458,6 +458,7 @@ class MediaMixin:
                 await f.open(f.current_folder, mode=old, start=start)  # se queda como estaba
                 await self.overlay.toast(why, 3500)
                 return
+            f.set_last_kind(mode_kind(new) or new)  # «▶ Ver esta carpeta» arranca con esto la próxima vez
             if kind:
                 new_kind = mode_kind(new) or "mixed"
                 nxt = MODES[(MODES.index(new_kind) + 1) % len(MODES)]

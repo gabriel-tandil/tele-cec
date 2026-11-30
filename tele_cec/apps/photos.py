@@ -91,6 +91,7 @@ def is_video(path: str) -> bool:
 YM = tuple[int, int]   # (año, mes)
 SEARCH_COUNTS = (40, 80, 150, 300, 600)   # cuántas fotos puede mostrar una búsqueda (se elige en Buscar)
 SEARCH_COUNT_FILE = "fotos-busqueda-cuantas"   # en ~/.cache/tele-cec: la última elegida
+KIND_FILE = "fotos-modo"   # en ~/.cache/tele-cec: lo último elegido con ▼ (fotos, fotos y videos, solo videos)
 SEARCH_WIDE = 5000     # una búsqueda con fechas o solo fotos/videos: las mejores de todas, y de esas las que pasan
 BUCKETS_FRESH_S = 30.0   # «Por fecha»: la lista de la carpeta se vuelve a leer como mucho cada tanto
 
@@ -389,6 +390,26 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     def _count_file(self) -> Path:
         return LOG_DIR / SEARCH_COUNT_FILE
+
+    def _kind_file(self) -> Path:
+        return LOG_DIR / KIND_FILE
+
+    def last_kind(self) -> str:
+        """Con qué arranca «▶ Ver esta carpeta»: lo último que se eligió con ▼ (solo fotos si nunca)."""
+        try:
+            got = self._kind_file().read_text("utf-8").strip()
+        except OSError:
+            return "photos"
+        return got if got in MODES else "photos"
+
+    def set_last_kind(self, kind: str) -> None:
+        if kind not in MODES:
+            return
+        try:
+            self._kind_file().parent.mkdir(parents=True, exist_ok=True)
+            self._kind_file().write_text(f"{kind}\n", "utf-8")
+        except OSError as exc:
+            log.warning("Fotos: no pude guardar qué se mira (%s)", exc)
 
     def search_results(self) -> int:
         """Cuántas fotos muestra una búsqueda por texto: lo último elegido (en Buscar, o en el celular) o, si nunca se

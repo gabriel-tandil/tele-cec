@@ -1107,27 +1107,29 @@ class MenuMixin:
             spread = act.shuffle or (photos + videos > here if counts else bool(subfolders))
             order = (activities_mod.photos.ORDER_NAMES[act.order] if act.order  # el elegido con 2
                      else "al azar" if spread else "")
-            if photos and has:  # ya se recorrió: cuántas fotos hay en total (con las subcarpetas)
-                items[-1]["sub"] = " · ".join([_plural(photos, act.unit)]
-                                              + ([_plural(len(subfolders), ("subcarpeta", "subcarpetas"))]
-                                                 if subfolders else []) + ([order] if order else []))
-            elif has and order:
-                items[-1]["sub"] += " · " + order
+            # Una sola fila: fotos, fotos y videos o solo videos se eligen mientras se mira, con ▼ (arranca con lo
+            # último que se eligió así).
+            names = activities_mod.photos.MODE_NAMES
+            modes = activities_mod.photos.MODES
+            kind = act.last_kind()
+            if kind == "videos" and no_videos:
+                kind = "photos"   # no hay videos: solo fotos
+            elif kind == "photos" and not has and not no_videos:
+                kind = "mixed"    # solo hay videos
+            first = items[-1]
+            first.update(name="▶ Ver esta carpeta", enabled=not nothing, mode=None if kind == "photos" else kind)
             if nothing:
-                mixed = "No hay fotos ni videos en esta carpeta"
-            elif photos is not None and videos is not None:
-                mixed = f"{_plural(photos, act.unit)} y {_plural(videos, vunit)}, {order or 'intercalados por fecha'}"
+                first["sub"] = "No hay fotos ni videos en esta carpeta"
             else:
-                mixed = f"las fotos y los videos, {order or 'intercalados por fecha'}"
-            items.append({"kind": "play", "mode": "mixed", "path": str(path), "name": "▶ Fotos y videos",
-                          "icon": "media-playback-start", "enabled": not nothing, "current": False, "sub": mixed})
-            videos_here = 0 if no_videos else len(activities_mod.list_media(path, activities_mod.VIDEO_EXT, None))
-            items.append({"kind": "play", "mode": "videos", "path": str(path), "name": "▶ Solo los videos",
-                          "icon": "media-playback-start", "enabled": not no_videos, "current": False,
-                          "sub": "No hay videos en esta carpeta" if no_videos
-                          else " · ".join(x for x in (_plural(videos, vunit) if videos
-                                                      else _contents_text(videos_here, len(subfolders), vunit)
-                                                      or "con sus subcarpetas", order) if x)})
+                if photos is not None and videos is not None:  # ya se recorrió: con las subcarpetas
+                    what = _count_text(photos, videos, act.unit)
+                else:  # sin recorrer: las de acá
+                    what = _count_text(len(files), max(0, here - len(files)), act.unit)
+                if subfolders:
+                    what = " · ".join(x for x in (what, _plural(len(subfolders), ("subcarpeta", "subcarpetas"))) if x)
+                others = " → ".join(names[m] for m in modes[modes.index(kind) + 1:] + modes[:modes.index(kind)])
+                first["sub"] = " · ".join(x for x in (what, order) if x) + (
+                    f" · arranca con {names[kind]} (▼ mientras mirás: {others})")
         if isinstance(act, activities_mod.PhotosActivity) and path in act.roots():
             today_item = _today_item(act, path)
             if today_item is not None:

@@ -1496,13 +1496,30 @@ async def main() -> int:
             d.mkdir(parents=True)
         (fdirs["solo-video"] / "v.mp4").write_bytes(b"")
         (fdirs["fotos"] / "a.jpg").write_bytes(b"")
-        for k, want in (("vacia", [False, False, False]), ("solo-video", [False, True, True]),
-                        ("fotos", [True, True, False])):
+        for k, want in (("vacia", (False, None)), ("solo-video", (True, "mixed")), ("fotos", (True, None))):
             _, its = ctl._picker_entries("fotos", fdirs[k])
-            got = [it["enabled"] for it in its if it["kind"] == "play"]
-            check(got == want, f"{k}: Ver las fotos / Fotos y videos / Solo los videos habilitadas = {got}")
+            plays = [it for it in its if it["kind"] == "play"]
+            got = (plays[0]["enabled"], plays[0].get("mode"))
+            check(len(plays) == 1 and plays[0]["name"] == "▶ Ver esta carpeta" and got == want
+                  and (k == "vacia" or "▼ mientras mirás" in plays[0]["sub"]),
+                  f"{k}: una sola fila «▶ Ver esta carpeta» (y con qué arranca) = {got} · {plays[0]['sub']}")
+        fphoto = ctl.activities["fotos"]
+        real_kind = fphoto._kind_file
+        fphoto._kind_file = lambda: tmp / "cache" / "fotos-modo-prueba"  # type: ignore[method-assign]
+        try:
+            fphoto.set_last_kind("videos")
+            _, its = ctl._picker_entries("fotos", fdirs["solo-video"])
+            first = next(it for it in its if it["kind"] == "play")
+            check(first.get("mode") == "videos" and "arranca con solo videos" in first["sub"],
+                  f"arranca con lo último elegido con ▼: {first}")
+            _, its = ctl._picker_entries("fotos", fdirs["fotos"])
+            first = next(it for it in its if it["kind"] == "play")
+            check(first.get("mode") is None and "arranca con solo fotos" in first["sub"],
+                  f"…salvo que no haya videos (entonces solo fotos): {first.get('mode')}")
+        finally:
+            fphoto._kind_file = real_kind  # type: ignore[method-assign]
         _, its = ctl._picker_entries("fotos", fdirs["vacia"])
-        check(its[1]["sub"] == "No hay fotos ni videos en esta carpeta", f"y dice por qué: {its[1]['sub']}")
+        check(its[0]["sub"] == "No hay fotos ni videos en esta carpeta", f"y dice por qué: {its[0]['sub']}")
         (fdirs["fotos"] / "2016").mkdir()
         orig_counts = fotos.counts
         fotos.counts = lambda folder: (49403, 2016)  # type: ignore[method-assign]  # ya recorrida
@@ -1511,15 +1528,15 @@ async def main() -> int:
         finally:
             fotos.counts = orig_counts  # type: ignore[method-assign]
         subs = [it["sub"] for it in its if it["kind"] == "play"]
-        check(subs == ["49.403 fotos · 1 subcarpeta · al azar", "49.403 fotos y 2.016 videos, al azar",
-                       "2.016 videos · al azar"],
-              f"ya recorrida, con subcarpetas: cuántas fotos y videos hay (no «(2016)», que parece un año), al azar: {subs}")
+        check(subs[0] == "49.403 fotos y 2.016 videos · 1 subcarpeta · al azar · arranca con solo fotos "
+                         "(▼ mientras mirás: fotos y videos → solo videos)",
+              f"ya recorrida, con subcarpetas: cuántas fotos y videos hay, al azar, y que ▼ cambia: {subs[0]}")
         _, its = ctl._picker_entries("fotos", fdirs["fotos"])
-        check(its[1]["sub"] == "las fotos y los videos, al azar" and its[0]["sub"] == "1 foto y 1 subcarpeta · al azar",
-              f"sin recorrer todavía: {[it['sub'] for it in its[:2]]}")
+        check(its[0]["sub"].startswith("1 foto · 1 subcarpeta · al azar · arranca con solo fotos"),
+              f"sin recorrer todavía: {its[0]['sub']}")
         _, its = ctl._picker_entries("fotos", fdirs["solo-video"])
-        check(its[1]["sub"] == "las fotos y los videos, intercalados por fecha",
-              f"sin subcarpetas: en orden (intercalados por fecha): {its[1]['sub']}")
+        check(its[0]["sub"].startswith("1 video · arranca con fotos y videos"),
+              f"sin subcarpetas, solo un video: {its[0]['sub']}")
 
     print("app:<actividad> (para ponerla en un color)")
     await ctl.run_action("app:tidal")
@@ -3608,7 +3625,7 @@ echo '</mame>'
         row = next((i for i in its if i.get("mode") == "today"), None)
         check(row is not None and row["name"] == "▶ Un día como hoy" and row["enabled"]
               and row["sub"] == "15 de noviembre: 4 fotos y 1 video de 2009, 2014 y 2017"
-              and its.index(row) == 3 and its[4].get("mode") == "favorites" and its[5]["kind"] == "dates",
+              and its.index(row) == 1 and its[2].get("mode") == "favorites" and its[3]["kind"] == "dates",
               f"en la carpeta de Fotos, después de los modos: «Un día como hoy» (y «Favoritas») con cuántas y de qué "
               f"años: {row}")
         _, its = ctl._picker_entries("fotos", hoy / "2014")
