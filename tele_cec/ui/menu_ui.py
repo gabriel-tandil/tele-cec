@@ -506,7 +506,7 @@ class Panel:
                 self.levels[i] = (bar, pct, badge, row)
                 self._set_level(i, it)
             if it.get("action"):
-                chip = Gtk.Label(label=str(it["action"]) + " ▸")
+                chip = Gtk.Label(label=str(it["action"]) + ("" if str(it["action"]).endswith("…") else " ▸"))
                 chip.get_style_context().add_class("chip")
                 chip.set_valign(Gtk.Align.CENTER)
                 row.pack_end(chip, False, False, 0)

@@ -475,7 +475,7 @@ function row(item, onTap, opts = {}) {
   if (item.sub) tx.appendChild(el("div", "sub", item.sub));
   r.appendChild(tx);
   if (opts.chip) {
-    const c = el("span", "chip", opts.chip + " ▸");
+    const c = el("span", "chip", opts.chip.endsWith("…") ? opts.chip : opts.chip + " ▸");
     c.addEventListener("click", (ev) => { ev.stopPropagation(); buzz(); opts.onChip(); });
     r.appendChild(c);
   } else if (opts.more) {

@@ -468,7 +468,9 @@ class MenuMixin:
                 "current": ident == cur}
         if self._menu_columns > 1 and isinstance(act, (activities_mod.MediaActivity,
                                                        activities_mod.AndroidActivity)):
-            item["action"] = "Conectar" if isinstance(act, activities_mod.AndroidActivity) else "Carpetas"
+            item["action"] = ("Conectar" if isinstance(act, activities_mod.AndroidActivity)
+                              else "Más…" if isinstance(act, activities_mod.PhotosActivity)  # carpetas, fechas, buscar…
+                              else "Carpetas")
         elif self._menu_columns > 1 and isinstance(act, activities_mod.RadioActivity) and len(act.stations) > 1:
             item["action"] = "Radios"  # OK pone la última que sonó; el botoncito, la lista para elegir otra
         elif self._menu_columns > 1 and isinstance(act, activities_mod.WebActivity) and act.bookmarks:

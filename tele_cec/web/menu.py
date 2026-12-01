@@ -63,6 +63,8 @@ class MenuWeb:
         """El botoncito de la fila: (qué abre, cómo se llama)."""
         if isinstance(act, activities_mod.MusicActivity) and not act.command:
             return "music", "Explorar"   # artistas, discos, temas (y las carpetas)
+        if isinstance(act, activities_mod.PhotosActivity):
+            return "folders", "Más…"   # carpetas, fechas, buscar, mapa, viajes
         if isinstance(act, activities_mod.MediaActivity):
             return "folders", "Carpetas"
         if isinstance(act, activities_mod.MameActivity):
