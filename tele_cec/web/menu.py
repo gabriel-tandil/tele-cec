@@ -23,6 +23,7 @@ from .. import apps as activities_mod
 from ..apps import mapview, photodates, photomap
 from ..apps import photosearch as photosearch_mod
 from ..system.procs import LOG_DIR
+from . import themeicons
 
 if TYPE_CHECKING:
     from ..controller import Controller
@@ -33,8 +34,11 @@ MENU_TTL_S = 6.0          # source() mira carpetas (pueden estar en la red): no 
 
 
 def icon_url(icon: str) -> str:
+    """El ícono que muestra la TV, para el celular: un SVG propio o uno del tema del sistema (carpeta, play…)."""
     icon = str(icon or "")
-    return f"/icons/{icon}" if icon.endswith(".svg") and (ICONS / icon).is_file() else ""
+    if icon.endswith(".svg"):
+        return f"/icons/{icon}" if (ICONS / icon).is_file() else ""
+    return themeicons.url(icon) if icon.isascii() else ""
 
 
 PHOTO_PREVIEW = 150   # cuántas miniaturas manda al celular un filtro de Fotos
@@ -185,6 +189,7 @@ class MenuWeb:
         return {"title": title, "app": ident, "path": str(path) if path else "",
                 "favs": isinstance(act, activities_mod.VideosActivity) and not act.command,  # ★ en cada video
                 "items": [{"kind": it["kind"], "path": it["path"], "name": it["name"],
+                           "icon": icon_url(it.get("icon", "")),  # el mismo de la TV (carpeta de colores, etc.)
                            "sub": it.get("sub", "").split(" · OK para elegir")[0],  # (en el celular se toca)
                            "enabled": bool(it.get("enabled", True)), "mode": it.get("mode") or "",
                            # Seguir viendo: dónde quedó (y si la fila ya es «Seguir viendo», que no pregunta)

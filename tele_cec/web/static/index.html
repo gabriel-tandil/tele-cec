@@ -467,7 +467,10 @@ async function get(path) {
 // ---------------------------------------------------------------- filas, como en el panel de la TV
 function icon(item, round) {
   const ic = el("div", "ic" + (round ? " round" : ""));
-  if (item.icon) { const img = el("img"); img.src = item.icon; img.alt = ""; ic.appendChild(img); }
+  if (item.icon) {
+    const img = el("img"); img.src = item.icon; img.alt = ""; ic.appendChild(img);
+    if (item.glyph) img.onerror = () => img.replaceWith(svg(item.glyph));  // si la Pi no lo tiene, el dibujo propio
+  }
   else if (item.img) ic.style.backgroundImage = `url("${item.img}")`;
   else if (item.glyph) ic.appendChild(svg(item.glyph));
   else ic.textContent = (item.name || item.title || "?").slice(0, 1);
@@ -1093,7 +1096,7 @@ function tripsPage(app, root) {
       if (!r.items.length) { body.replaceChildren(note("Todavía no se encontraron viajes: hacen falta fotos con GPS y con fecha lejos de casa")); return; }
       const rows = el("div", "rows");
       r.items.forEach((t) => {
-        rows.appendChild(row({name: t.name, sub: t.sub, glyph: "plane"}, async () => {
+        rows.appendChild(row({name: t.name, sub: t.sub, icon: "/icons/viajes.svg", glyph: "plane"}, async () => {
           const x = await openApp(app, {folder: root, mode: t.mode});
           if (x.ok) back();
         }, {badges: false}));
@@ -1139,7 +1142,7 @@ function folderPage(app, path, atDefault) {
       const rows = el("div", "rows");
       const shown = [];  // [fila, texto para filtrar]
       r.items.forEach((f) => {
-        const it = {name: f.fav ? f.name.replace(/^★ /, "") : f.name, sub: f.sub, enabled: f.enabled,
+        const it = {name: f.fav ? f.name.replace(/^★ /, "") : f.name, sub: f.sub, enabled: f.enabled, icon: f.icon,
                     glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "photomap" ? "map" : f.kind === "trips" ? "plane" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
         rows.appendChild(row(it, () => {
           if (f.kind === "dir") show(folderPage(app, f.path));

@@ -41,7 +41,7 @@ from ..keys import parse_key
 from ..system import audio, keyboard
 from ..system.procs import LOG_DIR
 from ..ui import help as help_mod
-from . import nowplaying
+from . import nowplaying, themeicons
 from .menu import MenuWeb
 from .music import LocalMusicWeb
 from .tidal import TidalWeb
@@ -296,6 +296,8 @@ class WebRemote:
                 return 200, art[0], art[1], {"Cache-Control": "max-age=86400"}
             if path in ("/", "/index.html"):
                 return _static("index.html", no_cache=True)
+            if path.startswith("/icons/tema/"):  # los del tema del sistema (carpeta, play…), como en la TV
+                return _theme_icon(path[len("/icons/tema/"):])
             if path.startswith("/icons/"):
                 return _icon(path[len("/icons/"):])
             name = path.lstrip("/")
@@ -1037,6 +1039,15 @@ def _icon(name: str) -> tuple[int, bytes, str, dict[str, str]]:
     if not path.is_file():
         return 404, b"", "text/plain", {}
     return 200, path.read_bytes(), "image/svg+xml", {"Cache-Control": "max-age=86400"}
+
+
+def _theme_icon(name: str) -> tuple[int, bytes, str, dict[str, str]]:
+    """Un ícono del tema de íconos del sistema, solo por nombre (themeicons.find valida el nombre)."""
+    path = themeicons.find(name)
+    if path is None:
+        return 404, b"", "text/plain", {}
+    kind = "image/svg+xml" if path.suffix == ".svg" else "image/png"
+    return 200, path.read_bytes(), kind, {"Cache-Control": "max-age=86400"}
 
 
 def _detail(o: audio.Output) -> str:
