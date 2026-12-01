@@ -519,9 +519,11 @@ async def main() -> int:
     check(all(server.allowed_client(h) for h in ("192.168.0.50", "10.1.2.3", "127.0.0.1", "::1", "fe80::1%wlan0",
                                                  "::ffff:192.168.0.9")),
           "la red de la casa (privadas, loopback, link-local)")
-    check(not any(server.allowed_client(h) for h in ("8.8.8.8", "2800:810::1", "basura")), "internet no")
+    check(all(server.allowed_client(h) for h in ("100.101.2.3", "fd7a:115c:a1e0::1")), "Tailscale (100.64.0.0/10)")
+    check(not any(server.allowed_client(h) for h in ("8.8.8.8", "2800:810::1", "basura", "100.128.0.1")),
+          "internet no")
     check(all(server.allowed_host(h) for h in ("raspberrypi.local:8765", "192.168.1.50:8765", "raspberrypi",
-                                               "[fe80::1]:8765", "localhost:8765")),
+                                               "[fe80::1]:8765", "localhost:8765", "pi.tail1234.ts.net:8765")),
           "nombres de la casa: .local, IP, el nombre de la Pi")
     check(not any(server.allowed_host(h) for h in ("evil.example.com:8765", "", "x.attacker.net")),
           "un dominio de internet que apunte a la Pi (DNS rebinding): no")

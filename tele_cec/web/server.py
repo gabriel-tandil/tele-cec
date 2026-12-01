@@ -83,6 +83,10 @@ KEYS = {"UP", "DOWN", "LEFT", "RIGHT", "SELECT", "EXIT", "CONTENTS_MENU", "HELP"
         "FAST_FORWARD", "CLEAR", "CHANNEL_UP", "CHANNEL_DOWN", "SUB_PICTURE"} | {f"NUMBER{i}" for i in range(10)}
 
 
+# Las VPN de la casa: Tailscale usa 100.64.0.0/10 (no cuenta como privada) y fd7a:115c:a1e0::/48.
+VPN_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+
+
 def allowed_host(host: str) -> bool:
     """El nombre con el que se pidió la página: una IP, un nombre .local, localhost o un nombre sin puntos (el de la
     Pi en la red). Un dominio de internet que apunte a la Pi (DNS rebinding) no."""
@@ -98,7 +102,7 @@ def allowed_host(host: str) -> bool:
         return True
     except ValueError:
         pass
-    return name == "localhost" or name.endswith((".local", ".lan", ".home", ".internal")) or "." not in name
+    return name == "localhost" or name.endswith((".local", ".lan", ".home", ".internal", ".ts.net")) or "." not in name
 
 
 def allowed_client(host: str) -> bool:
@@ -108,7 +112,7 @@ def allowed_client(host: str) -> bool:
         return False
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return ip.is_private or ip.is_loopback or ip.is_link_local
+    return ip.is_private or ip.is_loopback or ip.is_link_local or any(ip in net for net in VPN_NETS)
 
 
 class WebRemote:
