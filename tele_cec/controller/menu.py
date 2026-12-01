@@ -2155,25 +2155,28 @@ class MenuMixin:
                           "icon": "viajes.svg", "enabled": True, "current": False, "clear": True,
                           "sub": "Volver a " + (base.replace(days=None, trip="").name() if not base.replace(
                               days=None, trip="").empty else "toda la carpeta")})
+        done, total = await asyncio.to_thread(lambda: photoplaces.places().coverage(act.mode_files(root, "mixed")))
+        reading = "" if done >= total else f" · todavía se está leyendo dónde se sacó cada foto ({100 * done // max(1, total)} %)"
+        for place, n in hidden:  # lo oculto, arriba de todo: OK lo vuelve a mostrar
+            items.append({"kind": "play", "path": str(root), "name": f"Mostrar otra vez: {place}", "icon": "viajes.svg",
+                          "enabled": True, "current": False, "unhide": place,
+                          "sub": f"Oculto ({_trips_word(n)}) · OK para volver a mostrarlo"})
         for r in rows:
             items.append({"kind": "play", "path": str(root), "name": r["name"], "sub": r["sub"],
                           "icon": "viajes.svg", "enabled": True, "current": base.days == (r["first"], r["last"]),
                           "trip": r})
-        for place, n in hidden:  # lo oculto, al final: OK lo vuelve a mostrar
-            items.append({"kind": "play", "path": str(root), "name": f"Mostrar otra vez: {place}", "icon": "viajes.svg",
-                          "enabled": True, "current": False, "unhide": place,
-                          "sub": f"Oculto ({_trips_word(n)}) · OK para volver a mostrarlo"})
-        done, total = await asyncio.to_thread(lambda: photoplaces.places().coverage(act.mode_files(root, "mixed")))
-        reading = "" if done >= total else f" · todavía se está leyendo dónde se sacó cada foto ({100 * done // max(1, total)} %)"
         if not rows and hidden:
-            items.insert(0, {"kind": "empty", "path": str(root), "name": "Todos los viajes están ocultos",
-                             "icon": "viajes.svg", "enabled": False, "current": False, "sub": "Abajo se vuelven a mostrar"})
+            items.append({"kind": "empty", "path": str(root), "name": "Todos los viajes están ocultos",
+                          "icon": "viajes.svg", "enabled": False, "current": False, "sub": "Arriba se vuelven a mostrar"})
         elif not rows:
             items.append({"kind": "empty", "path": str(root), "name": "Todavía no se encontraron viajes", "icon": "viajes.svg",
                           "enabled": False, "current": False,
                           "sub": "Hacen falta fotos con GPS y con fecha lejos de casa" + reading})
         st["items"] = items
-        sel = max(0, min(len(items) - 1, sel_at)) if (sel_at := st.pop("keep_sel", 0)) else 0
+        # resaltado: el viaje en el que se estaba (después de ocultar o mostrar), si no el primero (o «✕ Sin el viaje»)
+        trip_at = [i for i, it in enumerate(items) if it.get("trip")]
+        keep = st.pop("keep_trip", None)
+        sel = 0 if (keep is None and base.days) or not trip_at else trip_at[min(keep or 0, len(trip_at) - 1)]
         self._menu_items, self._menu_sel = items, sel
         ocultos = f" · {len(hidden)} lugar{'es' if len(hidden) != 1 else ''} oculto{'s' if len(hidden) != 1 else ''}" if hidden else ""
         title = f"Fotos · Viajes ({len(rows)})" + ocultos + (f" · con {' · '.join(base.parts_text(kind=True))}"
@@ -2191,7 +2194,7 @@ class MenuMixin:
             act = self.activities["fotos"]
             place = item["trip"]["place"]
             if await asyncio.to_thread(act.set_place_hidden, place, True):
-                await self._trips_refresh(f"Se ocultaron los viajes a {place} (están al final de la lista)")
+                await self._trips_refresh(f"Se ocultaron los viajes a {place} (arriba se pueden volver a mostrar)")
             else:
                 await self.overlay.toast("No se pudo ocultar", 3000)
             return
@@ -2240,7 +2243,8 @@ class MenuMixin:
         entries = await asyncio.to_thread(act.trip_list, st["root"])  # ya armada: no tarda
         if self._menu_mode != "trips" or self._trips is not st:
             return
-        st["keep_sel"] = self._menu_sel
+        items = st.get("items") or []
+        st["keep_trip"] = sum(1 for it in items[:self._menu_sel] if it.get("trip"))
         await self._trips_render(act, entries)
         await self.overlay.toast(msg, 3500)
 

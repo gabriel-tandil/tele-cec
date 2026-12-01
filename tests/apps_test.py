@@ -4872,13 +4872,14 @@ echo '</mame>'
         check(len(ov.items) == 3 and "Rojo ocultar" in ov.hint, f"tres viajes y cómo ocultar: {ov.hint}")
         await ctl.a_menu("delete")
         names_h = [it["name"] for it in ov.items]
-        check(pd.hidden_places() == ["Mar del Plata"] and names_h[0] == "▶ Bariloche, noviembre de 2020"
-              and names_h[-1] == "Mostrar otra vez: Mar del Plata" and len(names_h) == 2
-              and "2 viajes" in ov.items[-1]["sub"] and "1 lugar oculto" in ov.title,
-              f"Rojo oculta los dos de Mar del Plata y avisa al final: {names_h} · {ov.title}")
-        ctl._menu_sel = len(ov.items) - 1
+        check(pd.hidden_places() == ["Mar del Plata"] and names_h[1] == "▶ Bariloche, noviembre de 2020"
+              and names_h[0] == "Mostrar otra vez: Mar del Plata" and len(names_h) == 2
+              and "2 viajes" in ov.items[0]["sub"] and "1 lugar oculto" in ov.title and ctl._menu_sel == 1,
+              f"Rojo oculta los dos de Mar del Plata y lo dice arriba (resaltado, el viaje): {names_h} · {ov.title}")
+        ctl._menu_sel = 0
         await ctl.a_menu("ok")
-        check(pd.hidden_places() == [] and len(ov.items) == 3, f"OK en «Mostrar otra vez» los devuelve: {ov.items}")
+        check(pd.hidden_places() == [] and len(ov.items) == 3 and ov.items[ctl._menu_sel].get("trip"),
+              f"OK en «Mostrar otra vez» los devuelve: {ov.items}")
         await ov.hide()
     finally:
         pd.trip_list = real_tl  # type: ignore[method-assign]
