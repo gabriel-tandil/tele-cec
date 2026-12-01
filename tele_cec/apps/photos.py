@@ -827,6 +827,11 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     def backend(self) -> str:
         return "mpv" if self.use_mpv(self.mode) else "feh"
 
+    def backdrop(self) -> bool:
+        """Con mpv: al pasar de una foto a un video (o al revés) cambia de salida y su ventana se cierra y se vuelve
+        a abrir; sin el fondo negro se veía un instante el fondo de escritorio."""
+        return not self.command and self.backend == "mpv"
+
     def reset_view(self) -> None:
         self.paused = False         # la presentación, según lo que le mandamos (feh arranca andando)
         self.zoom = 0               # pasos de zoom sobre la foto ajustada a la pantalla (0 = sin zoom)

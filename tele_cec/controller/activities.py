@@ -112,6 +112,7 @@ class ActivitiesMixin:
             self._switching = False
             self._switch_until = time.monotonic() + 3
             await self.overlay.hide()
+            await self.sync_backdrop()
         if show_menu or (self.current_app() is None and not self.page):
             if not await self.screen_restore(ident):  # la pantalla del menú desde la que se abrió (o el menú)
                 await self.menu_open()
@@ -199,6 +200,7 @@ class ActivitiesMixin:
         finally:
             self._switching = outer
             self._switch_until = 0.0 if want == "netflix" else time.monotonic() + 5
+            await self.sync_backdrop()
         if not ok:
             log.warning("No pude abrir %s", act.name)
         return ok
@@ -350,6 +352,7 @@ class ActivitiesMixin:
             await asyncio.sleep(WATCH_EVERY_S)
             try:
                 self._rewatch()
+                await self.sync_backdrop()
                 gone = self._left_alone()
                 if gone is None:
                     continue
@@ -361,6 +364,14 @@ class ActivitiesMixin:
                 raise
             except Exception:  # noqa: BLE001
                 log.exception("Error vigilando las apps abiertas")
+
+    async def sync_backdrop(self) -> None:
+        """El fondo negro detrás de las apps (ver Activity.backdrop): prendido mientras haya una abierta que lo pida."""
+        want = any(act.backdrop() and act.running() for act in self.activities.values())
+        try:
+            await self.overlay.backdrop(want)
+        except Exception:  # noqa: BLE001
+            log.exception("No pude %s el fondo negro", "poner" if want else "sacar")
 
     def _rewatch(self) -> None:
         """Fotos y Radio escuchan los avisos de su mpv (qué foto se ve, qué tema sale). Si el servicio se reinició con

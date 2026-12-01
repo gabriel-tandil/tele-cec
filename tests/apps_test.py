@@ -279,6 +279,14 @@ class FakeOverlay:
         self.log.append(f"ov:badge:{index}:{text}")
         return True
 
+    backdrop_on = False
+
+    async def backdrop(self, on: bool) -> bool:
+        if on != self.backdrop_on:
+            self.log.append(f"ov:backdrop:{'on' if on else 'off'}")
+        self.backdrop_on = on
+        return True
+
     async def busy(self, text: str) -> bool:
         self.busy_on = True
         self.log.append(f"ov:busy:{text}")
@@ -2720,6 +2728,9 @@ async def main() -> int:
     await ctl.run_action("app:tidal")
     await ctl.switch_to("fotos", tmp / "pick" / "media" / "usuario" / "USB")
     check(ctl.current_app() == "fotos" and ctl.music.running(), "fotos en pantalla con música de fondo")
+    fotos_act = ctl.activities["fotos"]
+    check(ctl.overlay.backdrop_on == fotos_act.backdrop(),
+          f"fondo negro detrás de Fotos solo con mpv (backend {fotos_act.backend}): {ctl.overlay.backdrop_on}")
     sent.clear()
     start = len(log)
     await rp.sleep("prueba")
@@ -2870,6 +2881,23 @@ async def main() -> int:
         kov.on_message(m)
     check(got == [NAME_TO_CODE["UP"], "suelta", NAME_TO_CODE["SELECT"], NAME_TO_CODE["NUMBER3"]],
           f"las teclas del panel llegan como las del control: {got}")
+
+    print("Fondo negro detrás de Fotos")
+    bov = Overlay()
+    bsent: list = []
+
+    async def fake_send(msg):
+        bsent.append(msg)
+        return True
+    bov.send = fake_send  # type: ignore[method-assign]
+    bov.running = lambda: True  # type: ignore[method-assign]
+    for on in (True, True, False, False):
+        await bov.backdrop(on)
+    check(bsent == [{"op": "backdrop", "on": True}, {"op": "backdrop", "on": False}],
+          f"solo se manda cuando cambia: {bsent}")
+    bov.on_ready({"ready": True})
+    await bov.backdrop(False)
+    check(bsent[-1:] == [{"op": "backdrop", "on": False}], "un panel nuevo (se cayó y volvió) recibe la orden de nuevo")
     try:
         from tele_cec.ui import menu_ui
         from gi.repository import Gdk

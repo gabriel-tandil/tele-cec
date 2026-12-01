@@ -66,6 +66,11 @@ class MpvMediaActivity(MediaActivity):
             return super().pids(fresh)
         return mpv_pids(self.mpv.socket_path, fresh)
 
+    def backdrop(self) -> bool:
+        """Videos de distintos formatos en la misma carpeta (H.264 por hardware, otros por el procesador): mpv cambia
+        de salida entre uno y otro (ver Activity.backdrop)."""
+        return not self.command
+
     def playlist_file(self) -> Path:
         return LOG_DIR / f"{self.id}-mpv.lst"
 

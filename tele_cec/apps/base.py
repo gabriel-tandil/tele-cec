@@ -71,6 +71,11 @@ class Activity:
     def unavailable_text(self) -> str:
         return f"{self.name} no tiene contenido"
 
+    def backdrop(self) -> bool:
+        """Mientras está abierta, un fondo negro detrás (en vez del fondo de escritorio): para las que cierran y
+        vuelven a abrir su ventana al pasar de un archivo a otro (mpv al cambiar de salida de video)."""
+        return False
+
 
 # ---------------------------------------------------------------- procesos
 class ProcActivity(Activity):

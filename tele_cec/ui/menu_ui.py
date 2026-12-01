@@ -8,6 +8,7 @@ Lo lanza el servicio (ui/overlay.py) y queda abierto y oculto. Recibe órdenes e
     {"op": "busy", "text": "Abriendo Videos…"}
     {"op": "toast", "text": "Sin videos", "ms": 2000}
     {"op": "hide"}
+    {"op": "backdrop", "on": true}   (el fondo negro detrás de las apps, ver Panel._backdrop)
     {"op": "quit"}
 
 Al arrancar escribe en stdout {"ready": true, "layer_shell": …}. Si stdin se cierra (el servicio terminó),
@@ -116,6 +117,7 @@ def _css(font: int) -> bytes:
         return f"{max(1, round(font * f))}px"
     return f"""
     window, .root {{ background-color: transparent; }}
+    window.fondo {{ background-color: #000000; }}
     .panel {{
         background-color: rgba(18, 18, 22, 0.94);
         border: 2px solid rgba(255, 255, 255, 0.10);
@@ -209,6 +211,7 @@ class Panel:
         self._hint = DEFAULT_HINT
         self._toast_id = 0
         self._msg_id = 0
+        self._fondo: Gtk.Window | None = None   # el fondo negro detrás de las apps (ver _backdrop)
 
         provider = Gtk.CssProvider()
         provider.load_from_data(_css(self.font))
@@ -399,13 +402,7 @@ class Panel:
     # ------------------------------------------------------------ armado
     def _pass_through_mouse(self, *_a) -> None:
         """Que el puntero atraviese el panel (no tapa clics de la app de abajo)."""
-        try:
-            import cairo  # noqa: PLC0415
-            gdk_win = self.win.get_window()
-            if gdk_win is not None:
-                gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
-        except Exception:  # noqa: BLE001  (sin python3-cairo no pasa nada)
-            pass
+        self._pass_through_mouse_of(self.win)
 
     def _icon(self, icon: str, name: str) -> Gtk.Widget:
         """Un archivo (SVG/PNG; sin carpeta = de tele_cec/icons), un ícono del tema, un emoji o la inicial."""
@@ -830,9 +827,60 @@ class Panel:
         elif op == "hide":
             self._toast_id += 1
             self._hide()
+        elif op == "backdrop":
+            self._backdrop(bool(msg.get("on")))
         elif op == "quit":
             Gtk.main_quit()
         return False  # para GLib.idle_add: una sola vez
+
+    def _backdrop(self, on: bool) -> None:
+        """Una capa negra a pantalla completa debajo de las ventanas y encima del fondo de escritorio.
+
+        En la Pi, mpv cambia de salida de video entre una foto y un video (tele_cec_vo.lua) y para eso cierra su
+        ventana y abre otra: en ese instante se veía el fondo de escritorio (un pestañeo). Con esta capa se ve negro.
+        Va en la capa BOTTOM de layer-shell (abajo de las ventanas comunes, arriba del fondo de escritorio), no toma
+        el teclado y el puntero la atraviesa. Sin layer-shell no hace nada (una ventana común quedaría encima)."""
+        if not self.layer_shell:
+            return
+        if self._fondo is None:
+            if not on:
+                return
+            win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+            win.set_title("tele-cec fondo")
+            win.set_decorated(False)
+            win.set_accept_focus(False)
+            win.set_focus_on_map(False)
+            win.set_skip_taskbar_hint(True)
+            win.set_skip_pager_hint(True)
+            GtkLayerShell.init_for_window(win)
+            GtkLayerShell.set_layer(win, GtkLayerShell.Layer.BOTTOM)
+            GtkLayerShell.set_namespace(win, "tele-cec-fondo")
+            for edge in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT,
+                         GtkLayerShell.Edge.RIGHT):
+                GtkLayerShell.set_anchor(win, edge, True)
+            GtkLayerShell.set_exclusive_zone(win, -1)  # toda la pantalla, también donde va el panel del escritorio
+            if hasattr(GtkLayerShell, "set_keyboard_mode"):
+                GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
+            else:
+                GtkLayerShell.set_keyboard_interactivity(win, False)
+            win.get_style_context().add_class("fondo")
+            win.connect("realize", self._pass_through_mouse_of)
+            self._fondo = win
+        if on:
+            self._fondo.show_all()
+        else:
+            self._fondo.hide()
+
+    @staticmethod
+    def _pass_through_mouse_of(win: Gtk.Window) -> None:
+        """Que el puntero atraviese la ventana."""
+        try:
+            import cairo  # noqa: PLC0415
+            gdk_win = win.get_window()
+            if gdk_win is not None:
+                gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
+        except Exception:  # noqa: BLE001  (sin python3-cairo no pasa nada)
+            pass
 
     def _toast(self, text: str, ms: int) -> None:
         if self.mode == "menu":

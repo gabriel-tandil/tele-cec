@@ -51,6 +51,7 @@ class Overlay(HelperProcess):
         return self.info.get("layer_shell") if self.info else None
 
     def on_ready(self, info: dict[str, Any]) -> None:
+        self._backdrop = None  # un panel nuevo arranca sin fondo: que se lo vuelva a pedir si hace falta
         log.info("Panel del menú listo (%s%s)", "layer-shell: encima de todo"
                  if info.get("layer_shell") else "sin layer-shell: ventana común siempre encima",
                  "; con el teclado mientras se ve el menú" if self.keyboard else "")
@@ -114,6 +115,20 @@ class Overlay(HelperProcess):
         if not self.running():
             return True
         return await self.send({"op": "hide"})
+
+    _backdrop: bool | None = None
+
+    async def backdrop(self, on: bool) -> bool:
+        """El fondo negro detrás de las apps (ver menu_ui.py, «backdrop»). Solo manda la orden si cambia."""
+        if on == self._backdrop:
+            return True
+        if not on and not self.running():
+            self._backdrop = False
+            return True
+        ok = await self.send({"op": "backdrop", "on": on})
+        if ok:
+            self._backdrop = on
+        return ok
 
 
 def available() -> tuple[bool, bool, str]:
