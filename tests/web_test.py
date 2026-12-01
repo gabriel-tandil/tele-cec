@@ -1299,7 +1299,7 @@ async def main() -> int:
         r = json.loads(body)
         rows = {it["id"]: it for it in r["items"]}
         check(list(rows) == ["netflix", "youtube", "tidal", "videos", "android", "_sound"]
-              and rows["videos"]["option"] == "folders" and rows["videos"]["chip"] == "Carpetas"
+              and rows["videos"]["option"] == "folders" and rows["videos"]["chip"] == "Más…"
               and rows["android"]["chip"] == "Conectar" and rows["tidal"]["chip"] == "Explorar"
               and rows["netflix"]["option"] == "search" and rows["tidal"]["current"]
               and rows["netflix"]["icon"] == "/icons/netflix.svg" and rows["_sound"]["sub"] == "TV (HDMI)",
@@ -1324,7 +1324,7 @@ async def main() -> int:
         rows = {it["id"]: it for it in json.loads(body)["items"]}
         g = rows.get("_group:local") or {}
         check(g.get("option") == "group" and [c["id"] for c in g.get("children", [])] == ["videos"]
-              and g["children"][0]["chip"] == "Carpetas" and g["current"] and "videos" not in rows,
+              and g["children"][0]["chip"] == "Más…" and g["current"] and "videos" not in rows,
               f"el grupo «Videos y música» va con sus actividades adentro (y la abierta marcada): {g}")
         ctl._menu_entries = plain_entries
         ctl.cur = "tidal"

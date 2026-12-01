@@ -3182,8 +3182,8 @@ echo '</mame>'
     check(grid[ctl._menu_sel] == "Ayuda", "▶ desde el botoncito: la otra columna")
     await ctl.run_action("menu:right")
     check(grid[ctl._menu_sel] == "Ayuda", "▶ en la última columna no hace nada")
-    check([it.get("action") for it in ctl.overlay.items] == [None, None, "Carpetas", "Más…", None, None],
-          f"Videos muestra el botoncito «Carpetas» y Fotos «Más…»: {[it.get('action') for it in ctl.overlay.items]}")
+    check([it.get("action") for it in ctl.overlay.items] == [None, None, "Más…", "Más…", None, None],
+          f"Videos y Fotos muestran el botoncito «Más…»: {[it.get('action') for it in ctl.overlay.items]}")
     await ctl.menu_open(grid.index("Videos"))
     out = await press("RIGHT")
     check(out == ["ov:select:2:chip"] and ctl._menu_chip, f"▶ sobre Videos enfoca su botoncito: {out}")
