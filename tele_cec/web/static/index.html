@@ -256,6 +256,8 @@
   .rside .fav svg.i { width: 26px; height: 26px; }
   .rside .fav.on { color: var(--star); }
   .rside .fav.off { opacity: .35; }
+  .rside .rk.nums { font-size: 17px; }
+  .rside .rk.nums.on { background: var(--sel-bg); color: var(--sel-text); }
   .rnums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .rnums[hidden] { display: none; }
   .rnums .rk { height: 40px; font-size: 18px; }
@@ -346,7 +348,6 @@
     <span class="lbl">Control remoto</span>
     <button id="rGet" hidden aria-label="Bajar la foto al celular" data-tip="Bajar al celular la foto o el video que se ve en la TV, para guardarlo o compartirlo"><svg class="i"><use href="#i-dl"/></svg></button>
     <button id="rType" hidden aria-label="Escribir en la TV" data-tip="Escribir en la TV con el teclado del celular"><svg class="i"><use href="#i-keyboard"/></svg></button>
-    <button id="rNums" aria-label="Números" aria-expanded="false" data-tip="Los números del control (en Fotos: 2 el orden, 3 fechas, 4 buscar, 8 el filtro arriba…)">123</button>
     <button id="rClose" aria-label="Cerrar el control" data-tip="Cerrar el control (el botoncito redondo lo vuelve a abrir)"><svg class="i"><use href="#i-down"/></svg></button>
   </div>
   <form class="rtext" id="rText" hidden autocomplete="off">
@@ -358,7 +359,7 @@
     <div class="rside">
       <button class="rk fav off" id="rFav" aria-label="Favoritos"><svg class="i"><use href="#i-star-o"/></svg></button>
       <span></span>
-      <button class="rk" data-key="NUMBER0" aria-label="Cero (en Tidal y en un video de Netflix: cambia lo que hacen las flechas)">0</button>
+      <button class="rk nums" id="rNums" aria-label="Números del control" aria-expanded="false" data-tip="Muestra u oculta los números del 1 al 9 y el 0 (en Fotos: 2 el orden, 3 fechas, 4 buscar, 8 el filtro arriba…)">123</button>
     </div>
     <div class="pad" id="rPad">
       <button class="rk sm" data-key="CONTENTS_MENU">Menú</button>
