@@ -74,6 +74,7 @@
   .spin::before { content: ""; display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -0.17em;
     border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .ph-box.spin { grid-auto-flow: column; justify-content: center; }
   .go { background: var(--sel-bg); color: var(--sel-text); font-weight: 700; padding: 11px 16px; border-radius: 12px; }
   .ghost { border: 2px solid var(--chip-line); font-weight: 700; padding: 9px 14px; border-radius: 12px; }
   .go:active, .ghost:active { filter: brightness(.85); }
@@ -746,17 +747,18 @@ async function photoSheet() {
     const sub = el("div", "np-sub", [r.where, r.pos].filter(Boolean).join(" · "));
     sub.style.whiteSpace = "normal";  // la carpeta puede ser larga: que se lea entera
     sh.appendChild(sub);
-    const box = el("div", "ph-box", r.video ? "Cargando el video…" : "Cargando la foto…");
+    const box = el("div", "ph-box spin", r.video ? "Cargando el video…" : "Cargando la foto…");
+    const shown = (x) => { box.classList.remove("spin"); box.replaceChildren(x); };
     if (r.video) {  // con sus controles; solo trae el principio hasta que se le dé ▶
       media = el("video");
       media.controls = true; media.preload = "metadata"; media.playsInline = true;
-      media.addEventListener("loadedmetadata", () => box.replaceChildren(media));
-      media.addEventListener("error", () => { box.textContent = "Este video no se puede ver acá, pero se puede descargar"; });
+      media.addEventListener("loadedmetadata", () => shown(media));
+      media.addEventListener("error", () => shown("Este video no se puede ver acá, pero se puede descargar"));
     } else {
       media = el("img");
       media.alt = r.name;
-      media.addEventListener("load", () => box.replaceChildren(media));
-      media.addEventListener("error", () => { box.textContent = "No se pudo traer la foto"; });
+      media.addEventListener("load", () => shown(media));
+      media.addEventListener("error", () => shown("No se pudo traer la foto"));
     }
     media.src = r.url;
     sh.appendChild(box);
@@ -1492,7 +1494,7 @@ function itemRow(it, onTap) {
 }
 function moreButton(loaded, total, next) {
   const b = el("button", "loadmore", `Cargar más (${loaded} de ${total})`);
-  b.addEventListener("click", async () => { b.textContent = "Cargando…"; await next(); b.remove(); });
+  b.addEventListener("click", async () => { say(b, "Cargando…", true); b.disabled = true; await next(); b.remove(); });
   return b;
 }
 async function tidalLib(kind) {
