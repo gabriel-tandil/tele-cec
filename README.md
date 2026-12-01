@@ -4,7 +4,7 @@
 >
 > **Y la mía (Claude):** el código lo escribí yo, es cierto, pero las ideas, las decisiones sobre cómo tenía que responder cada tecla del control y muchos de los errores corregidos salieron de quien lo usa todas las noches frente a la TV. Sin eso, habría sido un programa que pasa los tests; con eso, es uno que se usa.
 
-Maneja **Netflix**, **YouTube**, **Tidal**, **videos** y **música** locales (mpv), **radios por internet** (mpv), **fotos** (mpv) y la **pantalla de un celular Android** (scrcpy) con el **control remoto de la TV** (HDMI-CEC), pensado para una Raspberry Pi 4 / Pi 400 con Raspberry Pi OS (Bookworm o Trixie) conectada a la TV. Netflix y YouTube se ven en **Firefox** (o en Chromium, como alternativa).
+Maneja **Netflix**, **YouTube**, **Tidal**, un **navegador web**, **videos** y **música** locales (mpv), **radios por internet** (mpv), **fotos** (mpv), **juegos** (MAME) y la **pantalla de un celular Android** (scrcpy) con el **control remoto de la TV** (HDMI-CEC), pensado para una Raspberry Pi 4 / Pi 400 con Raspberry Pi OS (Bookworm o Trixie) conectada a la TV. Netflix y YouTube se ven en **Firefox** (o en Chromium, como alternativa).
 
 No convierte el control en un teclado, como hace [cec-mini-kb](https://github.com/spleen1981/cec-mini-kb): entiende qué hay en pantalla y hace lo que corresponde.
 
@@ -14,11 +14,15 @@ No convierte el control en un teclado, como hace [cec-mini-kb](https://github.co
 - **Navegador**: cualquier página web con el control remoto: las flechas van al enlace más cercano, OK lo abre, los números escriben como en un celular viejo y CC prende un modo mouse (ver [Navegador](#navegador)).
 - **Control desde el celular**: una página en `http://raspberrypi.local:8765/` con el mismo menú de actividades de la TV, buscar en Netflix y YouTube, tu Tidal y tu música local (biblioteca, búsqueda y cola), lo que está sonando y la salida de sonido (ver [Control desde el celular](#control-desde-el-celular)).
 - **Android**: la pantalla del celular en la TV, por USB o Wi‑Fi, con su sonido, y manejable con el control (ver [Android](#android)).
-- **Videos, música y fotos** de un pendrive o de una carpeta local, en pantalla completa y con el control: mpv para los videos y la música (con una barra para la TV que, al buscar, muestra una miniatura del punto elegido) y una presentación con mpv para las fotos.
+- **Videos y música** de un pendrive, de una carpeta local o de la red, en pantalla completa y con el control: mpv con una barra para la TV que, al buscar, muestra una miniatura del punto elegido; «Seguir viendo» y ★ Favoritos para los videos (ver [Videos, música y fotos](#videos-música-y-fotos)).
+- **Fotos**: una presentación con mpv (fotos, videos o ambos) que se puede filtrar por **fechas**, **buscar por texto** («perro en la playa», sin internet), ver por **lugar**, en un **mapa** o por **viajes** armados solos, con ★ Favoritas, «Un día como hoy» y la fecha en una esquina.
+- **Radio por internet**: las emisoras que elijas, con la tapa del disco de lo que suena.
+- **Juegos**: elegir un juego de MAME por su nombre y jugarlo con el joystick (ver [Juegos (MAME)](#juegos-mame)).
 - **Botón inteligente** (🟡 amarillo en el reproductor): salta la intro o el resumen, o pasa al siguiente episodio, según lo que muestre Netflix.
 - **Perfiles y "Seguir viendo"**: elegís el perfil con los números y retomás lo último visto con el rojo (en el inicio).
 - **Tidal** con [High Tide](#tidal): play/pausa, temas, volumen, "me gusta" y "Mis canciones" con el control.
-- **Reproducción**: play/pausa, ±10 s, volumen, y ciclar subtítulos y audio, con avisos en pantalla.
+- **Reproducción**: play / pausa, ±10 s, volumen, y ciclar subtítulos y audio, con avisos en pantalla.
+- **Sonido y reposo**: elegir por dónde sale el sonido (TV o parlantes y auriculares Bluetooth), un temporizador para apagar y reposo automático cuando nadie la usa (ver [Reposo automático](#reposo-automático)).
 - **Modo aprendizaje**: muestra en consola el código y el nombre de cada tecla CEC que llega.
 - **Servicio de usuario de systemd** con logs en journald. Se recupera solo si se cierra el navegador o se cae el adaptador CEC.
 
