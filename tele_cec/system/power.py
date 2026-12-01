@@ -269,7 +269,7 @@ class IdleShutdown:
         rc, out = await run_cmd(self.command, 30)
         if rc != 0:
             log.error("No pude apagar (%s): %s", " ".join(self.command), out.strip()[:200] or rc)
-            await self.ctl.toast("No pude apagar la Raspberry Pi (ver el log)", 4000)
+            await self.ctl.toast("No se pudo apagar la Raspberry Pi", 4000)
             self.last_activity = time.monotonic()  # no reintentar enseguida
             return False
         return True

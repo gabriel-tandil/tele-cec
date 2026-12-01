@@ -94,7 +94,7 @@ class ActivitiesMixin:
         show_menu, o si no quedó nada abierto."""
         act = self.activities.get(ident)
         if act is None:
-            return {"ok": False, "error": "esa app no existe"}
+            return {"ok": False, "error": "Esa app no existe"}
         if not act.running():
             return {"ok": True, "message": f"{act.name} ya estaba cerrado"}
         if self._switching:
@@ -125,7 +125,7 @@ class ActivitiesMixin:
             return
         r = await self.close_activity(ident, show_menu=True)
         if not r.get("ok"):
-            await self.toast(r.get("error") or "No pude cerrarla", 2000)
+            await self.toast(r.get("error") or "No se pudo cerrar", 2000)
 
     async def a_app(self, arg: str) -> None:
         """app:<actividad>: la abre (cerrando la actual) o, si ya está abierta, hace su on_reselect."""
@@ -236,7 +236,7 @@ class ActivitiesMixin:
                 ("Azul", "Qué foto es (otra vez: dónde se sacó)"),
                 ("8", "Mostrar u ocultar arriba el filtro y el orden")]
         await self.overlay.help("Fotos: empieza la presentación", rows, 0, "",
-                                "Atrás sale · Ayuda: todas las teclas · este cartel se va solo",
+                                "Atrás salir · • ayuda con todas las teclas · este cartel se va solo",
                                 ms=FOTOS_REMINDER_MS)
         await asyncio.sleep(FOTOS_REMINDER_S)
 

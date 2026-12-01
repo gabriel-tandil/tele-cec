@@ -169,14 +169,14 @@ class MenuWeb:
         ident = query.get("app", "")
         act = self._media(ident)
         if act is None:
-            return {"error": "esa app no tiene carpetas"}
+            return {"error": "Esa app no tiene carpetas"}
         path = None
         if query.get("path") == str(activities_mod.videos.FAVORITES_DIR) and isinstance(act, activities_mod.VideosActivity):
             path = activities_mod.videos.FAVORITES_DIR  # «★ Favoritos»: los guardados con 1
         elif query.get("path"):
             path = self.allowed_folder(ident, query["path"])
             if path is None or not path.is_dir():
-                return {"error": "esa carpeta no está entre las configuradas"}
+                return {"error": "Esa carpeta no está entre las configuradas"}
         elif query.get("default"):  # directo en la carpeta predeterminada (la que se abriría)
             path = await asyncio.to_thread(act.folder)
         title, items = await asyncio.to_thread(self.ctl._picker_entries, ident, path)
@@ -185,7 +185,7 @@ class MenuWeb:
         return {"title": title, "app": ident, "path": str(path) if path else "",
                 "favs": isinstance(act, activities_mod.VideosActivity) and not act.command,  # ★ en cada video
                 "items": [{"kind": it["kind"], "path": it["path"], "name": it["name"],
-                           "sub": it.get("sub", "").split(" · OK elige")[0],  # (en el celular se toca)
+                           "sub": it.get("sub", "").split(" · OK para elegir")[0],  # (en el celular se toca)
                            "enabled": bool(it.get("enabled", True)), "mode": it.get("mode") or "",
                            # Seguir viendo: dónde quedó (y si la fila ya es «Seguir viendo», que no pregunta)
                            "resume": round(it.get("resume") or 0), "direct": bool(it.get("direct")),
@@ -201,10 +201,10 @@ class MenuWeb:
         con `mode` («filter:…»), cuántas hay, las primeras (para verlas en miniatura) y el modo para la TV."""
         act = self.ctl.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or act.command:
-            return {"error": "no hay Fotos"}
+            return {"error": "No hay Fotos"}
         root = self.allowed_folder("fotos", query.get("path", ""))
         if root is None or not root.is_dir():
-            return {"error": "esa carpeta no está entre las configuradas"}
+            return {"error": "Esa carpeta no está entre las configuradas"}
         self.ctl.power.last_activity = time.monotonic()  # alguien la usa desde el celular: el indexado espera
         getattr(self.ctl, "index_stop_now", lambda: None)()
         photos = activities_mod.photos
@@ -216,7 +216,7 @@ class MenuWeb:
             if years is None and not searching:
                 buckets = await asyncio.to_thread(act.date_buckets, root)
                 return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
-                        if buckets is None else "No encontré fechas en estas fotos"}
+                        if buckets is None else "No se encontraron fechas en estas fotos"}
             return {"title": f"{act.name} · Buscar y filtrar", "path": str(root),
                     "years": list(years) if years else None, "months": list(photodates.MONTHS),
                     "search": searching, "status": act.searcher.status() if searching else "",
@@ -231,7 +231,7 @@ class MenuWeb:
             return {"error": act.searcher.missing_text()}
         files = await act.filter_files(root, flt)
         if files is None:
-            return {"error": act.searcher.error or "No pude buscar"}
+            return {"error": act.searcher.error or "No se pudo buscar"}
         if flt.q:
             await asyncio.to_thread(photosearch_mod.remember, flt.q)
         else:
@@ -248,12 +248,12 @@ class MenuWeb:
         los lugares con más fotos y el modo para verlas en la TV."""
         act = self.ctl.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or act.command:
-            return {"error": "no hay Fotos"}
+            return {"error": "No hay Fotos"}
         if not photomap.available():
-            return {"error": "Para el mapa falta Pillow (sudo apt install python3-pil)"}
+            return {"error": "Para el mapa falta instalar Pillow"}
         root = self.allowed_folder("fotos", query.get("path", ""))
         if root is None or not root.is_dir():
-            return {"error": "esa carpeta no está entre las configuradas"}
+            return {"error": "Esa carpeta no está entre las configuradas"}
         self.ctl.power.last_activity = time.monotonic()  # alguien la usa desde el celular: el indexado espera
         getattr(self.ctl, "index_stop_now", lambda: None)()
         key = str(root)
@@ -264,7 +264,7 @@ class MenuWeb:
         else:
             st = cached[1]
         if not st.points:
-            return {"error": "Todavía no sé dónde se sacó ninguna foto" + (f" ({st.reading})" if st.reading else "")}
+            return {"error": "Todavía no se sabe dónde se sacó ninguna foto" + (f" ({st.reading})" if st.reading else "")}
         try:
             if query.get("lat") and query.get("lon"):
                 st.lat, st.lon = float(query["lat"]), float(query["lon"])
@@ -280,7 +280,7 @@ class MenuWeb:
             if query.get("go"):
                 mapview.go(st, int(query["go"]))
         except ValueError:
-            return {"error": "pedido inválido"}
+            return {"error": "Pedido inválido"}
         tiles = str(act.cfg.get("map_tiles") or photomap.TILES)
         out, failed = await asyncio.to_thread(mapview.render, st, LOG_DIR / "celular", tiles)
         n = await asyncio.to_thread(mapview.inside, st)
@@ -296,10 +296,10 @@ class MenuWeb:
         """Los viajes armados solos (del más nuevo al más viejo), con el modo para verlos en la TV."""
         act = self.ctl.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or act.command:
-            return {"error": "no hay Fotos"}
+            return {"error": "No hay Fotos"}
         root = self.allowed_folder("fotos", query.get("path", ""))
         if root is None or not root.is_dir():
-            return {"error": "esa carpeta no está entre las configuradas"}
+            return {"error": "Esa carpeta no está entre las configuradas"}
         self.ctl.power.last_activity = time.monotonic()
         getattr(self.ctl, "index_stop_now", lambda: None)()
         from ..controller.menu import trip_rows  # noqa: PLC0415
@@ -317,7 +317,7 @@ class MenuWeb:
         """Las emisoras, con la que suena (o la última que sonó) marcada; tocar una la pone."""
         act = self.ctl.activities.get("radio")
         if not isinstance(act, activities_mod.RadioActivity) or not act.stations:
-            return {"error": "No hay radios: agregalas en [apps.radio] stations (config.toml)"}
+            return {"error": "No hay radios: se agregan en la configuración"}
         playing, state, song = -1, "", ""
         if act.running():
             playing, state = await act.current(), await act.playback()
@@ -339,7 +339,7 @@ class MenuWeb:
         """Los sitios guardados, con el que está abierto marcado; tocar uno lo abre (y abre el Navegador si hace falta)."""
         act = self.ctl.activities.get("navegador")
         if not isinstance(act, activities_mod.WebActivity):
-            return {"error": "no hay Navegador"}
+            return {"error": "No hay Navegador"}
         cur = await act.current_url() if act.running() else ""
         activities_mod.navegador.favicons.ensure([b["url"] for b in act.bookmarks])
         items = []
@@ -360,7 +360,7 @@ class MenuWeb:
     async def games(self) -> dict[str, Any]:
         act = self.ctl.activities.get("juegos")
         if not isinstance(act, activities_mod.MameActivity):
-            return {"error": "no hay juegos"}
+            return {"error": "No hay juegos"}
         items, _sel = await asyncio.to_thread(self.ctl._games_entries)
         playing = act.current_game if act.running() else ""
         games = [{"rom": it["rom"], "name": it["name"], "sub": it.get("sub", ""), "current": bool(it.get("current"))}
@@ -376,7 +376,7 @@ class MenuWeb:
     async def android(self) -> dict[str, Any]:
         act = self.ctl.activities.get("android")
         if not isinstance(act, activities_mod.AndroidActivity):
-            return {"error": "no hay Android"}
+            return {"error": "No hay Android"}
         devs = await asyncio.to_thread(act.devices)
         running = act.running()
         return {"title": f"{act.name} · conectar el celular", "running": running,

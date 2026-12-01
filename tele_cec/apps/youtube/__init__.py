@@ -285,7 +285,7 @@ class YouTubeActivity(ProcActivity):
                             break
                 if not r.get("shown"):
                     log.info("YouTube: ★ no pude mostrar los controles (%s)", r)
-                    return "No pude mostrar el botón «me gusta»"
+                    return "No se pudo mostrar el botón «me gusta»"
                 was = bool(r.get("pressed"))
                 await page.mouse_click(float(r["x"]), float(r["y"]))
                 now = was
@@ -302,7 +302,7 @@ class YouTubeActivity(ProcActivity):
             return "Para ★, cerrá YouTube y abrilo de nuevo"
         except (cdp.CDPError, OSError, asyncio.TimeoutError, KeyError, ValueError) as exc:
             log.warning("YouTube: no pude poner me gusta: %s", exc)
-            return "No pude poner «me gusta»"
+            return "No se pudo poner «me gusta»"
         log.info("YouTube: me gusta %s → %s", was, now)
         if now == was:
             # Sin cuenta, YouTube muestra «Agregá tu cuenta de Google» en vez de marcarlo.
@@ -339,7 +339,7 @@ class YouTubeActivity(ProcActivity):
             return "Para los subtítulos con CC, cerrá YouTube y abrilo de nuevo"
         except (cdp.CDPError, OSError, asyncio.TimeoutError) as exc:
             log.warning("YouTube: no pude cambiar los subtítulos: %s", exc)
-            return "No pude cambiar los subtítulos"
+            return "No se pudo cambiar los subtítulos"
         try:
             r = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
         except (ValueError, TypeError):

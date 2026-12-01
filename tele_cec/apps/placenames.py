@@ -46,7 +46,7 @@ class PlaceNames:
                 name = next(n for n in z.namelist() if n.endswith(".txt"))
                 text = z.read(name).decode("utf-8")
         except Exception as exc:  # noqa: BLE001
-            self.error = f"No pude bajar la lista de ciudades: {exc}"
+            self.error = f"No se pudo bajar la lista de ciudades: {exc}"
             log.warning("Lugares: %s", self.error)
             return False
         rows = []
@@ -60,7 +60,7 @@ class PlaceNames:
             tmp.write_text("\n".join(rows) + "\n", "utf-8")
             tmp.replace(self.file)
         except OSError as exc:
-            self.error = f"No pude guardar la lista de ciudades: {exc}"
+            self.error = f"No se pudo guardar la lista de ciudades: {exc}"
             log.warning("Lugares: %s", self.error)
             return False
         log.info("Lugares: lista de ciudades guardada (%d)", len(rows))

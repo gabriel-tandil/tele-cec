@@ -352,7 +352,7 @@ class WebRemote:
             choice = data.get("choice")
             if not (choice == "track" or (isinstance(choice, int) and not isinstance(choice, bool)
                                           and 0 <= choice <= 600)):
-                return _json({"ok": False, "error": "pedido inválido"})
+                return _json({"ok": False, "error": "Pedido inválido"})
             ok, msg = await self.ctl.sleep_timer.set(choice)
             self._state = None
             return _json({"ok": ok, "message": msg} if ok else {"ok": False, "error": msg})
@@ -379,7 +379,7 @@ class WebRemote:
         name = name.strip().upper()
         code = parse_key(name) if name in KEYS else None
         if code is None:
-            return {"ok": False, "error": f"tecla no permitida: {name!r}"}
+            return {"ok": False, "error": f"Tecla no permitida: {name!r}"}
         log.info("Celular: tecla %s", name)
         self.ctl.on_key(code)
         await asyncio.sleep(0.03)
@@ -405,7 +405,7 @@ class WebRemote:
         tracks = await nowplaying.players()
         track = next((t for t in tracks if t.player == player), None)
         if track is None:  # solo reproductores que existen ahora
-            return {"ok": False, "error": "ese reproductor ya no está"}
+            return {"ok": False, "error": "Ese reproductor ya no está"}
         log.info("Celular: %s en %s", command, player)
         self.ctl.power.last_activity = time.monotonic()  # alguien está usando la música: no entrar en reposo
         self._state = None
@@ -442,25 +442,25 @@ class WebRemote:
         mode = str(data.get("mode") or "") or None
         if mode is not None and (not valid_mode(mode) or not isinstance(self.ctl.activities.get(ident),
                                                                        activities_mod.PhotosActivity)):
-            return {"ok": False, "error": "pedido inválido"}
+            return {"ok": False, "error": "Pedido inválido"}
         if data.get("folder"):
             path = self.menu.allowed_folder(ident, str(data["folder"]))
             if path is None:
-                return {"ok": False, "error": "esa carpeta no está entre las configuradas"}
+                return {"ok": False, "error": "Esa carpeta no está entre las configuradas"}
             folder = str(path)
             if data.get("restart") and isinstance(self.ctl.activities.get(ident), activities_mod.VideosActivity):
                 await asyncio.to_thread(resume.forget, folder)  # Seguir viendo: «Desde el principio»
         elif data.get("rom"):
             if ident != "juegos" or not self.menu.allowed_rom(str(data["rom"])):
-                return {"ok": False, "error": "ese juego no está"}
+                return {"ok": False, "error": "Ese juego no está"}
             folder = str(data["rom"])
         elif data.get("serial"):
             act = self.ctl.activities.get(ident)
             if not isinstance(act, activities_mod.AndroidActivity):
-                return {"ok": False, "error": "pedido inválido"}
+                return {"ok": False, "error": "Pedido inválido"}
             serial = str(data["serial"])
             if not any(d.serial == serial and d.ready for d in await asyncio.to_thread(act.devices)):
-                return {"ok": False, "error": "ese celular ya no está listo"}
+                return {"ok": False, "error": "Ese celular ya no está listo"}
             if act.running() and act.serial != serial:
                 await self.menu.close(ident)  # otro celular: se cierra y se abre con el elegido
             act.want_serial = serial
@@ -469,10 +469,10 @@ class WebRemote:
         elif data.get("url"):  # el Navegador: una dirección (un sitio de la lista)
             act = self.ctl.activities.get(ident)
             if ident != "navegador" or not isinstance(act, activities_mod.WebActivity):
-                return {"ok": False, "error": "pedido inválido"}
+                return {"ok": False, "error": "Pedido inválido"}
             url = str(data["url"]).strip()
             if not activities_mod.navegador.allowed_url(url):
-                return {"ok": False, "error": "esa dirección no es una página web"}
+                return {"ok": False, "error": "Esa dirección no es una página web"}
             if act.running():
                 await act.navigate(url)
                 self._state = None
@@ -487,7 +487,7 @@ class WebRemote:
             if "station" in data:
                 station = self.menu.allowed_station(data.get("station"))
                 if station is None:
-                    return {"ok": False, "error": "esa radio no está en la lista"}
+                    return {"ok": False, "error": "Esa radio no está en la lista"}
                 if act.running():  # ya suena (en pantalla o de fondo): se cambia la emisora
                     if await act.current() != station:
                         await act.play_station(station)
@@ -511,7 +511,7 @@ class WebRemote:
         ctl = self.ctl
         act = ctl.activities.get(ident)
         if act is None:
-            return {"ok": False, "error": "esa app no existe"}
+            return {"ok": False, "error": "Esa app no existe"}
         if not await asyncio.to_thread(act.installed):
             return {"ok": False, "error": f"{act.name} no está instalado"}
         if time.monotonic() - self._outputs_at > OUTPUTS_TTL_S and audio.available():
@@ -547,7 +547,7 @@ class WebRemote:
             self._apps_at = 0.0
             self.menu.invalidate()
         if not ok:
-            why = getattr(act, "fail_text", "") or f"No pude abrir {act.name}"
+            why = getattr(act, "fail_text", "") or f"No se pudo abrir {act.name}"
             await ctl.overlay.toast(why, 3000)
             return {"ok": False, "error": why}
         return {"ok": True}
@@ -559,10 +559,10 @@ class WebRemote:
             return {"ok": False, "error": "Fotos no está abierto"}
         info = await act.photo_info()
         if not info:
-            return {"ok": False, "error": "No sé qué foto se está viendo"}
+            return {"ok": False, "error": "No se sabe qué foto se está viendo"}
         added = await asyncio.to_thread(act.toggle_favorite, info["path"])
         if added is None:
-            return {"ok": False, "error": "No pude guardar la lista de favoritas"}
+            return {"ok": False, "error": "No se pudo guardar la lista de favoritas"}
         await act.refresh_corner()
         n = len(act.favorites())
         log.info("Celular: %s %s", "guardo en Favoritas" if added else "saco de Favoritas", Path(info["path"]).name)
@@ -582,7 +582,7 @@ class WebRemote:
             return {"ok": False, "error": "Fotos no está abierto en la TV"}
         info = await act.photo_info()
         if not info:
-            return {"ok": False, "error": "No sé qué foto se está viendo"}
+            return {"ok": False, "error": "No se sabe qué foto se está viendo"}
         found = await asyncio.to_thread(self._photo_path, act, info["path"])
         if found is None:
             return {"ok": False, "error": "Ese archivo no se puede bajar"}
@@ -665,9 +665,9 @@ class WebRemote:
         ctl = self.ctl
         text = "".join(ch for ch in text if ch.isprintable())[:200]
         if key not in ("", "Enter", "BackSpace"):
-            return {"ok": False, "error": "tecla no permitida"}
+            return {"ok": False, "error": "Tecla no permitida"}
         if not text and not key:
-            return {"ok": False, "error": "no hay nada para escribir"}
+            return {"ok": False, "error": "No hay nada para escribir"}
         if ctl.power.asleep:
             return {"ok": False, "error": "La Pi está en reposo: tocá una tecla del control primero"}
         if ctl._menu_open:
@@ -709,12 +709,12 @@ class WebRemote:
                 elif key:
                     await act.key_press("Backspace")
             except CDPError as exc:
-                return {"ok": False, "error": f"No pude escribir en el Navegador ({exc})"}
+                return {"ok": False, "error": f"No se pudo escribir en el Navegador ({exc})"}
         elif cur in TEXT_APPS:
             if text and not await keyboard.wtype_text(text):
-                return {"ok": False, "error": "No pude escribir en la TV"}
+                return {"ok": False, "error": "No se pudo escribir en la TV"}
             if key and not await keyboard.wtype_key("Return" if key == "Enter" else "BackSpace"):
-                return {"ok": False, "error": "No pude escribir en la TV"}
+                return {"ok": False, "error": "No se pudo escribir en la TV"}
         else:
             name = ctl.activities[cur].name if cur else "Sin nada abierto, la TV"
             return {"ok": False, "error": f"{name} no recibe texto"}
@@ -725,7 +725,7 @@ class WebRemote:
         outs = await asyncio.to_thread(audio.list_outputs)
         out = next((o for o in outs if _out_id(o) == ident), None)
         if out is None:
-            return {"ok": False, "error": "esa salida ya no está"}
+            return {"ok": False, "error": "Esa salida ya no está"}
         log.info("Celular: sonido por %s", out.name)
         ok, msg = await audio.select(out)
         self._outputs_at = 0.0
@@ -738,9 +738,9 @@ class WebRemote:
         """Buscar en Netflix o YouTube desde el celular; si la app está cerrada, la abre primero."""
         text = " ".join("".join(ch for ch in text if ch.isprintable()).split())[:120]
         if app not in ("netflix", "youtube", "navegador") or app not in self.ctl.activities:
-            return {"ok": False, "error": "solo Netflix, YouTube y el Navegador"}
+            return {"ok": False, "error": "Solo Netflix, YouTube y el Navegador"}
         if not text:
-            return {"ok": False, "error": "escribí qué buscar"}
+            return {"ok": False, "error": "Escribí qué buscar"}
         ctl = self.ctl
         act = ctl.activities[app]
         if app == "navegador":
@@ -788,7 +788,7 @@ class WebRemote:
             ctl._switch_until = time.monotonic() + 5  # que no parezca que YouTube se cerró solo
             await ctl.overlay.hide()
         if not ok:
-            return {"ok": False, "error": "No pude abrir la búsqueda de YouTube"}
+            return {"ok": False, "error": "No se pudo abrir la búsqueda de YouTube"}
         return {"ok": True, "message": f"Buscando «{text.strip()}» en YouTube"}
 
     # ---------------------------------------------------------------- estado
@@ -819,7 +819,7 @@ class WebRemote:
     async def forget_video(self, path: str) -> dict[str, Any]:
         """Quita un video de «Seguir viendo»: borra dónde quedó (como «Desde el principio», pero sin abrirlo)."""
         if not path or self.menu.allowed_folder("videos", path) is None:
-            return {"ok": False, "error": "ese video no está entre las carpetas de Videos"}
+            return {"ok": False, "error": "Ese video no está entre las carpetas de Videos"}
         gone = await asyncio.to_thread(resume.forget, path)
         return {"ok": True, "gone": gone}
 
@@ -833,10 +833,10 @@ class WebRemote:
             if not path:
                 return {"ok": False, "error": "No se está viendo ningún video"}
         if self.menu.allowed_folder("videos", path) is None:
-            return {"ok": False, "error": "ese video no está entre las carpetas de Videos"}
+            return {"ok": False, "error": "Ese video no está entre las carpetas de Videos"}
         added = await asyncio.to_thread(act.toggle_favorite, path)
         if added is None:
-            return {"ok": False, "error": "No pude guardar la lista de favoritos"}
+            return {"ok": False, "error": "No se pudo guardar la lista de favoritos"}
         n = len(act.favorites())
         log.info("Celular: %s %s", "guardo en Favoritos" if added else "saco de Favoritos", Path(path).name)
         return {"ok": True, "added": added,

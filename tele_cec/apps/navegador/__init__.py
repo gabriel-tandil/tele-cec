@@ -77,7 +77,7 @@ FOCUSABLE = ('a[href], button, input, select, textarea, summary, [role="button"]
 # Filas de tabla que se abren con un clic (sin enlace adentro): se elige su primera celda con texto.
 ROWS = 'tr.clickable, tr[onclick], tr[data-href]'
 IGNORE = 'input[type="hidden"], [aria-hidden="true"] *, #tcn-go *'
-GO_HINT = "OK ir · Atrás cerrar · 2–9 letras · 0 espacio · 1 signos · rojo borrar · amarillo ABC/123"
+GO_HINT = "OK ir · Atrás cerrar · 2–9 letras · 0 espacio · 1 signos · Rojo borrar · Amarillo ABC/123"
 # Preferencias propias del Navegador (además de las de Netflix: ver webprofile.FIREFOX_PREFS).
 NAV_PREFS: dict[str, Any] = {
     "browser.link.open_newwindow": 1,              # los enlaces «en otra ventana» van en la misma pestaña (kiosk)
@@ -408,7 +408,7 @@ a img,a b{{flex:none;width:40px;height:40px;border-radius:9px}}
 a b{{display:flex;align-items:center;justify-content:center;background:#2a2a33;color:#9cc0ff;font-size:1.2em}}
 </style></head><body><main>
 <h1>{html.escape(self.name)}</h1>
-<p class="h">0 = escribir una dirección o buscar · flechas y OK · 1 = guardar o sacar una página · amarillo = los sitios · CC = mouse · Atrás vuelve · azul = esta página</p>
+<p class="h">0 escribir una dirección o buscar · Flechas y OK moverse y abrir · 1 guardar o sacar una página · Amarillo ver los sitios · CC modo mouse · Atrás volver · Azul qué página es</p>
 <nav>
 {body}
 </nav></main></body></html>
@@ -500,7 +500,7 @@ a b{{display:flex;align-items:center;justify-content:center;background:#2a2a33;c
         await asyncio.to_thread(self._copy_extensions)
         await asyncio.to_thread(self._site_zoom)
         if not await self.browser.launch(url):
-            self.fail_text = f"No pude abrir {NAMES[self.engine]}"
+            self.fail_text = f"No se pudo abrir {NAMES[self.engine]}"
             return False
         self.browser.notify_connected()
         # La página ya se ve (direct_start). La conexión de control, de fondo: en la Pi Firefox la acepta recién

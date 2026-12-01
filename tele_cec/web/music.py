@@ -102,7 +102,7 @@ class LocalMusicWeb:
     async def library(self, query: dict[str, str]) -> dict[str, Any]:
         what = query.get("what", "artists")
         if what not in LIBRARIES:
-            return {"error": "biblioteca desconocida"}
+            return {"error": "Biblioteca desconocida"}
         lib = await self._ready()
         if lib is None:
             return {"error": "Música no está configurada"}
@@ -119,7 +119,7 @@ class LocalMusicWeb:
     async def items(self, query: dict[str, str]) -> dict[str, Any]:
         kind, ident = query.get("type", ""), query.get("id", "")
         if kind not in LIST_KINDS or (kind != "all" and not ID_RE.match(ident)):
-            return {"error": "pedido inválido"}
+            return {"error": "Pedido inválido"}
         lib = await self._ready()
         if lib is None:
             return {"error": "Música no está configurada"}
@@ -143,7 +143,7 @@ class LocalMusicWeb:
     async def search(self, query: dict[str, str]) -> dict[str, Any]:
         text = " ".join(str(query.get("q", "")).split())[:120]
         if not text:
-            return {"error": "escribí algo para buscar"}
+            return {"error": "Escribí algo para buscar"}
         lib = await self._ready()
         if lib is None:
             return {"error": "Música no está configurada"}
@@ -196,7 +196,7 @@ class LocalMusicWeb:
         su disco, desde ese tema)."""
         kind, ident = str(data.get("type") or ""), str(data.get("id") or "")
         if kind not in LIST_KINDS | {"song"} or (kind != "all" and not ID_RE.match(ident)):
-            return {"ok": False, "error": "pedido inválido"}
+            return {"ok": False, "error": "Pedido inválido"}
         act, lib = self.act, await self._ready()
         if act is None or lib is None:
             return {"ok": False, "error": "Música no está configurada"}
@@ -222,7 +222,7 @@ class LocalMusicWeb:
         self.ctl.power.last_activity = time.monotonic()
         if act.running():
             ok = await act.play_files(files, index, shuffle=shuffle)
-            return {"ok": ok} if ok else {"ok": False, "error": "No pude cambiar lo que suena"}
+            return {"ok": ok} if ok else {"ok": False, "error": "No se pudo cambiar lo que suena"}
         act.want_files, act.want_shuffle = (files, index), shuffle
         r = await self.launch("musica")
         act.want_files, act.want_shuffle = None, False
@@ -231,7 +231,7 @@ class LocalMusicWeb:
     async def enqueue(self, data: dict[str, Any]) -> dict[str, Any]:
         ident, mode = str(data.get("id") or ""), str(data.get("mode") or "end")
         if not ID_RE.match(ident) or mode not in ("next", "end"):
-            return {"ok": False, "error": "pedido inválido"}
+            return {"ok": False, "error": "Pedido inválido"}
         act, lib = self.act, await self._ready()
         if act is None or lib is None:
             return {"ok": False, "error": "Música no está configurada"}
@@ -241,7 +241,7 @@ class LocalMusicWeb:
         if not act.running():  # sin nada sonando: que suene este
             return await self.play({"type": "song", "id": ident})
         if not await act.enqueue(s.path, mode == "next"):
-            return {"ok": False, "error": "No pude agregarlo"}
+            return {"ok": False, "error": "No se pudo agregar"}
         return {"ok": True, "message": ("Suena después de este: " if mode == "next" else "Al final de la cola: ")
                 + s.title}
 

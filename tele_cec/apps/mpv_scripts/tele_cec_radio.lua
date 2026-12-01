@@ -96,7 +96,7 @@ local function render(force)
 
     -- abajo: cuál es y cómo cambiar
     local count = mp.get_property_number("playlist-count", 0) or 0
-    local hint = "OK pausa  ·  ▲▼ volumen"
+    local hint = "OK pausar  ·  ▲ ▼ volumen"
     if count > 1 then
         local n = (mp.get_property_number("playlist-pos", 0) or 0) + 1
         out[#out + 1] = text(W - 120, H - 80, 6, 34, string.format("Radio %d de %d", n, count), "BBBBBB")

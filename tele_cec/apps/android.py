@@ -406,7 +406,7 @@ class AndroidActivity(ProcActivity):
         if "unauthorized" in low:
             return STATE_TEXT["unauthorized"]
         if "could not find any adb device" in low or "no device" in low or "not found" in low:
-            return "No encontré el celular: ¿está conectado y con la depuración USB activada?"
+            return "No se encontró el celular: ¿está conectado y con la depuración USB activada?"
         if "injecting input events requires" in low or "inject_input_events" in low:
             return "Activá «Depuración USB (ajustes de seguridad)» en el celular (Xiaomi)"
         errors = [ln.split("ERROR:", 1)[1].strip() for ln in text.splitlines() if "ERROR:" in ln]
@@ -430,7 +430,7 @@ class AndroidActivity(ProcActivity):
                 dev = self._pick(ready) if ready else dev
         if not dev or not dev.ready:
             self.fail_text = (STATE_TEXT.get(dev.state, f"Celular: {dev.state}") if dev
-                              else f"No encontré el celular en {self._target()}" if self._target()
+                              else f"No se encontró el celular en {self._target()}" if self._target()
                               else "Conectá el celular por USB y activá la depuración USB (ver Ayuda)")
             log.error("Android: %s", self.fail_text)
             return False

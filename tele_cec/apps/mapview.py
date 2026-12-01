@@ -29,7 +29,7 @@ class MapState:
     lon: float = 0.0
     zoom: int = START_ZOOM
     places: list[tuple[str, float, float, int]] = field(default_factory=list)
-    reading: str = ""                        # «todavía leo dónde se sacó cada foto: 40 %»
+    reading: str = ""                        # «todavía se está leyendo dónde se sacó cada foto: 40 %»
     n: int = 0                               # para alternar el nombre de la imagen (el panel la vuelve a leer)
 
 
@@ -48,7 +48,7 @@ async def load(act, root: Path, base=None) -> MapState:
     done, total = await asyncio.to_thread(pl.coverage, files)
     st = MapState(root=root, base=base if isinstance(base, Filter) else None, points=list(known.values()))
     if done < total:
-        st.reading = f"Todavía leo dónde se sacó cada foto: {100 * done // max(1, total)} %"
+        st.reading = f"Todavía se está leyendo dónde se sacó cada foto: {100 * done // max(1, total)} %"
     names = placenames.names()
     names.ensure()
     key = (str(root), base.mode() if base is not None else "", len(st.points), names.available())

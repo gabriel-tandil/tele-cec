@@ -333,7 +333,7 @@
 <div class="mini" id="mini" hidden>
   <div class="ic" id="miniArt">♪</div>
   <div style="min-width:0"><div class="t1" id="miniTitle"></div><div class="t2" id="miniSub"></div></div>
-  <button id="miniPP" aria-label="Play o pausa"><svg class="i"><use href="#i-play"/></svg></button>
+  <button id="miniPP" aria-label="Play / pausa"><svg class="i"><use href="#i-play"/></svg></button>
   <button id="miniNext" aria-label="Siguiente"><svg class="i"><use href="#i-next"/></svg></button>
   <div class="prog" id="miniProg"></div>
 </div>
@@ -380,7 +380,7 @@
   </div>
   <div class="rmedia">
     <button class="rk" data-key="REWIND" aria-label="Retroceder"><svg class="i"><use href="#i-rew"/></svg></button>
-    <button class="rk" data-key="PAUSE_PLAY_FUNCTION" aria-label="Play o pausa"><svg class="i"><use href="#i-pp"/></svg></button>
+    <button class="rk" data-key="PAUSE_PLAY_FUNCTION" aria-label="Play / pausa"><svg class="i"><use href="#i-pp"/></svg></button>
     <button class="rk" data-key="STOP" aria-label="Stop"><svg class="i"><use href="#i-stop"/></svg></button>
     <button class="rk" data-key="FAST_FORWARD" aria-label="Adelantar"><svg class="i"><use href="#i-ff"/></svg></button>
   </div>
@@ -716,7 +716,7 @@ function sizeText(n) {
 }
 async function photoSheet() {
   const r = await get("/api/fotos/actual");
-  if (!r.ok) { toast(r.error || "No pude ver qué foto está en la TV", 4000); return; }
+  if (!r.ok) { toast(r.error || "No se pudo ver qué foto está en la TV", 4000); return; }
   let media;  // al cerrar la hoja, el video deja de bajar
   sheet((sh) => {
     sh.appendChild(el("div", "np-title", r.name));
@@ -733,7 +733,7 @@ async function photoSheet() {
       media = el("img");
       media.alt = r.name;
       media.addEventListener("load", () => box.replaceChildren(media));
-      media.addEventListener("error", () => { box.textContent = "No pude traer la foto"; });
+      media.addEventListener("error", () => { box.textContent = "No se pudo traer la foto"; });
     }
     media.src = r.url;
     sh.appendChild(box);
@@ -782,7 +782,7 @@ function sitesPage(app) {
         }));
       });
       const hint = el("div", "hint", r.running && r.url ? `En la TV: ${r.url.replace(/^https?:\/\//, "").slice(0, 80)}`
-        : "Tocar un sitio lo abre en la TV. Los sitios se cambian en config.toml ([apps.navegador] bookmarks).");
+        : "Tocar un sitio lo abre en la TV. Para guardar otro: abrilo en la TV y apretá 1.");
       body.replaceChildren(form, rows, hint);
     },
   };
@@ -828,12 +828,12 @@ function filterPage(app, root, focus) {
             const c = el("button", "", h + " ");
             const x = el("span", "", "✕");
             x.style.cssText = "margin-left:6px;opacity:.7;padding:0 2px";
-            x.setAttribute("aria-label", `Borrar «${h}»`);
+            x.setAttribute("aria-label", `Sacar «${h}»`);
             x.addEventListener("click", async (ev) => {  // ✕: borrarla de las búsquedas anteriores
               ev.stopPropagation();
               buzz();
               const r = await post("/api/fotos/olvidar", {q: h}, true);
-              if (r && r.ok) { r0.history = (r0.history || []).filter((y) => y !== h); showChips(); toast(`Borré «${h}»`); }
+              if (r && r.ok) { r0.history = (r0.history || []).filter((y) => y !== h); showChips(); toast(`Se sacó «${h}»`); }
             });
             c.appendChild(x);
             c.addEventListener("click", () => { st.q = q.value = h; run(); });
@@ -1081,7 +1081,7 @@ function tripsPage(app, root) {
       if (stack[stack.length - 1] !== page) return;
       if (r.error) { body.replaceChildren(note(r.error)); return; }
       retitle(page, r.title);
-      if (!r.items.length) { body.replaceChildren(note("Todavía no encontré viajes: hacen falta fotos con GPS y con fecha lejos de casa")); return; }
+      if (!r.items.length) { body.replaceChildren(note("Todavía no se encontraron viajes: hacen falta fotos con GPS y con fecha lejos de casa")); return; }
       const rows = el("div", "rows");
       r.items.forEach((t) => {
         rows.appendChild(row({name: t.name, sub: t.sub, glyph: "plane"}, async () => {
@@ -1153,9 +1153,9 @@ function folderPage(app, path, atDefault) {
         }, f.kind === "file" && f.direct ? {badges: false, moreText: "✕", more: () => {  // quitar de «Seguir viendo» (solo en esa fila)
           const name = f.name.replace(/^Seguir viendo: /, "");
           optionsSheet(name, `Quedó en ${fmt(f.resume)}`, [
-            ["✕ Quitar de «Seguir viendo»", async () => {
+            ["✕ Sacar de «Seguir viendo»", async () => {
               const x = await post("/api/videos/forget", {path: f.path});
-              if (x && x.ok) { toast(`Quité «${name}» de «Seguir viendo»`); render(); }
+              if (x && x.ok) { toast(`Se sacó «${name}» de «Seguir viendo»`); render(); }
             }],
           ]);
         }} : f.kind === "file" && r.favs ? {badges: false, moreText: f.fav ? "★" : "☆", more: async () => {  // Favoritos
@@ -1211,7 +1211,7 @@ function gamesPage(app) {
                                           async () => { await closeApp(app); render(); }));
       r.items.forEach((g) => rows.appendChild(row({name: g.name, sub: g.sub, current: g.current, icon: app.icon},
         () => g.current ? toast("Ese juego ya está en la TV") : openApp({id: app.id, name: g.name}, {rom: g.rom}))));
-      if (!r.items.length) rows.appendChild(note("No encontré juegos (los .zip de MAME en ~/mame/roms)."));
+      if (!r.items.length) rows.appendChild(note("No se encontraron juegos de MAME (van en la carpeta mame/roms de la Pi)."));
       body.replaceChildren(rows);
     },
   };
@@ -1634,7 +1634,7 @@ async function musicLib(kind) {
   const r = await get(`/api/music/library?what=${kind}`);
   if (mView.kind !== kind) return;
   if (r.error) return tShow(note(r.error));
-  if (!r.items.length) return tShow(note("No encontré música. Copiala a la carpeta Música de la Pi o conectá un pendrive."));
+  if (!r.items.length) return tShow(note("No se encontró música. Copiala a la carpeta Música de la Pi o conectá un pendrive."));
   const rows = el("div", "rows");
   const head = [];
   if (kind === "songs") {
@@ -1833,7 +1833,7 @@ function openPlayer() {
     const loop = btn("repeat", "small", () => media("loop"), "Repetir: la lista, el tema o nada");
     const one = el("span", "one", "1");
     loop.appendChild(one);
-    const pp = btn("play", "main", () => media("play-pause"), "Play o pausa");
+    const pp = btn("play", "main", () => media("play-pause"), "Play / pausa");
     tr.append(shuf, btn("prev", "", () => media("previous"), "Anterior"), pp, btn("next", "", () => media("next"), "Siguiente"), loop);
     sh.append(art, head, seek, times, tr, volumeBox("big"), timerOption());
     if (lockSupported()) sh.append(lockOption());
@@ -1938,7 +1938,7 @@ const TIMER_CHOICES = [[15, "En 15 minutos"], [30, "En 30 minutos"], [45, "En 45
                        [90, "En 1 hora y media"], ["track", "Al terminar este tema o video"]];
 function timerText() {
   const t = state && state.sleep;
-  if (!t) return "Baja el volumen, pausa y apaga la tele";
+  if (!t) return "Baja el volumen, pausa y apaga la TV";
   if (t.mode === "track") return "Se apaga al terminar este tema";
   const left = Math.max(0, t.left - (Date.now() - stateAt) / 1000), m = Math.round(left / 60);
   return left < 60 ? "Se apaga en menos de un minuto"
@@ -2260,7 +2260,7 @@ async function tipShow(btn) {
     const h = await tipHelp();
     if (TIP.btn !== btn) return;
     const what = h && h.keys[key] ? h.keys[key].replace(new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*"), "") : "";
-    d.textContent = !h ? "No pude preguntarle a la TV" : (what || "Acá no hace nada");
+    d.textContent = !h ? "No se pudo preguntar a la TV" : (what || "Acá no hace nada");
   }
   tipPlace(btn);
 }

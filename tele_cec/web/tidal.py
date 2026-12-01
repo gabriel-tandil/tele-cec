@@ -95,7 +95,7 @@ class TidalWeb:
         if not m.running():
             r = await self.launch("tidal")
             if not r.get("ok"):
-                return {"error": r.get("error") or "No pude abrir Tidal"}
+                return {"error": r.get("error") or "No se pudo abrir Tidal"}
         deadline = time.monotonic() + OPEN_WAIT_S
         while True:
             r = await self._data("ready", 5)
@@ -109,7 +109,7 @@ class TidalWeb:
     async def library(self, query: dict[str, str]) -> dict[str, Any]:
         what = query.get("what", "tracks")
         if what not in LIBRARIES:
-            return {"error": "biblioteca desconocida"}
+            return {"error": "Biblioteca desconocida"}
         # Las playlists recorren las carpetas de la colección (la primera vez tarda más).
         return await self._data(f"lib {what} {_int(query.get('start'))} {_int(query.get('count'), 100, 1, 200)}",
                                 45 if "playlists" in what else 25)
@@ -117,14 +117,14 @@ class TidalWeb:
     async def items(self, query: dict[str, str]) -> dict[str, Any]:
         kind, ident = query.get("type", ""), query.get("id", "-") or "-"
         if kind not in LIST_KINDS or (kind != "fav" and not ID_RE.match(ident)):
-            return {"error": "pedido inválido"}
+            return {"error": "Pedido inválido"}
         return await self._data(f"list {kind} {ident if kind != 'fav' else '-'} {_int(query.get('start'))} "
                                 f"{_int(query.get('count'), 100, 1, 200)}", 40)
 
     async def search(self, query: dict[str, str]) -> dict[str, Any]:
         text = " ".join(str(query.get("q", "")).split())[:120]
         if not text:
-            return {"error": "escribí algo para buscar"}
+            return {"error": "Escribí algo para buscar"}
         log.info("Celular: busco en Tidal «%s»", text)
         return await self._data(f"search {text}", 30)
 
@@ -135,7 +135,7 @@ class TidalWeb:
     async def play(self, data: dict[str, Any]) -> dict[str, Any]:
         kind, ident = str(data.get("type") or ""), str(data.get("id") or "-")
         if kind not in LIST_KINDS or (kind != "fav" and not ID_RE.match(ident)):
-            return {"ok": False, "error": "pedido inválido"}
+            return {"ok": False, "error": "Pedido inválido"}
         err = await self._ensure_open()
         if err:
             return {"ok": False, **err}
@@ -152,7 +152,7 @@ class TidalWeb:
     async def enqueue(self, data: dict[str, Any]) -> dict[str, Any]:
         ident, mode = str(data.get("id") or ""), str(data.get("mode") or "end")
         if not ID_RE.match(ident) or mode not in ("next", "end"):
-            return {"ok": False, "error": "pedido inválido"}
+            return {"ok": False, "error": "Pedido inválido"}
         err = await self._ensure_open()
         if err:
             return {"ok": False, **err}
@@ -164,7 +164,7 @@ class TidalWeb:
     async def jump(self, data: dict[str, Any]) -> dict[str, Any]:
         where = str(data.get("where") or "")
         if where not in ("queue", "next"):
-            return {"ok": False, "error": "pedido inválido"}
+            return {"ok": False, "error": "Pedido inválido"}
         r = await self._data(f"jump {where} {_int(data.get('n'))}", 15)
         return {"ok": "error" not in r, **r}
 

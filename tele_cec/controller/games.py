@@ -83,7 +83,7 @@ class GamesMenuMixin:
         n = sum(1 for it in items if it["id"] == "_game")
         if not await self.overlay.show(items, sel, title=f"{act.name} · {n} juego{'s' if n != 1 else ''}",
                                        hint=GAMES_HINT, numbers=False):
-            await self.toast("No pude mostrar la lista de juegos")
+            await self.toast("No se pudo mostrar la lista de juegos")
             return
         self._menu_open = True
         log.info("Menú: juegos (%d)", n)

@@ -27,10 +27,10 @@ log = logging.getLogger("tele")
 MENU_HINT = "▲ ▼ elegir · OK abrir · ▶ más opciones (Videos, Fotos, Radio, Juegos, Android) · Atrás cerrar · • ayuda"
 GRID_HINT = "▲ ▼ ◀ ▶ moverse · OK abrir · Atrás cerrar · • (punto) ayuda, en cualquier app"
 FOLDER_HINT = "▲ ▼ elegir · OK abrir · ◀ volver"
-RESUME_HINT = FOLDER_HINT + " · rojo quitar de «Seguir viendo»"  # si hay alguno a la mitad en la lista
+RESUME_HINT = FOLDER_HINT + " · Rojo sacar de «Seguir viendo»"  # si hay alguno a la mitad en la lista
 FAV_HINT = " · 1 ★ favorito"   # Videos: si hay videos en la lista, el 1 guarda (o saca) el resaltado
 SOUND_HINT = "▲ ▼ elegir · Volumen y temporizador: ◀ ▶ cambiar · OK usar esa salida · Atrás volver"
-RADIO_HINT = "▲ ▼ o 1 – 9 elegir · OK escuchar · Atrás volver"
+RADIO_HINT = "▲ ▼ o 1–9 elegir · OK escuchar · Atrás volver"
 SITES_HINT = "▲ ▼ elegir · OK abrir · 1 sacar de la lista · Atrás volver"
 SITES_DELETE_S = 5.0   # rojo sobre un sitio: hay que apretarlo otra vez antes de esto para borrarlo
 VOLUME_STEP = 5        # % por cada ◀ ▶ en la fila «Volumen»
@@ -42,8 +42,8 @@ MAP_HINT = "▲ u OK acercar · ▼ alejar · Atrás volver a las fotos"
 MAP_SIZE = 30          # el mapa en el panel, en tamaños de letra (30 = 900 px en 1080p)
 FORGET_S = 5.0         # Buscar: el segundo rojo, dentro de tanto, borra la búsqueda anterior resaltada
 LIST_PAGE = 8          # Canal ± en una lista del menú: de a tantas filas
-PMAP_HINT = "flechas mueven · Canal + / − acercan y alejan · 1–9 ir a un lugar · OK ver las de la zona · Atrás volver"
-GROUP_HINT = "▲ ▼ elegir · OK abrir · ▶ carpetas · Atrás volver"
+PMAP_HINT = "Flechas mover · Canal + / − acercar y alejar · 1–9 ir a un lugar · OK ver las de la zona · Atrás volver"
+GROUP_HINT = "▲ ▼ elegir · OK abrir · ▶ más opciones · Atrás volver"
 KEEP = "\0mismo"   # menu_open(group=KEEP): quedarse en la lista en que estaba
 BACKGROUND_BADGE = {"Playing": "sonando", "Paused": "en pausa"}  # si no, «abierto» (sin nada cargado)
 # Filtro tipo T9 en las carpetas: los números 2–9 son sus letras, como en un teclado de teléfono.
@@ -601,7 +601,7 @@ class MenuMixin:
         if not await self.overlay.show(items, sel, title=title, hint=hint,
                                        columns=self._menu_columns if self._grid() else 1, qr=qr):
             log.warning("No pude mostrar el menú: %s", self.overlay.error or "?")
-            await self.toast("No pude mostrar el menú")
+            await self.toast("No se pudo mostrar el menú")
             return
         self._menu_open = True
         log.info("Menú: %s", " · ".join(("[" + it["name"] + "]") if i == sel else it["name"]
@@ -885,7 +885,7 @@ class MenuMixin:
         if not ok:
             # La actividad puede saber por qué (Android: «Aceptá el aviso en el celular»…).
             why = getattr(self.activities.get(item["id"]), "fail_text", "")
-            await self.overlay.toast(why or f"No pude abrir {item['name']}", 4000 if why else 3000)
+            await self.overlay.toast(why or f"No se pudo abrir {item['name']}", 4000 if why else 3000)
 
     async def a_menu(self, arg: str) -> None:
         """menu (abrir; abierto = volver atrás o cerrarlo), menu:up|down|left|right|ok|back|close|open|next|pick:N.
@@ -1122,7 +1122,7 @@ class MenuMixin:
                     what = _count_text(len(files), max(0, here - len(files)), act.unit)
                 if subfolders:
                     what = " · ".join(x for x in (what, _plural(len(subfolders), ("subcarpeta", "subcarpetas"))) if x)
-                first["sub"] = " · ".join(x for x in (what, order) if x) + " · OK elige: solo fotos, con videos o solo videos"
+                first["sub"] = " · ".join(x for x in (what, order) if x) + " · OK para elegir: solo fotos, con videos o solo videos"
                 kind = act.last_kind()
                 pn = photos if photos is not None else len(files)
                 vn = videos if videos is not None else max(0, here - len(files))
@@ -1187,7 +1187,7 @@ class MenuMixin:
             sel = next((i for i, it in enumerate(items)
                         if it["kind"] == "file" and not it.get("direct") and it["path"] == at_file), sel)
         if not items:
-            await self.overlay.toast("No hay carpetas configuradas (ver [apps.videos] / [apps.fotos] folders)", 3000)
+            await self.overlay.toast("No hay carpetas configuradas", 3000)
             self._menu_restart_timer()
             return False
         self._menu_mode, self._picker_act, self._picker_path = "folders", ident, path
@@ -1269,10 +1269,10 @@ class MenuMixin:
         path = item["path"]
         added = await asyncio.to_thread(act.toggle_favorite, path)
         if added is None:
-            note = "No pude guardar la lista de favoritos"
+            note = "No se pudo guardar la lista de favoritos"
         else:
-            note = (f"★ Guardé «{Path(path).stem}» en Favoritos" if added
-                    else f"Saqué «{Path(path).stem}» de Favoritos")
+            note = (f"★ Se guardó «{Path(path).stem}» en Favoritos" if added
+                    else f"Se sacó «{Path(path).stem}» de Favoritos")
         if item["kind"] in ("resume", "restart"):  # el «¿Seguir desde…?»: se queda ahí
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._resume_ask_title, numbers=False,
                                     hint=f"{note} · {RESUME_HINT}")
@@ -1290,7 +1290,7 @@ class MenuMixin:
         if item is None or not (asking or (item["kind"] == "file" and item.get("resume"))):
             self._resume_delete = None
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._picker_title_text,
-                                    hint="Rojo quita un video de «Seguir viendo» (este no quedó a la mitad)",
+                                    hint="Rojo saca de «Seguir viendo» un video que quedó a la mitad (este no)",
                                     numbers=False)
             return
         path = item["path"]
@@ -1300,7 +1300,7 @@ class MenuMixin:
             self._resume_delete = (path, time.monotonic())
             title = self._resume_ask_title if asking else self._picker_title_text
             await self.overlay.show(self._menu_items, self._menu_sel, title=title,
-                                    hint=f"Rojo otra vez = quitar «{name}» de «Seguir viendo» · otra tecla, no",
+                                    hint=f"Rojo otra vez: sacar «{name}» de «Seguir viendo» · otra tecla: no",
                                     numbers=False)
             return
         await asyncio.to_thread(resume.forget, path)
@@ -1308,7 +1308,7 @@ class MenuMixin:
         if asking and self._picker_stack:  # vuelve a la carpeta
             _path, sel = self._picker_stack.pop()
         await self._picker_show(self._picker_act, self._picker_path, sel, at_file=path,
-                                note=f"Quité «{name}» de «Seguir viendo»")
+                                note=f"Se sacó «{name}» de «Seguir viendo»")
 
     async def _picker_open(self, ident: str, at_default: bool = False) -> None:
         """El selector: la lista de carpetas configuradas o, con at_default, directo en la predeterminada (◀ vuelve a
@@ -1413,7 +1413,7 @@ class MenuMixin:
         self._menu_items, self._menu_sel = items, sel
         title = f"{self._picker_title_text} · ¿Qué ver?"
         await self.overlay.show(items, sel, title=title, numbers=False,
-                                hint="▲ ▼ elegir · OK empieza · Atrás vuelve · ▼ también cambia mientras mirás")
+                                hint="▲ ▼ elegir · OK empezar · Atrás volver · ▼ también lo cambia mientras mirás")
         log.info("Menú: %s · ¿qué ver?", self._picker_title_text)
         self._menu_restart_timer()
 
@@ -1523,14 +1523,14 @@ class MenuMixin:
         self._menu_restart_timer()
         if item is None or not str(item["id"]).removeprefix("_site").isdigit():
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._sites_title(),
-                                    hint="Rojo borra un sitio guardado (este no es uno)", numbers=False)
+                                    hint="Rojo saca un sitio guardado (este no es uno)", numbers=False)
             return
         index = int(str(item["id"]).removeprefix("_site"))
         pending, self._sites_delete = self._sites_delete, None
         if pending is None or pending[0] != index or time.monotonic() - pending[1] > SITES_DELETE_S:
             self._sites_delete = (index, time.monotonic())
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._sites_title(),
-                                    hint=f"Rojo otra vez = borrar «{item['name']}» · otra tecla, no", numbers=False)
+                                    hint=f"Rojo otra vez: sacar «{item['name']}» · otra tecla: no", numbers=False)
             return
         await self._sites_remove(index)
 
@@ -1541,7 +1541,7 @@ class MenuMixin:
         await self._sites_open(from_app=self._sites_back_closes, sel=self._menu_sel)
         if gone is not None:
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._sites_title(),
-                                    hint=f"Saqué «{gone['name']}» · " + SITES_HINT, numbers=False)
+                                    hint=f"Se sacó «{gone['name']}» · " + SITES_HINT, numbers=False)
             if w.running() and w.on_start_page(await w.current_url()):
                 await w.navigate(w.home_url())  # la página de inicio, sin el sitio borrado
 
@@ -1597,11 +1597,11 @@ class MenuMixin:
             added = w.add_bookmark(item["url"], item["sub"])
             if added < 0:
                 await self.overlay.show(self._menu_items, index, title=self._sites_title(),
-                                        hint="No pude guardar esta página · " + SITES_HINT, numbers=False)
+                                        hint="No se pudo guardar esta página · " + SITES_HINT, numbers=False)
                 return
             await self._sites_open(from_app=self._sites_back_closes, sel=added)
             await self.overlay.show(self._menu_items, added, title=self._sites_title(),
-                                    hint=f"Guardé «{w.bookmarks[added]['name']}» · 1 lo saca · Atrás volver", numbers=False)
+                                    hint=f"Se guardó «{w.bookmarks[added]['name']}» · 1 sacarlo · Atrás volver", numbers=False)
             if w.on_start_page(await w.current_url()):
                 await w.navigate(w.home_url())
             return
@@ -1627,7 +1627,7 @@ class MenuMixin:
     async def _sound_open(self) -> None:
         outs = await asyncio.to_thread(audio.list_outputs)
         if not outs and not self._bt_scan.available():
-            await self.overlay.toast("No encontré salidas de sonido", 2500)
+            await self.overlay.toast("No se encontraron salidas de sonido", 2500)
             self._menu_restart_timer()
             return
         self._sound_outputs = outs
@@ -1641,7 +1641,7 @@ class MenuMixin:
         """La fila «Volumen» (la primera de Sonido): con barra; ◀ ▶ lo cambian y OK pone o saca el silencio."""
         level, muted = self._sound_volume
         return {"id": "_vol", "name": "Volumen", "icon": "audio-volume-muted" if muted else "audio-volume-high",
-                "sub": "" if level is not None else "No sé cuánto está", "level": level if level is not None else -1,
+                "sub": "" if level is not None else "Volumen desconocido", "level": level if level is not None else -1,
                 "muted": muted, "badge": "en silencio" if muted else "", "enabled": level is not None,
                 "current": False}
 
@@ -1793,7 +1793,7 @@ class MenuMixin:
             pass
         except Exception:  # noqa: BLE001
             log.exception("Error cambiando la salida de sonido a %s", out.name)
-            text = "No pude cambiar la salida de sonido"
+            text = "No se pudo cambiar la salida de sonido"
         finally:
             self._switching = False
         await self.menu_open(self._menu_act_sel)
@@ -1866,7 +1866,7 @@ class MenuMixin:
         except Exception:  # noqa: BLE001
             log.exception("Mapa: no pude armarlo")
             await self.menu_close()
-            await self.overlay.toast("No pude armar el mapa", 3000)
+            await self.overlay.toast("No se pudo armar el mapa", 3000)
             return
         if self._menu_mode != "map":  # se cerró mientras se armaba
             return
@@ -1904,7 +1904,7 @@ class MenuMixin:
         if years is None:
             buckets = await asyncio.to_thread(act.date_buckets, root)
             await self.overlay.toast("Todavía no se recorrió esta carpeta: abrí la presentación una vez"
-                                     if buckets is None else "No encontré fechas en estas fotos", 3000)
+                                     if buckets is None else "No se encontraron fechas en estas fotos", 3000)
             self._menu_restart_timer()
             return
         old = self._dates if self._dates.get("root") == root else {}
@@ -1985,7 +1985,7 @@ class MenuMixin:
         if others and total:
             count = f"{count} · y además: {' · '.join(others)}"
         hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver"
-        hint += " · rojo: sin fechas" if self._dates_can_clear() else " · Atrás volver"
+        hint += " · Rojo sacar las fechas" if self._dates_can_clear() else " · Atrás volver"
         title = f"Fotos · {activities_mod.photos.DATES_DIR}" + (f" · con {' · '.join(others)}" if others else "")
         await self.overlay.dates(title, fields, st["field"], what, count, note or hint, bool(total), bool(note))
         self._menu_restart_timer()
@@ -2143,9 +2143,9 @@ class MenuMixin:
                           "icon": "viajes.svg", "enabled": True, "current": base.days == (r["first"], r["last"]),
                           "trip": r})
         done, total = await asyncio.to_thread(lambda: photoplaces.places().coverage(act.mode_files(root, "mixed")))
-        reading = "" if done >= total else f" · todavía leo dónde se sacó cada foto ({100 * done // max(1, total)} %)"
+        reading = "" if done >= total else f" · todavía se está leyendo dónde se sacó cada foto ({100 * done // max(1, total)} %)"
         if not rows:
-            items.append({"kind": "empty", "path": str(root), "name": "Todavía no encontré viajes", "icon": "viajes.svg",
+            items.append({"kind": "empty", "path": str(root), "name": "Todavía no se encontraron viajes", "icon": "viajes.svg",
                           "enabled": False, "current": False,
                           "sub": "Hacen falta fotos con GPS y con fecha lejos de casa" + reading})
         st["items"] = items
@@ -2202,7 +2202,7 @@ class MenuMixin:
         act = self.activities["fotos"]
         assert isinstance(act, activities_mod.PhotosActivity)
         if not photomap.available():
-            await self.overlay.toast("Para el mapa falta Pillow (sudo apt install python3-pil)", 3500)
+            await self.overlay.toast("Para el mapa falta instalar Pillow", 3500)
             self._menu_restart_timer()
             return
         base, here, info = None, None, {"resume": False, "over_show": fotos is not None}
@@ -2226,13 +2226,13 @@ class MenuMixin:
         if not st.points and base is not None and self._menu_mode == "photomap":
             # Lo que se miraba no tiene ninguna con ubicación (todavía): el mapa de toda la carpeta, avisando.
             st = await mapview.load(act, root, None)
-            note = f"Ninguna de «{base.name()}» tiene ubicación (todavía): muestro todas"
+            note = f"Ninguna de «{base.name()}» tiene ubicación (todavía): se muestran todas"
         if self._menu_mode != "photomap":
             return  # se cerró mientras se armaba
         if not st.points:
             await self.menu_close() if fotos is not None else await self._picker_show(
                 "fotos", self._picker_path, self._menu_sel)
-            await self.overlay.toast("Todavía no sé dónde se sacó ninguna foto" + (f" ({st.reading})" if st.reading
+            await self.overlay.toast("Todavía no se sabe dónde se sacó ninguna foto" + (f" ({st.reading})" if st.reading
                                                                                  else ""), 4000)
             return
         if here:
@@ -2253,7 +2253,7 @@ class MenuMixin:
         except Exception:  # noqa: BLE001
             log.exception("Mapa de fotos: no pude armarlo")
             await self.menu_close()
-            await self.overlay.toast("No pude armar el mapa", 3000)
+            await self.overlay.toast("No se pudo armar el mapa", 3000)
             return
         if self._menu_mode != "photomap" or self._pmap is not st:
             return
@@ -2359,7 +2359,7 @@ class MenuMixin:
         n = act.search_results()
         items.append({"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
                       "name": f"Cuántas fotos: {n}", "enabled": True, "count": True,
-                      "sub": "OK cambia: " + " → ".join(str(c) for c in activities_mod.photos.SEARCH_COUNTS)
+                      "sub": "OK para cambiar: " + " → ".join(str(c) for c in activities_mod.photos.SEARCH_COUNTS)
                       + " (queda para las próximas)"})
         if st.get("had_q"):  # sobre una búsqueda: sacarla (quedan las fechas, o toda la carpeta)
             others = st["base"].replace(q="")
@@ -2381,8 +2381,8 @@ class MenuMixin:
         others = (st.get("base") or activities_mod.photos.Filter(st.get("kind", "mixed"))).replace(q="").parts_text()
         title = f"Fotos · Buscar{' (' + ' · '.join(others) + ')' if others else ''}: {st['text']}▏"
         on_old = bool(self._menu_items and self._menu_items[st["sel"]].get("query"))
-        hint = note or ("rojo dos veces: borrar esta búsqueda · OK buscarla · Atrás volver" if on_old else
-                        "números o teclado: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver")
+        hint = note or ("Rojo dos veces: sacar esta búsqueda · OK buscarla · Atrás volver" if on_old else
+                        "Números o teclado escribir · Rojo o ◀ borrar · Amarillo borrar todo · OK buscar · Atrás volver")
         await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False, typing=True)
         self._menu_restart_timer()
 
@@ -2414,10 +2414,10 @@ class MenuMixin:
             if asked and asked[0] == q and time.monotonic() - asked[1] < FORGET_S:
                 st["forget"] = None
                 await asyncio.to_thread(photosearch_mod.forget, q)
-                await self._search_render(f"Borré «{q}» de las búsquedas anteriores")
+                await self._search_render(f"Se sacó «{q}» de las búsquedas anteriores")
             else:
                 st["forget"] = (q, time.monotonic())
-                await self._search_render(f"Rojo otra vez borra «{q}» de las búsquedas anteriores")
+                await self._search_render(f"Rojo otra vez: sacar «{q}» de las búsquedas anteriores")
         elif sub in ("delete", "left") and st["text"]:
             st["text"] = st["text"][:-1]
             st["t9"].reset()

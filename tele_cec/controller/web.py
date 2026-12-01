@@ -170,7 +170,7 @@ class WebMixin:
                 await self.toast(w.bookmarks[index]["name"], 1500)
                 await w.navigate(w.bookmarks[index]["url"])
             else:
-                await self.toast(f"No hay un sitio {index + 1} (ver [apps.navegador] bookmarks)", 2500)
+                await self.toast(f"No hay un sitio {index + 1}", 2500)
         elif cmd == "mouse":
             await self._web_mouse(w, rest.lower())
         elif cmd == "save":
@@ -230,11 +230,11 @@ class WebMixin:
         before = w.saved_index(url)
         index = w.add_bookmark(url, title)
         if index < 0:
-            await self.toast("No pude guardar el sitio", 2500)
+            await self.toast("No se pudo guardar el sitio", 2500)
         elif before >= 0:
             await self.toast(f"Ya estaba guardado: «{w.bookmarks[index]['name']}» (sitio {index + 1})", 2500)
         else:
-            await self.toast(f"★ Guardado: «{w.bookmarks[index]['name']}» · amarillo, los sitios", 2500)
+            await self.toast(f"★ Se guardó «{w.bookmarks[index]['name']}» · Amarillo: los sitios", 2500)
         return index
 
     async def web_fav_toggle(self) -> None:
@@ -244,7 +244,7 @@ class WebMixin:
             return
         url, _title = await w.page_info()
         if w.on_start_page(url):
-            await self.toast("Acá no hay qué guardar: abrí una página y apretá 1 · amarillo, los sitios", 2500)
+            await self.toast("Acá no hay qué guardar: abrí una página y apretá 1 · Amarillo: los sitios", 2500)
             return
         index = w.saved_index(url) if activities_mod.navegador.allowed_url(url) else -1
         if index < 0:
@@ -252,6 +252,6 @@ class WebMixin:
             return
         gone = w.remove_bookmark(index)
         if gone is None:
-            await self.toast("No pude sacar el sitio", 2500)
+            await self.toast("No se pudo sacar el sitio", 2500)
         else:
-            await self.toast(f"Saqué «{gone['name']}» de los sitios · 1 otra vez lo guarda", 2500)
+            await self.toast(f"Se sacó «{gone['name']}» de los sitios · 1 otra vez lo guarda", 2500)

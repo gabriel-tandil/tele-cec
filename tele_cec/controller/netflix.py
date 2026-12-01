@@ -104,7 +104,7 @@ class NetflixMixin:
             await asyncio.sleep(0.6)
             r = await self.js("nextEpisode")
         if r.get("none"):
-            await self.toast("No encontré «Siguiente episodio»")
+            await self.toast("No se encontró «Siguiente episodio»")
         else:
             log.info("Siguiente episodio")
             await self.toast("Siguiente episodio", 1200)
@@ -125,7 +125,7 @@ class NetflixMixin:
         """En la lista o en una ficha: reproducir el título resaltado (o el de la ficha)."""
         r = await self.js("playSelected")
         if r.get("none"):
-            await self.toast("No encontré «Reproducir» en la ficha" if r.get("modal")
+            await self.toast("No se encontró «Reproducir» en la ficha" if r.get("modal")
                              else "Elegí un título con las flechas")
             return False
         title = r.get("title") or ""
@@ -157,7 +157,7 @@ class NetflixMixin:
                     await self.apply_click(pb)
                     return True
         log.warning("La ficha no mostró el botón «Reproducir»")
-        await self.toast("No encontré «Reproducir» en la ficha")
+        await self.toast("No se encontró «Reproducir» en la ficha")
         return False
 
     async def a_pause(self, arg: str) -> None:
@@ -222,7 +222,7 @@ class NetflixMixin:
         r = await self.js("myList")
         if r.get("none"):
             await self.toast("Mi lista: desde la ficha (viendo un video, todavía no)" if r.get("player")
-                             else "No encontré «Mi lista» en la ficha" if r.get("modal")
+                             else "No se encontró «Mi lista» en la ficha" if r.get("modal")
                              else "Elegí un título con las flechas", 2500)
             return
         title = str(r.get("title") or "")
@@ -241,7 +241,7 @@ class NetflixMixin:
                     if time.monotonic() > deadline:
                         log.warning("Mi lista: la ficha de «%s» no mostró el botón", title or "?")
                         await self._my_list_close(opened)
-                        await self.toast("No encontré «Mi lista» en la ficha", 2000)
+                        await self.toast("No se encontró «Mi lista» en la ficha", 2000)
                         return
             was = bool(r.get("inList"))
             await self._click_patient(r)
@@ -296,7 +296,7 @@ class NetflixMixin:
 
     async def _my_list_done(self, title: str, in_list: bool, changed: bool) -> None:
         if not changed:
-            await self.toast("No pude cambiar Mi lista", 2000)
+            await self.toast("No se pudo cambiar Mi lista", 2000)
             return
         name = f"«{title}» " if title and len(title) <= 40 else ""
         log.info("Mi lista: %s%s", name, "agregado" if in_list else "quitado")
@@ -320,7 +320,7 @@ class NetflixMixin:
         await self.navigate(self.cfg.netflix.get("profiles_url"))
         if not await self.wait_ctx({"profiles"}, timeout=10):
             log.warning("No apareció la pantalla de perfiles (revisá netflix.profiles_url)")
-            await self.toast("No encontré la pantalla de perfiles")
+            await self.toast("No se encontró la pantalla de perfiles")
 
     async def a_profile(self, arg: str) -> None:
         try:
@@ -395,4 +395,4 @@ class NetflixMixin:
         log.warning("No encontré la fila «Seguir viendo» (perfil %s, %s intentos, bajé hasta y=%s). Filas: %s",
                     self._last_profile or "?", attempt, last.get("y", "?") if isinstance(last, dict) else "?",
                     " | ".join(seen) if seen else "ninguna")
-        await self.toast("No encontré «Seguir viendo»")
+        await self.toast("No se encontró «Seguir viendo»")

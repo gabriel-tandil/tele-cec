@@ -339,7 +339,7 @@ class MameActivity(ProcActivity):
             g = self.game(rom)
             log.info("Jugando %s (%s)", g.title if g else rom, rom)
         else:
-            self.fail_text = "MAME no pudo abrir el juego (ver ~/.cache/tele-cec/juegos.log)"
+            self.fail_text = "MAME no pudo abrir el juego"
         return ok
 
     # ------------------------------------------------------------ teclas a la ventana de MAME (X11, Xwayland)

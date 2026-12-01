@@ -92,7 +92,7 @@ class PhotoSearch:
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 limit=8 * 1024 * 1024)  # una respuesta con cientos de rutas es una sola línea larga
         except OSError as exc:
-            self.error = f"No pude abrir el buscador: {exc}"
+            self.error = f"No se pudo abrir el buscador: {exc}"
             log.warning("Buscador de fotos: %s", self.error)
             return False
         assert self.proc.stdout is not None and self.proc.stderr is not None

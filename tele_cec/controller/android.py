@@ -35,7 +35,7 @@ from ..system.procs import LOG_DIR
 log = logging.getLogger("tele")
 
 ANDROID_HINT = "▲ ▼ elegir · OK abrir · ◀ volver"
-CODE_HINT = "0 – 9 escribir el código · ◀ borrar · Atrás volver"
+CODE_HINT = "0–9 escribir el código · ◀ borrar · Atrás volver"
 QR_HINT = "Atrás volver"
 PAIR_WAIT_S = 180      # cuánto se espera a que el celular lea el QR o muestre el código
 SCAN_EVERY_S = 2.0
@@ -355,7 +355,7 @@ class AndroidMenuMixin:
         path = LOG_DIR / "android-qr.svg"
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         if not await asyncio.to_thread(act.write_qr, str(path), activities_mod.android.qr_payload(name, password)):
-            await self.overlay.toast("Falta qrencode (sudo apt install qrencode)", 3000)
+            await self.overlay.toast("Para mostrar el QR falta instalar qrencode", 3000)
             self._menu_restart_timer()
             return
         self._menu_mode = "android_qr"
@@ -416,7 +416,7 @@ class AndroidMenuMixin:
                 return
         if dev is None:
             await self.android_connect_open()
-            await self.overlay.toast("Vinculado, pero no pude conectarlo: «Buscar otra vez»", 4000)
+            await self.overlay.toast("Vinculado, pero no se pudo conectar: «Buscar otra vez»", 4000)
             return
         log.info("Android: vinculado y conectado: %s", dev.label())
         self._android_start(dev.serial)
@@ -464,7 +464,7 @@ class AndroidMenuMixin:
                     return
                 await asyncio.sleep(SCAN_EVERY_S)
             if self._in_android("android_code"):
-                self._and_status = "No encontré el celular: ¿muestra el código? Atrás y probá otra vez"
+                self._and_status = "No se encontró el celular: ¿muestra el código? Atrás y probá otra vez"
                 await self._android_code_render()
         except asyncio.CancelledError:
             raise

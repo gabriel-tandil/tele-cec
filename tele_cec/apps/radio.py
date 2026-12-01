@@ -76,13 +76,13 @@ class RadioActivity(ProcActivity):
 
     def source(self) -> tuple[str, bool]:
         if not self.stations:
-            return "Sin radios: agregalas en [apps.radio] stations", False
+            return "Sin radios: se agregan en la configuración", False
         if self.has_last() and len(self.stations) > 1:  # OK la pone; «Radios ▸» para elegir otra
             return f"{self.last_name()} (la última) · {len(self.stations)} radios", True
         return " · ".join(s["name"] for s in self.stations), True
 
     def unavailable_text(self) -> str:
-        return "No hay radios: agregalas en [apps.radio] stations (config.toml)"
+        return "No hay radios: se agregan en la configuración"
 
     # ------------------------------------------------------------ la última que sonó
     def _last_file(self) -> Path:

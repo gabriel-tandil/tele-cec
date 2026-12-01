@@ -677,7 +677,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return "No hay nada para mostrar"
         what = {"photos": "fotos", "videos": "videos"}.get(flt.kind, "nada" if flt.q else "fotos")
         if flt.q:
-            return f"No encontré {what} para {' · '.join(flt.parts_text(kind=False))}"
+            return f"No hay {what} para {' · '.join(flt.parts_text(kind=False))}"
         return f"No hay {what} de {' · '.join(flt.parts_text(kind=False))}"
 
     async def search_files(self, folder: Path, q: str, keep: Callable[[str], bool] | None = None) -> list[str] | None:
@@ -936,7 +936,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             log.warning("%s: no hay contenido en %s", self.name, ", ".join(map(str, self.folders)) or "(sin carpetas)")
             return False
         if mode in ("mixed", "videos") and not shutil.which("mpv"):
-            self.fail_text = "Para ver videos falta mpv (sudo apt install mpv)"
+            self.fail_text = "Para ver videos falta instalar mpv"
             log.warning("Fotos: falta mpv para «%s»", mode_name(mode))
             return False
         saved = self.list_file(folder)
@@ -952,7 +952,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         elif flt:
             found = await self.filter_files(folder, flt)
             if found is None:
-                self.fail_text = self.searcher.error or "No pude buscar"
+                self.fail_text = self.searcher.error or "No se pudo buscar"
                 return False
             files = found
         else:

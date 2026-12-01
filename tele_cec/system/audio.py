@@ -53,9 +53,9 @@ class Output:
         """Línea secundaria del menú."""
         kind = {"hdmi": "HDMI", "bluetooth": "Bluetooth", "analog": "Analógica", "usb": "USB"}.get(self.kind, "")
         if self.kind == "bluetooth" and not self.paired:
-            return "Bluetooth · nuevo (OK lo empareja y conecta)"
+            return "Bluetooth · nuevo (OK para emparejarlo y conectarlo)"
         if self.kind == "bluetooth" and self.sink_id is None:
-            return "Bluetooth · desconectado (OK lo conecta)"
+            return "Bluetooth · desconectado (OK para conectarlo)"
         return kind
 
 
@@ -327,7 +327,7 @@ async def pair(out: Output, timeout: float = 25.0) -> tuple[bool, str]:
                               "pair", out.mac], timeout + 5)
     if rc != 0 or not re.search(r"Pairing successful|AlreadyExists", text):
         log.warning("No pude emparejar %s: %s", out.name, text.strip()[-300:] or rc)
-        return False, f"No pude emparejar {out.name}: ponelo en modo emparejamiento y probá de nuevo"
+        return False, f"No se pudo emparejar {out.name}: ponelo en modo emparejamiento y probá de nuevo"
     await run_cmd(["bluetoothctl", "trust", out.mac], 5)
     return True, ""
 
@@ -358,7 +358,7 @@ async def _select(out: Output, connect_timeout: float) -> tuple[bool, str]:
                                  connect_timeout + 5)
         if rc != 0 or "Failed" in text:
             log.warning("No pude conectar %s: %s", out.name, text.strip()[-200:] or rc)
-            return False, f"No pude conectar {out.name} (¿está prendido y cerca?)"
+            return False, f"No se pudo conectar {out.name} (¿está prendido y cerca?)"
         deadline = time.monotonic() + 10  # la salida aparece en PipeWire un instante después
         while time.monotonic() < deadline and sink_id is None:
             await asyncio.sleep(0.5)
@@ -371,7 +371,7 @@ async def _select(out: Output, connect_timeout: float) -> tuple[bool, str]:
     rc, text = await run_cmd(["wpctl", "set-default", str(sink_id)], 5)
     if rc != 0:
         log.warning("wpctl set-default %s: %s", sink_id, text.strip() or rc)
-        return False, "No pude cambiar la salida de sonido"
+        return False, "No se pudo cambiar la salida de sonido"
     log.info("Sonido por %s (%s)", out.name, sink_id)
     if out.kind != "bluetooth":
         await disconnect_bluetooth()

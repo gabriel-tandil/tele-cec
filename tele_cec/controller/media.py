@@ -40,11 +40,11 @@ class MediaMixin:
         """1 viendo un video: lo guarda en Favoritos (otra vez lo saca). Se ven desde Carpetas › «★ Favoritos»."""
         path = await v.current_path()
         if not path:
-            await self.toast("No sé qué video se está viendo", 2500)
+            await self.toast("No se sabe qué video se está viendo", 2500)
             return
         added = await asyncio.to_thread(v.toggle_favorite, path)
         if added is None:
-            await self.toast("No pude guardar la lista de favoritos", 3000)
+            await self.toast("No se pudo guardar la lista de favoritos", 3000)
             return
         n = len(v.favorites())
         await self.toast(f"★ Guardado en Favoritos ({n}) · 1 otra vez lo saca" if added
@@ -69,7 +69,7 @@ class MediaMixin:
             await r.set_pause(cmd != "play")
         elif cmd in ("next", "previous"):
             name = await r.step(1 if cmd == "next" else -1)
-            await self.toast(f"Radio: {name}" if name else "Hay una sola radio (agregá más en [apps.radio])", 1800)
+            await self.toast(f"Radio: {name}" if name else "Hay una sola radio (se agregan más en la configuración)", 1800)
         elif cmd == "info":
             text = await r.info()
             log.info("Radio: %s", text.replace("\n", " · "))
@@ -268,24 +268,24 @@ class MediaMixin:
             await self._fotos_place(f)
         elif cmd in ("trips", "viajes"):
             if f.command or f.current_folder is None:
-                await self.toast("Con un visor propio ([apps.fotos] command) no hay viajes", 3000)
+                await self.toast("Con el visor de fotos configurado no hay viajes", 3000)
             else:
                 await self.trips_open(self._fotos_root(f), fotos=f)
         elif cmd in ("photomap", "mapa"):
             if f.command or f.current_folder is None:
-                await self.toast("Con un visor propio ([apps.fotos] command) no hay mapa de las fotos", 3000)
+                await self.toast("Con el visor de fotos configurado no hay mapa de las fotos", 3000)
             else:
                 await self.photo_map_open(self._fotos_root(f), fotos=f)
         elif cmd in ("date", "fecha"):
             on = await f.toggle_date()
             if on is None:
-                await self.toast("La fecha en la esquina necesita mpv ([apps.fotos] viewer = \"mpv\")", 3000)
+                await self.toast("La fecha en la esquina solo anda con el visor mpv", 3000)
             else:
                 await self.toast("Fecha en la esquina · CC la saca" if on else "Sin la fecha · CC la muestra", 1800)
         elif cmd in ("show_filter", "filtro"):
             on = await f.toggle_filter()
             if on is None:
-                await self.toast("El filtro arriba necesita mpv ([apps.fotos] viewer = \"mpv\")", 3000)
+                await self.toast("El filtro arriba solo anda con el visor mpv", 3000)
             else:
                 await self.toast("Filtro y orden arriba · 8 lo saca" if on
                                  else "Sin el filtro arriba · 8 lo muestra", 1800)
@@ -322,11 +322,11 @@ class MediaMixin:
         """1 en Fotos: guarda la foto que se ve en Favoritas (otra vez la saca). Se ven desde Carpetas ▸."""
         info = await f.photo_info()
         if not info:
-            await self.toast("No sé qué foto se está viendo", 2500)
+            await self.toast("No se sabe qué foto se está viendo", 2500)
             return
         added = await asyncio.to_thread(f.toggle_favorite, info["path"])
         if added is None:
-            await self.toast("No pude guardar la lista de favoritas", 3000)
+            await self.toast("No se pudo guardar la lista de favoritas", 3000)
             return
         n = len(f.favorites())
         await f.refresh_corner()
@@ -338,7 +338,7 @@ class MediaMixin:
         if not f.cfg.get("map", True):
             return
         if not photomap.available():
-            await self.toast("Para el mapa falta Pillow (sudo apt install python3-pil)", 3500)
+            await self.toast("Para el mapa falta instalar Pillow", 3500)
             return
         info = await f.photo_info()
         gps = await asyncio.to_thread(photodates.gps_of, info["path"]) if info else None
@@ -352,7 +352,7 @@ class MediaMixin:
         """3 en Fotos: el selector de fechas (desde y hasta) sobre la presentación, de toda la carpeta
         configurada en la que se está mirando."""
         if f.command or f.current_folder is None:
-            await self.toast("Con un visor propio ([apps.fotos] command) no se puede elegir por fecha", 3000)
+            await self.toast("Con el visor de fotos configurado no se puede elegir por fecha", 3000)
             return
         root = self._fotos_root(f)
         await self.dates_open(root, fotos=f)
@@ -360,7 +360,7 @@ class MediaMixin:
     async def _fotos_search(self, f: activities_mod.PhotosActivity) -> None:
         """4 en Fotos: buscar por texto sobre la presentación, en toda la carpeta configurada en la que se mira."""
         if f.command or f.current_folder is None:
-            await self.toast("Con un visor propio ([apps.fotos] command) no se puede buscar", 3000)
+            await self.toast("Con el visor de fotos configurado no se puede buscar", 3000)
             return
         root = self._fotos_root(f)
         await self.search_open(root, fotos=f)
@@ -377,7 +377,7 @@ class MediaMixin:
         from ..apps import photoplaces, placenames
         from ..apps.photos import MODES, Filter, parse_filter
         if f.command or f.current_folder is None:
-            await self.toast("Con un visor propio ([apps.fotos] command) no se puede filtrar por lugar", 3000)
+            await self.toast("Con el visor de fotos configurado no se puede filtrar por lugar", 3000)
             return
         info = await f.photo_info()
         start = info["path"] if info else None
@@ -402,7 +402,7 @@ class MediaMixin:
         new = base.replace(near=(round(gps[0], 5), round(gps[1], 5), km), where=found[0] if found else "")
         files = await asyncio.to_thread(f.mode_files, root, "mixed")
         done, total = photoplaces.places().coverage(files)
-        note = "" if done >= total else f"\n(Todavía leo dónde se sacó cada foto: {100 * done // max(1, total)} %)"
+        note = "" if done >= total else f"\n(Todavía se está leyendo dónde se sacó cada foto: {100 * done // max(1, total)} %)"
         if await self._fotos_switch(f, root, new.mode(), start, "Fotos de este lugar…"):
             await self.toast(f"Fotos {new.parts_text()[0]} (a menos de {km:g} km) · 5 otra vez: sin el lugar{note}",
                              4000)
@@ -421,7 +421,7 @@ class MediaMixin:
             ok = await f.open(folder, mode=mode, start=start)
             await self.overlay.hide()
             if not ok:
-                why = f.fail_text or "No pude cambiar el filtro"
+                why = f.fail_text or "No se pudo cambiar el filtro"
                 await f.open(old_folder, mode=old, start=start)
                 await self.overlay.toast(why, 3500)
             return ok
@@ -438,7 +438,7 @@ class MediaMixin:
         from ..apps.photos import MODES, mode_kind, with_kind
         from ..apps.photos import mode_name as name_of
         if f.command or f.current_folder is None:
-            await self.toast("Con un visor propio ([apps.fotos] command) no hay otros modos", 3000)
+            await self.toast("Con el visor de fotos configurado no hay otros modos", 3000)
             return
         old = f.mode
         kind = mode_kind(old)
@@ -461,7 +461,7 @@ class MediaMixin:
             ok = await f.open(f.current_folder, mode=new, start=start)
             await self.overlay.hide()  # el panel no muestra avisos encima de «Fotos: …»: sin esto quedaba ahí
             if not ok:
-                why = f.fail_text or f"No pude pasar a {name_of(new)}"
+                why = f.fail_text or f"No se pudo pasar a {name_of(new)}"
                 await f.open(f.current_folder, mode=old, start=start)  # se queda como estaba
                 await self.overlay.toast(why, 3500)
                 return
@@ -486,7 +486,7 @@ class MediaMixin:
         a la más vieja → carpeta por carpeta), sigue desde la foto que se veía y queda elegido para las próximas."""
         from ..apps.photos import ORDER_NAMES, SEARCH_ORDERS
         if f.command or f.current_folder is None:
-            await self.toast("Con un visor propio ([apps.fotos] command) no se puede cambiar el orden", 3000)
+            await self.toast("Con el visor de fotos configurado no se puede cambiar el orden", 3000)
             return
         new = want if want in SEARCH_ORDERS else f.next_order()
         info = await f.photo_info()
@@ -504,7 +504,7 @@ class MediaMixin:
             if not ok:
                 f.set_order(old_order or "")
                 await f.open(f.current_folder, mode=mode, start=start)  # se queda como estaba
-                await self.overlay.toast(f.fail_text or "No pude cambiar el orden", 3500)
+                await self.overlay.toast(f.fail_text or "No se pudo cambiar el orden", 3500)
                 return
             await self.overlay.toast(f"Orden: {ORDER_NAMES[new]} · 2 {ORDER_NAMES[f.next_order()]}", 3000)
         except BaseException:

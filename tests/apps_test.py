@@ -690,7 +690,7 @@ async def main() -> int:
 
     print("Fotos: el mapa de dónde se sacó (azul dos veces)")
     out = await press("F3_GREEN")
-    check(out == ['ov:toast:El filtro arriba necesita mpv ([apps.fotos] viewer = "mpv")'],
+    check(out == ['ov:toast:El filtro arriba solo anda con el visor mpv'],
           f"el verde (como el 8) muestra u oculta el filtro y el orden (con feh no se puede): {out}")
     out = await press("F1_BLUE")
     check(len(out) == 1 and out[0].startswith("ov:toast:") and "Azul otra vez" not in out[0] and not ctl._menu_open,
@@ -1406,7 +1406,7 @@ async def main() -> int:
             # Rojo dos veces: quitar de «Seguir viendo» sin abrirlo (en su fila, la de arriba o el «¿Seguir desde…?»).
             ctl._menu_open = True
             await ctl._picker_show("videos", vdir, 0)
-            check("rojo quitar" in ctl.overlay.hint, f"la línea de abajo avisa del rojo: {ctl.overlay.hint}")
+            check("Rojo sacar" in ctl.overlay.hint, f"la línea de abajo avisa del rojo: {ctl.overlay.hint}")
             await ctl.a_menu("delete")
             check((wdir / "AAA").exists() and "Rojo otra vez" in ctl.overlay.hint,
                   f"rojo una vez: pregunta: {ctl.overlay.hint}")
@@ -1417,10 +1417,10 @@ async def main() -> int:
             await ctl.a_menu("delete")
             check(not (wdir / "AAA").exists() and len(switched) == 2
                   and not ctl._menu_items[0]["name"].startswith("Seguir viendo")
-                  and ctl._menu_items[ctl._menu_sel]["path"] == peli and "Quité" in ctl.overlay.hint,
+                  and ctl._menu_items[ctl._menu_sel]["path"] == peli and "Se sacó" in ctl.overlay.hint,
                   f"rojo otra vez: lo quita sin abrirlo, parado en el mismo video: {ctl.overlay.hint}")
             await ctl.a_menu("delete")
-            check("no quedó a la mitad" in ctl.overlay.hint, f"sobre uno que no quedó a la mitad: {ctl.overlay.hint}")
+            check("(este no)" in ctl.overlay.hint, f"sobre uno que no quedó a la mitad: {ctl.overlay.hint}")
             (wdir / "AAA").write_text(f"# {peli}\nstart=4000.5\n")
             await ctl._picker_show("videos", vdir, 1)
             await ctl._picker_choose(1)  # «¿Seguir desde…?»
@@ -1506,7 +1506,7 @@ async def main() -> int:
             plays = [it for it in its if it["kind"] == "play"]
             got = (plays[0]["enabled"], kinds(plays[0]))
             check(len(plays) == 1 and plays[0]["name"] == "▶ Ver esta carpeta" and got == want
-                  and (k == "vacia" or "OK elige" in plays[0]["sub"]),
+                  and (k == "vacia" or "OK para elegir" in plays[0]["sub"]),
                   f"{k}: una sola fila «▶ Ver esta carpeta» (OK elige qué ver) = {got} · {plays[0]['sub']}")
         fphoto = ctl.activities["fotos"]
         real_kind = fphoto._kind_file
@@ -1553,17 +1553,17 @@ async def main() -> int:
         finally:
             fotos.counts = orig_counts  # type: ignore[method-assign]
         first = next(it for it in its if it["kind"] == "play")
-        check(first["sub"] == "49.403 fotos y 2.016 videos · 1 subcarpeta · al azar · OK elige: solo fotos, "
+        check(first["sub"] == "49.403 fotos y 2.016 videos · 1 subcarpeta · al azar · OK para elegir: solo fotos, "
                               "con videos o solo videos"
               and [c["sub"] for c in first["choices"]] == ["49.403 fotos · al azar",
                                                            "49.403 fotos y 2.016 videos · al azar",
                                                            "2.016 videos · al azar"],
               f"ya recorrida, con subcarpetas: cuántas hay de cada cosa: {first['sub']} · {first['choices']}")
         _, its = ctl._picker_entries("fotos", fdirs["fotos"])
-        check(its[0]["sub"].startswith("1 foto · 1 subcarpeta · al azar · OK elige"),
+        check(its[0]["sub"].startswith("1 foto · 1 subcarpeta · al azar · OK para elegir"),
               f"sin recorrer todavía: {its[0]['sub']}")
         _, its = ctl._picker_entries("fotos", fdirs["solo-video"])
-        check(its[0]["sub"].startswith("1 video · OK elige"), f"sin subcarpetas, solo un video: {its[0]['sub']}")
+        check(its[0]["sub"].startswith("1 video · OK para elegir"), f"sin subcarpetas, solo un video: {its[0]['sub']}")
 
     print("app:<actividad> (para ponerla en un color)")
     await ctl.run_action("app:tidal")
@@ -1762,7 +1762,7 @@ async def main() -> int:
           "el ícono del Navegador es el del navegador configurado (Firefox o Chromium)")
     page_html = wa.start_page_html()
     check(wa.home_url() == (tmp / "nav-perfil" / "inicio.html").as_uri() and (tmp / "nav-perfil" / "inicio.html").is_file()
-          and 'href="https://es.wikipedia.org"' in page_html and "<small>" not in page_html and "0 = escribir" in page_html and "1 = guardar" in page_html,
+          and 'href="https://es.wikipedia.org"' in page_html and "<small>" not in page_html and "0 escribir" in page_html and "1 guardar" in page_html,
           "la página de inicio: un archivo propio con los sitios en cuadros grandes (sin números)")
     check(nav_mod.WebActivity({"home": "https://www.google.com"}, {}).home_url() == "https://www.google.com"
           and nav_mod.WebActivity({}, {"engine": "chromium"}).profile.name == "chromium-navegador"
@@ -2092,11 +2092,11 @@ async def main() -> int:
               f"los números ya no abren sitios: {out}")
         out = await press("NUMBER1")
         check([b["name"] for b in wf.bookmarks] == ["Wiki", "Clarín"]
-              and any(x.startswith("ov:toast:Saqué «Una página - El sitio»") for x in out),
+              and any(x.startswith("ov:toast:Se sacó «Una página - El sitio»") for x in out),
               f"1 en una página guardada: la saca de los sitios: {out}")
         out = await press("NUMBER1")
         check([b["name"] for b in wf.bookmarks] == ["Wiki", "Clarín", "Una página - El sitio"]
-              and any(x.startswith("ov:toast:★ Guardado") for x in out), f"1 otra vez: la guarda (★): {out}")
+              and any(x.startswith("ov:toast:★ Se guardó") for x in out), f"1 otra vez: la guarda (★): {out}")
         await ctl.a_web("save")
         check(len(wf.bookmarks) == 3 and log[-1].startswith("ov:toast:Ya estaba guardado"), f"web:save otra vez: ya estaba: {log[-1]}")
         await ctl.a_web("sites")
@@ -4618,7 +4618,7 @@ echo '</mame>'
                     finally:
                         pd.filter_files = real_ff  # type: ignore[method-assign]
                     check(ctl._menu_mode == "photomap" and ctl._pmap and len(ctl._pmap.points) == 3
-                          and "muestro todas" in (ov.status_text or ""),
+                          and "se muestran todas" in (ov.status_text or ""),
                           f"si lo que se mira no tiene ubicaciones: el mapa de todas, avisando: {ov.status_text!r}")
                     await ctl.a_menu("back")
                     check(ctl.cfg.action_for("fotos", parse_key("NUMBER6"))[0] == "fotos:photomap"
@@ -4702,11 +4702,11 @@ echo '</mame>'
                       and ov.items[2]["name"] == "«dog»", f"4 en la presentación: {ov.title} {ov.items[2:3]}")
                 await ctl.a_menu("down")
                 await ctl.a_menu("down")
-                check("rojo dos veces" in ov.hint, f"sobre una búsqueda anterior, la ayuda dice que el rojo la borra: {ov.hint}")
+                check("Rojo dos veces" in ov.hint, f"sobre una búsqueda anterior, la ayuda dice que el rojo la borra: {ov.hint}")
                 await ctl.a_menu("delete")
-                check("Rojo otra vez borra «dog»" in ov.hint and "dog" in ps_mod.history(), f"el primer rojo pregunta: {ov.hint}")
+                check("Rojo otra vez: sacar «dog»" in ov.hint and "dog" in ps_mod.history(), f"el primer rojo pregunta: {ov.hint}")
                 await ctl.a_menu("delete")
-                check("dog" not in ps_mod.history() and "Borré «dog»" in ov.hint
+                check("dog" not in ps_mod.history() and "Se sacó «dog»" in ov.hint
                       and not any(it.get("query") == "dog" for it in ov.items),
                       f"el segundo la borra: {ps_mod.history()} {ov.hint}")
                 ps_mod.remember("dog")
@@ -4723,7 +4723,7 @@ echo '</mame>'
                 ctl._menu_switch = fake_switch_r  # type: ignore[method-assign]
                 try:
                     await ctl.dates_open(root, fotos=pd)
-                    check("con «playa»" in ov.dates_shown["title"] and "rojo: sin fechas" in ov.dates_shown["hint"]
+                    check("con «playa»" in ov.dates_shown["title"] and "Rojo sacar las fechas" in ov.dates_shown["hint"]
                           and ov.dates_shown["what"] == "2018 a 2020, solo videos",
                           f"3 sobre una búsqueda: dice que sigue buscando «playa»: {ov.dates_shown}")
                     await ctl.a_menu("ok")
@@ -5368,7 +5368,7 @@ echo '</mame>'
         check(isinstance(r0, activities_mod.RadioActivity) and r0.stations == []
               and r0.context == "radio" and r0.audio_only,
               f"no viene con ninguna radio (se ponen en config.toml): {getattr(r0, 'stations', None)}")
-        check(r0.source() == ("Sin radios: agregalas en [apps.radio] stations", False)
+        check(r0.source() == ("Sin radios: se agregan en la configuración", False)
               and activities_mod.RadioActivity({"stations": [{"name": "Radio Uno", "url": "https://a.example/x"}]})
               .source() == ("Radio Uno", True), "en el menú: las radios (o que no hay)")
         two = {"stations": [{"name": "Radio Uno", "url": "https://a.example/320.mp3"},

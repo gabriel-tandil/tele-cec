@@ -37,8 +37,8 @@ PAGES: list[tuple[str, str]] = [
 # Filas que no son teclas, al final de la página de una app (cómo se usa la primera vez). Una línea cada una.
 NOTES: dict[str, list[tuple[str, str]]] = {
     "videos": [
-        ("Menú › rojo ×2", "Quitar de «Seguir viendo» el video resaltado, sin abrirlo"),
-        ("Menú › 1", "★ Favorito el video resaltado (Carpetas › ★ Favoritos)"),
+        ("Menú › Rojo ×2", "Sacar de «Seguir viendo» el video resaltado, sin abrirlo"),
+        ("Menú › 1", "★ Favorito el video resaltado (Más… › ★ Favoritos)"),
         ("Menú › 2–9", "Filtrar la lista como en un teléfono (266 = «amo», «con»…)"),
         ("", "0 borra una letra · al salir de la carpeta se pierde"),
     ],
@@ -96,8 +96,8 @@ ACTIONS = {
 SUB_ACTIONS = {
     "menu": {"": "Abrir el menú (abierto: volver atrás o cerrarlo)", "up": "Moverse", "down": "Moverse", "ok": "Abrir",
              "back": "Volver · cerrar", "close": "Cerrar", "left": "Otra columna · carpeta de arriba",
-             "right": "Botón de la fila (Carpetas…) · otra columna", "pick": "Elegir directo", "help": "Ayuda",
-             "options": "Opciones: carpetas, radios, conectar, juegos",
+             "right": "Botón de la fila (Más…, Conectar…) · otra columna", "pick": "Elegir directo", "help": "Ayuda",
+             "options": "Más opciones: carpetas, radios, conectar, juegos",
              "delete": "Borrar el resaltado (dos veces): un sitio o un «Seguir viendo»",
              "zoom_in": "Mapa: acercar · lista: una página arriba",
              "zoom_out": "Mapa: alejar · lista: una página abajo"},
@@ -124,7 +124,7 @@ SUB_ACTIONS = {
             "sites": "Los sitios guardados (ahí, 1 saca el resaltado)", "site": "Ese sitio de la lista",
             "url": "Abrir esa dirección", "save": "Guardar esta página en los sitios",
             "fav": "★ Guardar esta página en los sitios (otra vez: sacarla)"},
-    "radio": {"play_pause": "Pausa / seguir (después de un rato: en vivo otra vez)", "ok": "Pausa / seguir",
+    "radio": {"play_pause": "Pausar o seguir (después de un rato: en vivo otra vez)", "ok": "Pausar o seguir",
               "play": "Seguir", "pause": "Pausa", "stop": "Pausa", "next": "Radio siguiente",
               "previous": "Radio anterior", "station": "Esa radio de la lista",
               "info": "Qué suena (la radio y el tema)", "list": "La lista de radios"},
