@@ -18,7 +18,7 @@ desenchufa o que pasa de «sin autorizar» a listo (se tocó «Permitir depuraci
 
 Mientras se ve la pantalla de un celular, la lista empieza con «Seguir viendo» y «Dejar de compartir la
 pantalla» (cierra scrcpy y deja la lista a la vista). Se llega con Menú › OK sobre Android (el menú ya abre parado
-ahí), con ▶ sobre Android o con el verde (android:list, si la TV lo manda); Atrás vuelve a la pantalla del celular
+ahí) o con ▶ sobre Android (o con android:list, si se la asigna a una tecla); Atrás vuelve a la pantalla del celular
 si se entró desde ahí.
 """
 
@@ -81,7 +81,7 @@ class AndroidMenuMixin:
             return
         entering = not (self._menu_open and self._menu_mode.startswith("android"))
         if entering:
-            # Desde la pantalla del celular (verde): Atrás vuelve a ella. Desde el menú: Atrás vuelve al menú.
+            # Desde la pantalla del celular (android:list): Atrás vuelve a ella. Desde el menú: Atrás vuelve al menú.
             self._and_back_closes = not self._menu_open and act.running()
             if not self._menu_open or self._menu_mode == "activities":
                 self._menu_act_sel = next((i for i, it in enumerate(self._menu_items) if it.get("id") == "android"),

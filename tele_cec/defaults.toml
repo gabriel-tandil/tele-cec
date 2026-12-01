@@ -405,7 +405,7 @@ AN_RETURN = "android:back"
 F1_BLUE = "android:home"            # azul = Inicio de Android
 F2_RED = "android:apps"             # rojo = apps recientes
 F4_YELLOW = "android:notifications" # amarillo = notificaciones (otra vez: cerrarlas)
-F3_GREEN = "android:list"            # verde = la lista de celulares, con «Dejar de compartir» (también: Menú › OK en Android)
+F3_GREEN = ""                        # verde: libre (la lista de celulares: Menú › OK en Android; o "android:list")
 PLAY = "android:play"
 PAUSE = "android:pause"
 PAUSE_PLAY_FUNCTION = "android:play_pause"

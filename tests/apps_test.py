@@ -2516,16 +2516,19 @@ async def main() -> int:
 
     ctl._switch_until = 0.0
     out = await press("F3_GREEN")
+    check(not ctl._menu_open and andr.on and ctl.current_app() == "android",
+          f"el verde queda libre en Android (la TV no siempre lo manda): {out}")
+    await ctl.run_action("android:list")  # quien la mapee a una tecla: la lista sobre la pantalla del celular
     items = ctl.overlay.items
     check(ctl._menu_open and ctl._menu_mode == "android" and [it["id"] for it in items[:2]] == ["_resume", "_stop"]
           and ctl._menu_sel == 0 and "moto e7 plus" in items[0]["name"] and andr.on
           and not any(it["id"] == "_dev" for it in items),
-          f"verde, compartiendo: «Seguir viendo» y «Dejar de compartir» arriba (el celular no se repite): "
+          f"android:list, compartiendo: «Seguir viendo» y «Dejar de compartir» arriba (el celular no se repite): "
           f"{[(it['id'], it['name']) for it in items]}")
     out = await press("EXIT")
     check(not ctl._menu_open and andr.on and ctl.current_app() == "android",
           f"Atrás (entrando desde la pantalla) vuelve a la pantalla del celular: {out}")
-    await press("F3_GREEN")
+    await ctl.run_action("android:list")
     out = await press("SELECT")
     check(not ctl._menu_open and andr.on, f"OK sobre «Seguir viendo»: vuelve a la pantalla: {out}")
     await press("ROOT_MENU")
@@ -2533,7 +2536,7 @@ async def main() -> int:
           "compartiendo, el menú abre parado sobre Android")
     out = await press("SELECT")
     check(ctl._menu_open and ctl._menu_mode == "android" and ctl.overlay.items[0]["id"] == "_resume" and andr.on,
-          f"Menú › OK sobre Android (sin el verde): la lista con «Seguir viendo» y «Dejar de compartir»: {out}")
+          f"Menú › OK sobre Android: la lista con «Seguir viendo» y «Dejar de compartir»: {out}")
     out = await press("EXIT")
     check(ctl._menu_mode == "activities" and ctl._menu_open and andr.on,
           f"ahí Atrás vuelve al menú (y la pantalla sigue): {out}")
