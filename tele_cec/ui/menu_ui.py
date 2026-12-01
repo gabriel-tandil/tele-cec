@@ -76,6 +76,24 @@ def keyboard_key(keyval: int) -> str | None:
     """La tecla CEC que corresponde a una tecla del teclado (o None si no se usa)."""
     return KEYBOARD_KEYS.get(Gdk.keyval_name(keyval) or "")
 
+# Escribiendo (Buscar): estas teclas siguen manejando la lista (las demás que escriben algo, se escriben).
+NOT_TYPED = {"Up", "Down", "Left", "Right", "KP_Up", "KP_Down", "KP_Left", "KP_Right", "Return", "KP_Enter",
+             "ISO_Enter", "Escape", "Tab", "Menu", "F1"}
+
+
+def typed_char(event) -> str:
+    """La letra que escribe una tecla del teclado («\b» = borrar una), o "" si no escribe (flechas, Enter, Esc, con
+    Ctrl o Alt…)."""
+    name = Gdk.keyval_name(event.keyval) or ""
+    if name in NOT_TYPED or event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+        return ""
+    if name == "BackSpace":
+        return "\b"
+    code = Gdk.keyval_to_unicode(event.keyval)
+    ch = chr(code) if code else ""
+    return ch if ch.isprintable() else ""
+
+
 MAX_ROWS = 7   # filas visibles a la vez: las listas largas (carpetas) se desplazan
 MAX_HELP_ROWS = 10
 # En la ayuda, los colores del control se muestran con un punto de su color.
@@ -187,6 +205,7 @@ class Panel:
         self.mode = "hidden"
         self.keyboard = os.environ.get("TELE_CEC_MENU_KEYBOARD", "") == "1" and not offscreen
         self._grabbing = False
+        self.typing = False   # la página tiene un campo de texto: las letras del teclado se escriben (ver _on_key)
         self._hint = DEFAULT_HINT
         self._toast_id = 0
         self._msg_id = 0
@@ -559,6 +578,11 @@ class Panel:
                 self.win.present()
 
     def _on_key(self, _w, event) -> bool:
+        if self.typing and self.mode == "menu":
+            ch = typed_char(event)
+            if ch:
+                print(json.dumps({"char": ch}), flush=True)
+                return True
         name = keyboard_key(event.keyval)
         if name and self.mode in INTERACTIVE_PAGES:
             print(json.dumps({"key": name}), flush=True)
@@ -623,7 +647,15 @@ class Panel:
         self.help_down.set_opacity(1 if top + MAX_HELP_ROWS < len(rows) else 0)
         self.help_grid.show_all()
         self._toast_id += 1
+        tid = self._toast_id
         self._present("help")
+        if msg.get("ms"):  # (el cartel del inicio de Fotos) se va solo, si sigue a la vista
+
+            def done() -> bool:
+                if tid == self._toast_id and self.mode == "help":
+                    self._hide()
+                return False
+            GLib.timeout_add(int(msg["ms"]), done)
 
     def _show_image(self, msg: dict) -> None:
         self.img_title.set_text(str(msg.get("title") or ""))
@@ -752,6 +784,7 @@ class Panel:
             self.numbers = bool(msg.get("numbers", True))
             self.columns = max(1, min(int(msg.get("columns") or 1), 3))
             self.chip = bool(msg.get("chip"))
+            self.typing = bool(msg.get("typing"))  # un campo de texto (Buscar): el teclado escribe letras
             self._hint = str(msg.get("hint") or DEFAULT_HINT)
             self._set_hint(self._hint)
             self._msg_id += 1

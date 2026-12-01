@@ -72,6 +72,7 @@ TODAY_SPREAD = 3        # si no hay de este día exacto: esta semana (± 3 días
 REFRESH_EVERY_S = 600   # la lista guardada se vuelve a recorrer (en segundo plano) como mucho cada 10 minutos
 CORNER = "tele_cec_corner"   # el script de mpv que escribe la fecha (o el año) en la esquina
 SHOW_DATE_FILE = "fotos-fecha-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con CC)
+SHOW_FILTER_FILE = "fotos-filtro-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con 8)
 MODE_NAMES = {"photos": "solo fotos", "mixed": "fotos y videos", "videos": "solo videos", TODAY: "un día como hoy",
               FAVORITES: "favoritas"}
 _DATE_RE = re.compile(r"((?:19|20)\d{6})[_-]?(\d{6})?")  # IMG_20201130_185306 · VID-20201108-WA0001
@@ -348,7 +349,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         # El índice de esa búsqueda, al día de fondo sin usar la TV (ver photoindex.py); [apps.fotos] search_skip:
         # carpetas que no se indexan.
         self.indexer = PhotoIndexer(self.searcher.dir, [str(x) for x in self.cfg.get("search_skip") or []])
-        self._filter_label = ""           # arriba a la izquierda: el filtro de lo que se mira
+        self._filter_label = ""           # arriba a la izquierda: el filtro y el orden de lo que se mira
+        self.show_filter = self._load_show_filter()   # mostrarlo o no (8 en el control)
         self._trips: tuple | None = None  # los viajes (ver trip_list)
         self._filter_sent: str | None = None
         self.search_found: dict[str, tuple[str, int]] = {}   # {lo buscado: (en inglés, cuántas)} para los avisos
@@ -383,6 +385,54 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             f.write_text("si\n" if self.show_date else "no\n", "utf-8")
         except OSError as exc:
             log.warning("Fotos: no pude guardar si va la fecha en la esquina (%s)", exc)
+
+    # ------------------------------------------------------------ el filtro y el orden arriba (8)
+    def _show_filter_file(self) -> Path:
+        return LOG_DIR / SHOW_FILTER_FILE
+
+    def _load_show_filter(self) -> bool:
+        """Lo último que se eligió con 8 (o, si nunca se tocó, [apps.fotos] show_filter)."""
+        try:
+            return self._show_filter_file().read_text("utf-8").strip() != "no"
+        except OSError:
+            return bool(self.cfg.get("show_filter", True))
+
+    def filter_text(self, mode: str | None = None) -> str:
+        """Arriba a la izquierda, siempre igual: qué se mira y en qué orden («Filtro: «perro» · solo fotos · Orden:
+        al azar», «Sin filtro: fotos y videos · Orden: carpeta por carpeta», «Favoritas · Orden: …»)."""
+        mode = self.mode if mode is None else mode
+        flt = parse_filter(mode)
+        if flt:
+            what = "Filtro: " + flt.name()
+        elif mode == TODAY:
+            what = "Un día como hoy"
+        elif mode == FAVORITES:
+            what = "★ Favoritas"
+        else:
+            what = "Sin filtro: " + MODE_NAMES.get(mode, mode)
+        return f"{what} · Orden: {ORDER_NAMES.get(self.order_now, self.order_now)}"
+
+    async def _send_filter(self) -> None:
+        """Manda (o saca) el texto de arriba a la izquierda, si cambió."""
+        want = self._filter_label if self.show_filter else ""
+        if self._filter_sent != want:
+            self._filter_sent = want
+            await self.mpv.command("script-message-to", CORNER, "filter", want)
+
+    async def toggle_filter(self) -> bool | None:
+        """8 en el control (o verde): muestra u oculta el filtro y el orden (y lo recuerda). None: con feh no se puede."""
+        if self.backend != "mpv":
+            return None
+        self.show_filter = not self.show_filter
+        f = self._show_filter_file()
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("si\n" if self.show_filter else "no\n", "utf-8")
+        except OSError as exc:
+            log.warning("Fotos: no pude guardar si va el filtro arriba (%s)", exc)
+        await self._send_filter()
+        log.info("Fotos: filtro y orden arriba %s", "sí" if self.show_filter else "no")
+        return self.show_filter
 
     # ------------------------------------------------------------ el orden (2 en el control)
     def _order_file(self) -> Path:
@@ -456,6 +506,15 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         f = parse_filter(self.mode if mode is None else mode)
         orders = SEARCH_ORDERS if f and f.q else ORDERS
         return orders[(orders.index(self.order_now) + 1) % len(orders)] if self.order_now in orders else orders[0]
+
+    def planned_order(self, mode: str) -> str:
+        """El orden con que va a arrancar ese modo, para avisarlo antes de abrir ("" = carpeta por carpeta o al
+        azar según si hay subcarpetas: se sabe recién al armar la lista)."""
+        if self.order and (self.order != "relevance" or parse_search_mode(mode)):
+            return self.order
+        if mode in MODES:
+            return "random" if self.shuffle else ""
+        return self.default_order(mode, [])
 
     def default_order(self, mode: str, files: list[str]) -> str:
         """El de siempre (sin elegir con 2): al azar si las fotos están en varias carpetas (o con shuffle = true),
@@ -908,8 +967,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return False
         files = await asyncio.to_thread(self.arrange, files, mode)  # el orden elegido con 2 (o el de siempre)
         self._show_year = mode == TODAY
-        # Arriba a la izquierda, mientras se mira: qué filtra (si [apps.fotos] show_filter, sí si no se dice).
-        self._filter_label = ("Filtro: " + flt.name()) if flt and self.cfg.get("show_filter", True) else ""
+        # Arriba a la izquierda, mientras se mira: qué filtra y en qué orden (8 lo muestra u oculta).
+        self._filter_label = self.filter_text(mode)
         self._filter_sent = None
         if self.random_order:
             files, start = self.shuffle_from(files, start)
@@ -1024,9 +1083,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             self.paused = False
         self._zoom_paused = False
         await self._set_video(is_video(path))
-        if self._filter_sent != self._filter_label:  # (el script ya cargó: recién ahora se le puede pedir)
-            self._filter_sent = self._filter_label
-            await self.mpv.command("script-message-to", CORNER, "filter", self._filter_label)
+        await self._send_filter()  # (el script ya cargó: recién ahora se le puede pedir)
         await self._update_corner(path)
 
     async def _update_corner(self, path: str) -> None:
@@ -1146,9 +1203,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         lines = [where, path.name]
         if info.get("total"):
             lines.append(f"Foto {info['index']:,} de {info['total']:,}".replace(",", "."))
-        flt = parse_filter(self.mode)
-        if flt:  # lo que se está filtrando y en qué orden
-            lines.append(f"Filtro: {flt.name()} · {ORDER_NAMES.get(self.order_now, self.order_now)}")
+        lines.append(self.filter_text())  # lo que se está mirando y en qué orden
         return "\n".join(lines)
 
     async def key(self, name: str) -> bool:

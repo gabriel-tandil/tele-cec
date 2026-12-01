@@ -138,6 +138,7 @@ SUB_ACTIONS = {
               "mode": "Cambiar: solo fotos → fotos y videos → solo videos",
               "map": "Dónde se sacó la foto (mapa, si tiene GPS)",
               "date": "La fecha en una esquina (prender / apagar)",
+              "show_filter": "El filtro y el orden arriba (mostrar / ocultar)",
               "favorite": "Guardar la foto en Favoritas (otra vez: sacarla)",
               "order": "Orden: al azar → más vieja → más nueva → por carpeta",
               "dates": "Elegir por fecha: desde y hasta qué mes y año",

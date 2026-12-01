@@ -52,7 +52,7 @@ class CoreMixin:
     """Entrada de teclas, contexto y acciones. Los handlers a_<acción> están repartidos en los otros módulos."""
 
     def _init_core(self) -> None:
-        self.queue: asyncio.Queue[tuple[int | None, float]] = asyncio.Queue(maxsize=8)
+        self.queue: asyncio.Queue[tuple[int | str | None, float]] = asyncio.Queue(maxsize=32)
         self._ctx = "offline"
         self._last_key: tuple[int | None, float] = (None, 0.0)
         self._released = True
@@ -72,6 +72,14 @@ class CoreMixin:
             self.queue.put_nowait((code, time.monotonic()))
         except asyncio.QueueFull:
             log.debug("Cola de teclas llena: descarto %s", key_label(code))
+
+    def on_char(self, ch: str) -> None:
+        """Una letra escrita con el teclado en un campo de texto del panel (Buscar): va en la cola, en orden con
+        las teclas."""
+        try:
+            self.queue.put_nowait(("char:" + ch, time.monotonic()))
+        except asyncio.QueueFull:
+            log.debug("Cola de teclas llena: descarto la letra %r", ch)
 
     def on_gamepad_key(self, code: int, button: str = "") -> None:
         """Un botón del joystick (ya traducido a tecla del control). En las apps que usan el joystick ellas
@@ -148,6 +156,12 @@ class CoreMixin:
             if code is None:
                 self._released = True
                 self._releases += 1
+                continue
+            if isinstance(code, str):  # una letra del teclado (Buscar)
+                try:
+                    await self.menu_char(code.removeprefix("char:"))
+                except Exception:  # noqa: BLE001
+                    log.exception("Error escribiendo %r", code)
                 continue
             age = time.monotonic() - ts
             if age > 3:

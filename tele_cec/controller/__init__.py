@@ -46,7 +46,7 @@ class Controller(CoreMixin, BrowserMixin, NetflixMixin, ActivitiesMixin, MenuMix
         # Tidal (High Tide): app aparte, sin navegador.
         self.music = HighTide(cfg.apps.get("tidal"))
         # El panel del menú; con [menu] keyboard, mientras se ve, también se maneja con el teclado.
-        self.overlay = Overlay(bool(cfg.menu.get("keyboard", True)), self.on_key, self.on_release)
+        self.overlay = Overlay(bool(cfg.menu.get("keyboard", True)), self.on_key, self.on_release, self.on_char)
         # Joysticks: cada botón es una tecla del control ([gamepad]).
         self.gamepads = Gamepads(cfg.raw.get("gamepad"), self.on_gamepad_key, self.on_release)
         pad_cfg = cfg.raw.get("gamepad") or {}

@@ -88,7 +88,10 @@
   .shead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 12px 6px 0; }
   .shead .sub { color: var(--muted); font-size: 14px; }
   .mapbox { position: relative; margin: 6px 2px 0; border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.06); }
-  .mapbox img { display: block; width: 100%; height: auto; touch-action: manipulation; }
+  .mapbox img { display: block; width: 100%; height: auto; touch-action: none; user-select: none;
+    -webkit-user-drag: none; cursor: grab; }
+  .mapbox .maphint { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 8px;
+    background: rgba(0,0,0,0.55); color: #fff; font-size: 12px; pointer-events: none; }
   .mapbox .zb { position: absolute; right: 8px; display: grid; gap: 6px; top: 8px; }
   .mapbox .zb button { width: 44px; height: 44px; border-radius: 10px; background: rgba(0,0,0,0.62); color: #fff;
     font-size: 26px; font-weight: 700; }
@@ -962,8 +965,8 @@ function filterPage(app, root, focus) {
   };
 }
 
-// Fotos «Mapa»: dónde hay fotos. Tocar el mapa lo centra ahí; + y − acercan y alejan; los lugares con más fotos
-// van directo. «▶ Ver en la TV» muestra las de la zona del medio (el círculo azul).
+// Fotos «Mapa»: dónde hay fotos. Arrastrar con el dedo lo mueve, tocarlo lo centra ahí; + y − (o pellizcar)
+// acercan y alejan; los lugares con más fotos van directo. «▶ Ver en la TV» muestra las de la zona del medio (el círculo azul).
 function mapPage(app, root) {
   const st = {lat: null, lon: null, z: null};  // dónde quedó (al volver a esta página)
   return {
@@ -975,7 +978,7 @@ function mapPage(app, root) {
       const zb = el("div", "zb");
       const plus = el("button", "", "+"), minus = el("button", "", "−");
       zb.append(plus, minus);
-      box.append(img, zb);
+      box.append(img, zb, el("div", "maphint", "Arrastrá para moverlo · pellizcá o + − para acercar"));
       const info = el("div", "shead");
       const tx = el("div", "sub");
       const tv = el("button", "go", "▶ Ver en la TV");
@@ -993,9 +996,10 @@ function mapPage(app, root) {
         status.textContent = "Armando el mapa…";
         const r = await get("/api/fotos/mapa?" + p.toString());
         if (stack[stack.length - 1] !== page || n !== asked) return;
-        if (r.error) { status.textContent = r.error; return; }
+        if (r.error) { status.textContent = r.error; img.style.transform = ""; return; }
         cur = r;
         Object.assign(st, {lat: r.lat, lon: r.lon, z: r.z});
+        img.onload = () => { if (!drag) img.style.transform = ""; };  // (corrida hasta que llega la nueva)
         img.src = r.img;
         status.textContent = r.status || "";
         status.style.display = r.status ? "" : "none";
@@ -1009,11 +1013,51 @@ function mapPage(app, root) {
           });
         }
       }
-      img.addEventListener("click", (ev) => {
-        const b = img.getBoundingClientRect();
-        buzz();
-        ask({tap: `${((ev.clientX - b.left) / b.width).toFixed(4)},${((ev.clientY - b.top) / b.height).toFixed(4)}`});
+      // Arrastrar: la imagen se corre con el dedo y, al soltar, se pide el mapa centrado donde quedó el medio (el
+      // mismo «tap» que tocar, pero al revés). Un toque sin moverse centra ahí; dos dedos que se abren o se
+      // cierran acercan o alejan.
+      const fingers = new Map();
+      let drag = null;  // {x, y, dx, dy, pinch: distancia inicial entre los dos dedos, scale}
+      const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+      const moveImg = () => {
+        img.style.transform = drag ? `translate(${drag.dx}px, ${drag.dy}px) scale(${drag.scale})` : "";
+      };
+      img.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        img.setPointerCapture(ev.pointerId);
+        fingers.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
+        if (fingers.size === 1) drag = {x: ev.clientX, y: ev.clientY, dx: 0, dy: 0, pinch: 0, scale: 1};
+        else if (fingers.size === 2 && drag) drag.pinch = spread();
       });
+      img.addEventListener("pointermove", (ev) => {
+        if (!drag || !fingers.has(ev.pointerId)) return;
+        fingers.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
+        if (drag.pinch) drag.scale = Math.max(0.4, Math.min(2.5, spread() / drag.pinch));
+        else { drag.dx = ev.clientX - drag.x; drag.dy = ev.clientY - drag.y; }
+        moveImg();
+      });
+      const lift = (ev) => {
+        if (!fingers.delete(ev.pointerId) || !drag || fingers.size) return;
+        const d = drag, b = img.getBoundingClientRect();
+        drag = null;
+        if (d.pinch) {
+          moveImg();
+          if (d.scale > 1.25 || d.scale < 0.8) { buzz(); ask({zoom: d.scale > 1 ? 1 : -1}); }
+          return;
+        }
+        const w = b.width / d.scale, h = b.height / d.scale;
+        let fx, fy;
+        if (Math.hypot(d.dx, d.dy) < 10) {  // un toque: centrar ahí
+          moveImg();
+          fx = (ev.clientX - b.left) / w; fy = (ev.clientY - b.top) / h;
+        } else {  // arrastrado: el medio nuevo es el punto que quedó en el medio
+          fx = 0.5 - d.dx / w; fy = 0.5 - d.dy / h;
+        }
+        buzz();
+        ask({tap: `${fx.toFixed(4)},${fy.toFixed(4)}`});
+      };
+      img.addEventListener("pointerup", lift);
+      img.addEventListener("pointercancel", (ev) => { fingers.delete(ev.pointerId); if (!fingers.size) { drag = null; moveImg(); } });
       plus.addEventListener("click", () => { buzz(); ask({zoom: 1}); });
       minus.addEventListener("click", () => { buzz(); ask({zoom: -1}); });
       tv.addEventListener("click", async () => {
@@ -1100,6 +1144,10 @@ function folderPage(app, path, atDefault) {
               [`▶ Seguir desde ${fmt(f.resume)}`, () => openApp(app, {folder: f.path})],
               ["Desde el principio", () => openApp(app, {folder: f.path, restart: true})],
             ]);
+          }
+          else if (f.choices && f.choices.length) {  // Fotos: ¿solo fotos, fotos y videos o solo videos?
+            optionsSheet("¿Qué ver?", f.sub, f.choices.filter((c) => c.enabled).map((c) =>
+              ["▶ " + c.name, () => openApp(app, c.mode ? {folder: f.path, mode: c.mode} : {folder: f.path})]));
           }
           else openApp(app, f.mode ? {folder: f.path, mode: f.mode} : {folder: f.path});
         }, f.kind === "file" && f.direct ? {badges: false, moreText: "✕", more: () => {  // quitar de «Seguir viendo» (solo en esa fila)

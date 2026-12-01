@@ -22,7 +22,7 @@ class Overlay(HelperProcess):
     what = "el panel del menú"
 
     def __init__(self, keyboard: bool = False, on_key: Callable[[int], None] | None = None,
-                 on_release: Callable[[], None] | None = None) -> None:
+                 on_release: Callable[[], None] | None = None, on_char: Callable[[str], None] | None = None) -> None:
         """keyboard: mientras el menú está a la vista, manejarlo también con el teclado (flechas, Enter, Esc…):
         el panel manda las teclas y llegan a on_key / on_release como si fueran del control."""
         super().__init__()
@@ -30,11 +30,16 @@ class Overlay(HelperProcess):
         self.extra_env = {"TELE_CEC_MENU_KEYBOARD": "1" if keyboard else "0"}
         self.on_key = on_key
         self.on_release = on_release
+        self.on_char = on_char   # una letra escrita con el teclado en un campo de texto («\b» = borrar)
 
     def on_message(self, msg: dict[str, Any]) -> None:
         if msg.get("release"):
             if self.on_release:
                 self.on_release()
+            return
+        if isinstance(msg.get("char"), str):
+            if self.on_char:
+                self.on_char(msg["char"])
             return
         code = parse_key(str(msg.get("key") or ""))
         if code is not None and self.on_key:
@@ -52,17 +57,21 @@ class Overlay(HelperProcess):
 
     # ------------------------------------------------------------ órdenes
     async def show(self, items: list[dict], selected: int, title: str = "Actividades", hint: str = "",
-                   numbers: bool = True, columns: int = 1, chip: bool = False, qr: dict | None = None) -> bool:
-        """qr: {"path", "title", "text", "url"}: el QR de la página del celular abajo de la lista."""
+                   numbers: bool = True, columns: int = 1, chip: bool = False, qr: dict | None = None,
+                   typing: bool = False) -> bool:
+        """qr: {"path", "title", "text", "url"}: el QR de la página del celular abajo de la lista. typing: hay un
+        campo de texto (Buscar): las letras del teclado se escriben (llegan a on_char)."""
         msg = {"op": "show", "items": items, "selected": selected, "title": title, "hint": hint,
-               "numbers": numbers, "columns": columns, "chip": chip}
+               "numbers": numbers, "columns": columns, "chip": chip, "typing": typing}
         if qr:
             msg["qr"] = qr
         return await self.send(msg)
 
-    async def help(self, title: str, rows: list[tuple[str, str]], top: int, page: str, hint: str) -> bool:
+    async def help(self, title: str, rows: list[tuple[str, str]], top: int, page: str, hint: str,
+                   ms: int = 0) -> bool:
+        """ms: se va sola después de tanto (como un aviso), si no se mostró otra cosa encima."""
         return await self.send({"op": "help", "title": title, "rows": [list(r) for r in rows], "top": top,
-                                "page": page, "hint": hint})
+                                "page": page, "hint": hint, "ms": ms})
 
     async def image(self, title: str, path: str, lines: list[str], status: str = "", hint: str = "",
                     size: float = 9) -> bool:

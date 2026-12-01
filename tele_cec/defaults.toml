@@ -118,7 +118,7 @@ trusted_click = true            # clic con mouse real vía DevTools (más compat
 #    web:mouse (modo mouse: prender / apagar)  web:mouse:up|down|left|right  web:mouse:click
 #    web:save (guardar la página que se ve en los sitios)  web:fav (guardarla, o sacarla si ya estaba)
 #  Fotos: fotos:next  fotos:previous  fotos:pause  fotos:rotate  fotos:random  fotos:info  fotos:filename  fotos:mode
-#    fotos:date (la fecha en una esquina)  fotos:favorite (guardar en Favoritas, o sacarla)
+#    fotos:date (la fecha en una esquina)  fotos:show_filter (el filtro y el orden arriba)  fotos:favorite (guardar en Favoritas, o sacarla)
 #    fotos:zoom_in  fotos:zoom_out  fotos:fit (sin zoom)  fotos:scroll:left|right|up|down
 #  Netflix: my_list (Mi lista)  my_list_toggle (★ agregar o quitar)   Tidal: music:lyrics (letras)   Videos: video:aspect (proporción)
 #  YouTube: yt:key:<Tecla> (Up, Down, Left, Right, Return, Escape)  yt:play_pause|play|pause  yt:seek:+10|-10  yt:like
@@ -531,7 +531,7 @@ AN_RETURN = "close:fotos"
 F1_BLUE = "fotos:info"        # azul = qué foto es: carpeta, archivo y número; otra vez: dónde se sacó (mapa, si tiene GPS)
 F2_RED = "fotos:rotate"       # rojo = girar la foto
 F4_YELLOW = "fotos:random"    # amarillo = una foto al azar
-F3_GREEN = ""                  # verde: libre (el mapa de dónde se sacó la foto es azul otra vez)
+F3_GREEN = "fotos:show_filter" # verde: lo mismo que el 8 (si la TV lo manda)
 UP = "fotos:zoom_in"          # ▲ = zoom (pausa la presentación; ver [keys.fotos_zoom])
 DOWN = "fotos:mode"           # ▼ = solo fotos → fotos y videos → solo videos (sigue desde la foto que se veía)
 SUB_PICTURE = "fotos:date"    # CC = la fecha de cada foto en una esquina (el día, el mes o el año: lo que se sepa)
@@ -542,6 +542,7 @@ NUMBER4 = "fotos:search"      # 4 = buscar por texto («perro en la playa»), si
 NUMBER5 = "fotos:place"       # 5 = las fotos de este lugar (las sacadas cerca de esta, si tiene GPS); otra vez: sin el lugar
 NUMBER6 = "fotos:photomap"    # 6 = el mapa de las fotos: dónde hay, elegir una zona o un lugar
 NUMBER7 = "fotos:trips"       # 7 = los viajes (armados solos con las fechas y los lugares)
+NUMBER8 = "fotos:show_filter" # 8 = mostrar u ocultar arriba el filtro y el orden (queda elegido)
 
 [keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, OK acerca y Atrás aleja
 UP = "fotos:scroll:up"
@@ -762,7 +763,8 @@ search_dir = ""                      # buscar por texto (4, o «Buscar» en Carp
 search_results = 80                  # cuántas fotos muestra una búsqueda (de la más parecida a la menos)
 search_index = true                  # agregar al índice las fotos y videos nuevos, de fondo, solo con la TV sin usar
 search_skip = []                     # carpetas que no se indexan (p. ej. una copia de la cámara del celular)
-show_filter = true                   # con fechas o una búsqueda: arriba a la izquierda, qué se está filtrando
+show_filter = true                   # arriba a la izquierda, qué se mira y en qué orden, hasta que se toque
+                                     # 8 (después se recuerda lo último elegido)
 places = true                        # leer de fondo dónde se sacó cada foto (GPS), para filtrar por lugar (5)
 place_km = 1                         # 5 = las fotos sacadas a menos de tantos km de la que se ve
 trip_km = 40                         # viajes: los días con fotos a más de tantos km de casa (la zona con más fotos)

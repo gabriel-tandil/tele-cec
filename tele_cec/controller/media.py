@@ -282,6 +282,13 @@ class MediaMixin:
                 await self.toast("La fecha en la esquina necesita mpv ([apps.fotos] viewer = \"mpv\")", 3000)
             else:
                 await self.toast("Fecha en la esquina · CC la saca" if on else "Sin la fecha · CC la muestra", 1800)
+        elif cmd in ("show_filter", "filtro"):
+            on = await f.toggle_filter()
+            if on is None:
+                await self.toast("El filtro arriba necesita mpv ([apps.fotos] viewer = \"mpv\")", 3000)
+            else:
+                await self.toast("Filtro y orden arriba · 8 lo saca" if on
+                                 else "Sin el filtro arriba · 8 lo muestra", 1800)
         elif cmd in ("favorite", "favorita", "fav"):
             await self._fotos_favorite(f)
         elif cmd == "filename":

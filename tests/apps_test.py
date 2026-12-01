@@ -231,8 +231,9 @@ class FakeOverlay:
         self.busy_on = False  # como el panel de verdad: con «Abriendo…» a la vista, los avisos no se ven
 
     async def show(self, items, selected, title="Actividades", hint="", numbers=True, columns=1, chip=False,
-                   qr=None) -> bool:
+                   qr=None, typing=False) -> bool:
         self.items, self.sel, self.visible, self.columns, self.qr = items, selected, True, columns, qr
+        self.typing = typing
         self.hint, self.title = hint, title
         self.numbers = numbers
         self.busy_on = False
@@ -246,7 +247,7 @@ class FakeOverlay:
         self.log.append("ov:dates")
         return True
 
-    async def help(self, title, rows, top, page, hint) -> bool:
+    async def help(self, title, rows, top, page, hint, ms=0) -> bool:
         self.help_rows, self.busy_on = rows, False
         self.log.append(f"ov:help:{title}")
         return True
@@ -684,12 +685,13 @@ async def main() -> int:
     fotos.current_folder = Path("/mnt/fotos-red")
     out = await press("F2_RED", "F4_YELLOW", "F1_BLUE")
     where = activities_mod.describe_folder(Path("/mnt/fotos-red"))  # «En red: …» o «Pendrive …» según la máquina
-    check(out == ["feh:greater", "feh:z", f"ov:toast:{where} › 2017 › 07\nIMG_0001.jpg\nFoto 12 de 49.403"],
+    check(out == ["feh:greater", "feh:z", f"ov:toast:{where} › 2017 › 07\nIMG_0001.jpg\nFoto 12 de 49.403\nSin filtro: solo fotos · Orden: al azar"],
           f"rojo gira, amarillo al azar, azul = qué foto es (carpeta, archivo, número): {out}")
 
     print("Fotos: el mapa de dónde se sacó (azul dos veces)")
     out = await press("F3_GREEN")
-    check(out == [], f"el verde queda libre (la TV no siempre lo manda): {out}")
+    check(out == ['ov:toast:El filtro arriba necesita mpv ([apps.fotos] viewer = "mpv")'],
+          f"el verde (como el 8) muestra u oculta el filtro y el orden (con feh no se puede): {out}")
     out = await press("F1_BLUE")
     check(len(out) == 1 and out[0].startswith("ov:toast:") and "Azul otra vez" not in out[0] and not ctl._menu_open,
           f"una foto sin GPS: el azul otra vez solo vuelve a decir qué foto es: {out}")
@@ -1496,28 +1498,51 @@ async def main() -> int:
             d.mkdir(parents=True)
         (fdirs["solo-video"] / "v.mp4").write_bytes(b"")
         (fdirs["fotos"] / "a.jpg").write_bytes(b"")
-        for k, want in (("vacia", (False, None)), ("solo-video", (True, "mixed")), ("fotos", (True, None))):
+        def kinds(it: dict) -> list:  # [(modo, se puede)] del «¿Qué ver?»
+            return [(c["mode"], c["enabled"]) for c in it.get("choices") or []]
+        for k, want in (("vacia", (False, [])), ("solo-video", (True, [(None, False), ("mixed", True), ("videos", True)])),
+                        ("fotos", (True, [(None, True), ("mixed", True), ("videos", False)]))):
             _, its = ctl._picker_entries("fotos", fdirs[k])
             plays = [it for it in its if it["kind"] == "play"]
-            got = (plays[0]["enabled"], plays[0].get("mode"))
+            got = (plays[0]["enabled"], kinds(plays[0]))
             check(len(plays) == 1 and plays[0]["name"] == "▶ Ver esta carpeta" and got == want
-                  and (k == "vacia" or "▼ mientras mirás" in plays[0]["sub"]),
-                  f"{k}: una sola fila «▶ Ver esta carpeta» (y con qué arranca) = {got} · {plays[0]['sub']}")
+                  and (k == "vacia" or "OK elige" in plays[0]["sub"]),
+                  f"{k}: una sola fila «▶ Ver esta carpeta» (OK elige qué ver) = {got} · {plays[0]['sub']}")
         fphoto = ctl.activities["fotos"]
         real_kind = fphoto._kind_file
         fphoto._kind_file = lambda: tmp / "cache" / "fotos-modo-prueba"  # type: ignore[method-assign]
         try:
             fphoto.set_last_kind("videos")
-            _, its = ctl._picker_entries("fotos", fdirs["solo-video"])
-            first = next(it for it in its if it["kind"] == "play")
-            check(first.get("mode") == "videos" and "arranca con solo videos" in first["sub"],
-                  f"arranca con lo último elegido con ▼: {first}")
-            _, its = ctl._picker_entries("fotos", fdirs["fotos"])
-            first = next(it for it in its if it["kind"] == "play")
-            check(first.get("mode") is None and "arranca con solo fotos" in first["sub"],
-                  f"…salvo que no haya videos (entonces solo fotos): {first.get('mode')}")
+            ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_stack = True, "folders", "fotos", []
+            await ctl._picker_show("fotos", fdirs["solo-video"])
+            await ctl._picker_choose(0)
+            check(ctl.overlay.title.endswith("¿Qué ver?") and [it["name"] for it in ctl._menu_items]
+                  == ["▶ Solo fotos", "▶ Fotos y videos", "▶ Solo videos"] and ctl._menu_sel == 2
+                  and ctl._t9_asking(),
+                  f"OK pregunta qué ver, resaltado lo último elegido: {ctl.overlay.title} · {ctl._menu_sel}")
+            await ctl._picker_back()
+            check(ctl._picker_path == fdirs["solo-video"] and ctl._menu_items[0]["name"] == "▶ Ver esta carpeta",
+                  "Atrás vuelve a la carpeta")
+            fphoto.set_last_kind("photos")
+            await ctl._picker_show("fotos", fdirs["solo-video"])
+            await ctl._picker_choose(0)
+            check(ctl._menu_sel == 1, f"si lo último no se puede (no hay fotos), el primero que sí: {ctl._menu_sel}")
+            sent = []
+            real_switch = ctl._menu_switch
+            async def fake_switch(target):
+                sent.append(target)
+            ctl._menu_switch = fake_switch  # type: ignore[method-assign]
+            try:
+                await ctl._picker_choose(2)
+                await asyncio.sleep(0)
+            finally:
+                ctl._menu_switch = real_switch  # type: ignore[method-assign]
+                ctl._switching = False
+            check(sent and sent[0]["mode"] == "videos" and fphoto.last_kind() == "videos",
+                  f"elegir «Solo videos» la abre así y queda resaltado para la próxima: {sent}")
         finally:
             fphoto._kind_file = real_kind  # type: ignore[method-assign]
+            ctl._menu_open, ctl._menu_mode, ctl._picker_stack = False, "activities", []
         _, its = ctl._picker_entries("fotos", fdirs["vacia"])
         check(its[0]["sub"] == "No hay fotos ni videos en esta carpeta", f"y dice por qué: {its[0]['sub']}")
         (fdirs["fotos"] / "2016").mkdir()
@@ -1527,16 +1552,18 @@ async def main() -> int:
             _, its = ctl._picker_entries("fotos", fdirs["fotos"])
         finally:
             fotos.counts = orig_counts  # type: ignore[method-assign]
-        subs = [it["sub"] for it in its if it["kind"] == "play"]
-        check(subs[0] == "49.403 fotos y 2.016 videos · 1 subcarpeta · al azar · arranca con solo fotos "
-                         "(▼ mientras mirás: fotos y videos → solo videos)",
-              f"ya recorrida, con subcarpetas: cuántas fotos y videos hay, al azar, y que ▼ cambia: {subs[0]}")
+        first = next(it for it in its if it["kind"] == "play")
+        check(first["sub"] == "49.403 fotos y 2.016 videos · 1 subcarpeta · al azar · OK elige: solo fotos, "
+                              "con videos o solo videos"
+              and [c["sub"] for c in first["choices"]] == ["49.403 fotos · al azar",
+                                                           "49.403 fotos y 2.016 videos · al azar",
+                                                           "2.016 videos · al azar"],
+              f"ya recorrida, con subcarpetas: cuántas hay de cada cosa: {first['sub']} · {first['choices']}")
         _, its = ctl._picker_entries("fotos", fdirs["fotos"])
-        check(its[0]["sub"].startswith("1 foto · 1 subcarpeta · al azar · arranca con solo fotos"),
+        check(its[0]["sub"].startswith("1 foto · 1 subcarpeta · al azar · OK elige"),
               f"sin recorrer todavía: {its[0]['sub']}")
         _, its = ctl._picker_entries("fotos", fdirs["solo-video"])
-        check(its[0]["sub"].startswith("1 video · arranca con fotos y videos"),
-              f"sin subcarpetas, solo un video: {its[0]['sub']}")
+        check(its[0]["sub"].startswith("1 video · OK elige"), f"sin subcarpetas, solo un video: {its[0]['sub']}")
 
     print("app:<actividad> (para ponerla en un color)")
     await ctl.run_action("app:tidal")
@@ -4353,8 +4380,8 @@ echo '</mame>'
             ok = await pd.open(pf_root, mode=both)
             check(ok and names(opened_s) == ["playa.jpg", "VID-20201120-WA0001.mp4"] and pd.order_now == "relevance",
                   f"texto y fechas juntos: las parecidas que son de esas fechas (la de 1900-1980 no): {names(opened_s)}")
-            check(pd._filter_label == "Filtro: «playa» · 2018 a 2020"
-                  and "Filtro: «playa» · 2018 a 2020 · de la más parecida a la menos" in pd.describe_photo({"path": sfiles[0]}),
+            check(pd._filter_label == "Filtro: «playa» · 2018 a 2020 · Orden: de la más parecida a la menos"
+                  and pd._filter_label in pd.describe_photo({"path": sfiles[0]}),
                   f"arriba a la izquierda y con azul: qué se filtra (y el orden): {pd._filter_label!r}")
             ok = await pd.open(pf_root, mode=photos_mod.with_kind(both, "photos"))
             check(ok and names(opened_s) == ["playa.jpg"], f"…solo fotos: {names(opened_s)}")
@@ -4375,7 +4402,26 @@ echo '</mame>'
             ok = await pd.open(pf_root, mode="filter:date=2018..2020")
             check(ok and pd.order_now == "oldest", "«por parecido» sin texto: el de siempre (de la más vieja)")
             ok = await pd.open(pf_root, mode="mixed")
-            check(ok and pd._filter_label == "", "sin filtro, nada arriba a la izquierda")
+            check(ok and pd._filter_label.startswith("Sin filtro: fotos y videos · Orden: "),
+                  f"sin filtro, arriba igual: qué se ve y el orden: {pd._filter_label!r}")
+            real_sf = pd._show_filter_file
+            pd._show_filter_file = lambda: pf_root / "filtro-prueba"  # type: ignore[method-assign]
+            sent_f = []
+            real_cmd = pd.mpv.command
+            async def fake_cmd(*a):
+                sent_f.append(a)
+                return True, None
+            pd.mpv.command = fake_cmd  # type: ignore[method-assign]
+            try:
+                pd._filter_sent = None
+                off = await pd.toggle_filter()
+                on = await pd.toggle_filter()
+                check(off is False and on is True and [a[-1] for a in sent_f] == ["", pd._filter_label]
+                      and pd._load_show_filter(), f"8 lo oculta y lo vuelve a mostrar (y se recuerda): {sent_f}")
+            finally:
+                pd.mpv.command = real_cmd  # type: ignore[method-assign]
+                pd._show_filter_file = real_sf  # type: ignore[method-assign]
+                pd.show_filter = True
             # Por lugar (5): dónde se sacó cada una, leído de fondo
             print("Fotos: por lugar (5)")
             pl = photoplaces_mod.places()
@@ -4402,7 +4448,7 @@ echo '</mame>'
                 pd.order = None
                 ok = await pd.open(pf_root, mode=here.mode())
                 check(ok and sorted(names(opened_s)) == ["VID-20201120-WA0001.mp4", "playa.jpg"]
-                      and pd._filter_label == "Filtro: cerca de Bariloche", f"abrir por lugar: {names(opened_s)}")
+                      and pd._filter_label.startswith("Filtro: cerca de Bariloche · Orden: "), f"abrir por lugar: {names(opened_s)}")
                 ok = await pd.open(pf_root, mode=here.replace(kind="photos", start=(2018, 1), end=(2018, 12)).mode())
                 check(ok and names(opened_s) == ["playa.jpg"], f"lugar + fechas + solo fotos: {names(opened_s)}")
                 ok = await pd.open(pf_root, mode=here.replace(q="playa").mode())
@@ -4609,8 +4655,14 @@ echo '</mame>'
             ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(row), rows
             await ctl.a_menu("ok")
             ov = ctl.overlay
-            check(ctl._menu_mode == "search" and ov.items[0]["name"] == "Escribí con los números"
+            check(ctl._menu_mode == "search" and ov.items[0]["name"] == "Escribí con los números o el teclado" and ov.typing
                   and not ov.items[0]["enabled"], f"la pantalla de buscar: {ov.title} {ov.items[:1]}")
+            for ch in "Perr\bx\b\b\b\b":  # con el teclado de la Pi: letras y borrar
+                await ctl.menu_char(ch)
+            check(ctl._search["text"] == "", f"el teclado escribe y borra: {ctl._search['text']!r}")
+            await ctl.menu_char("a")
+            check(ov.title.endswith(": a▏"), f"…y se ve: {ov.title}")
+            await ctl.menu_char("\b")
             for k in ("3", "6", "6", "6", "6", "4"):  # d · o (6 cuatro veces: m n ñ o) · g
                 await ctl.a_menu("pick:" + k)
             check(ctl._search["text"] == "dog" and ov.title.endswith("dog▏") and ov.items[0]["name"] == "▶ Buscar «dog»",

@@ -1107,17 +1107,11 @@ class MenuMixin:
             spread = act.shuffle or (photos + videos > here if counts else bool(subfolders))
             order = (activities_mod.photos.ORDER_NAMES[act.order] if act.order  # el elegido con 2
                      else "al azar" if spread else "")
-            # Una sola fila: fotos, fotos y videos o solo videos se eligen mientras se mira, con ▼ (arranca con lo
-            # último que se eligió así).
+            # Una sola fila; OK pregunta qué ver: solo fotos, fotos y videos o solo videos (resaltado lo último que
+            # se eligió; ▼ también lo cambia mientras se mira).
             names = activities_mod.photos.MODE_NAMES
-            modes = activities_mod.photos.MODES
-            kind = act.last_kind()
-            if kind == "videos" and no_videos:
-                kind = "photos"   # no hay videos: solo fotos
-            elif kind == "photos" and not has and not no_videos:
-                kind = "mixed"    # solo hay videos
             first = items[-1]
-            first.update(name="▶ Ver esta carpeta", enabled=not nothing, mode=None if kind == "photos" else kind)
+            first.update(name="▶ Ver esta carpeta", enabled=not nothing)
             if nothing:
                 first["sub"] = "No hay fotos ni videos en esta carpeta"
             else:
@@ -1127,9 +1121,21 @@ class MenuMixin:
                     what = _count_text(len(files), max(0, here - len(files)), act.unit)
                 if subfolders:
                     what = " · ".join(x for x in (what, _plural(len(subfolders), ("subcarpeta", "subcarpetas"))) if x)
-                others = " → ".join(names[m] for m in modes[modes.index(kind) + 1:] + modes[:modes.index(kind)])
-                first["sub"] = " · ".join(x for x in (what, order) if x) + (
-                    f" · arranca con {names[kind]} (▼ mientras mirás: {others})")
+                first["sub"] = " · ".join(x for x in (what, order) if x) + " · OK elige: solo fotos, con videos o solo videos"
+                kind = act.last_kind()
+                pn = photos if photos is not None else len(files)
+                vn = videos if videos is not None else max(0, here - len(files))
+                counted = photos is not None and videos is not None
+                choices = [("photos", has, _plural(pn, act.unit) if counted or pn else "las fotos",
+                            act.empty_in_folder),
+                           ("mixed", True, _count_text(pn, vn, act.unit) if counted else "las fotos y los videos",
+                            ""),
+                           ("videos", not no_videos, _plural(vn, ("video", "videos")) if counted or vn else "los videos",
+                            "No hay videos en esta carpeta")]
+                first["choices"] = [{"mode": None if m == "photos" else m, "name": names[m].capitalize(),
+                                     "enabled": ok, "current": m == kind,
+                                     "sub": " · ".join(x for x in (what_m, order) if x) if ok else why}
+                                    for m, ok, what_m, why in choices]
         if isinstance(act, activities_mod.PhotosActivity) and path in act.roots():
             today_item = _today_item(act, path)
             if today_item is not None:
@@ -1205,8 +1211,8 @@ class MenuMixin:
 
     # ---------------------------------------------------------------- filtro T9 (números en las carpetas)
     def _t9_asking(self) -> bool:
-        """El «¿Seguir desde…?» de un video: ahí los números no filtran."""
-        return any(it["kind"] in ("resume", "restart") for it in self._menu_items)
+        """El «¿Seguir desde…?» de un video o el «¿Qué ver?» de Fotos: ahí los números no filtran."""
+        return any(it["kind"] in ("resume", "restart") or it.get("kindask") for it in self._menu_items)
 
     def _t9_active(self) -> str:
         return "" if self._t9_asking() else self._picker_t9
@@ -1378,6 +1384,11 @@ class MenuMixin:
         if item.get("kind") == "file" and item.get("resume") and not item.get("direct"):
             await self._resume_ask(index, item)  # quedó a la mitad: ¿seguir o desde el principio?
             return
+        if item.get("choices"):
+            await self._kind_ask(index, item)  # Fotos: ¿solo fotos, fotos y videos o solo videos?
+            return
+        if item.get("kindask") and isinstance(act, activities_mod.PhotosActivity):
+            await asyncio.to_thread(act.set_last_kind, item.get("mode") or "photos")  # resaltado la próxima vez
         if item.get("kind") == "restart":
             await asyncio.to_thread(resume.forget, item["path"])
         log.info("Menú: %s %s", act.name, ("en " if item.get("kind") == "play" else "con ") + item["path"])
@@ -1389,6 +1400,21 @@ class MenuMixin:
         self._macro_task = asyncio.create_task(
             self._menu_switch({"id": self._picker_act, "name": act.name, "folder": item["path"],
                                "mode": item.get("mode")}))
+
+    async def _kind_ask(self, index: int, item: dict) -> None:
+        """«▶ Ver esta carpeta» de Fotos: elegir solo fotos, fotos y videos o solo videos (◀ o Atrás vuelve)."""
+        self._picker_stack.append((self._picker_path, index))
+        items = [{"kind": "play", "kindask": True, "path": item["path"], "mode": c["mode"],
+                  "name": "▶ " + c["name"], "icon": "media-playback-start", "sub": c["sub"],
+                  "enabled": c["enabled"], "current": False} for c in item["choices"]]
+        sel = next((i for i, c in enumerate(item["choices"]) if c["current"] and c["enabled"]),
+                   next((i for i, c in enumerate(item["choices"]) if c["enabled"]), 0))
+        self._menu_items, self._menu_sel = items, sel
+        title = f"{self._picker_title_text} · ¿Qué ver?"
+        await self.overlay.show(items, sel, title=title, numbers=False,
+                                hint="▲ ▼ elegir · OK empieza · Atrás vuelve · ▼ también cambia mientras mirás")
+        log.info("Menú: %s · ¿qué ver?", self._picker_title_text)
+        self._menu_restart_timer()
 
     async def _resume_ask(self, index: int, item: dict) -> None:
         """Un video que quedó a la mitad: «Seguir desde 1:12:30» o «Desde el principio» (◀ vuelve a la carpeta)."""
@@ -2326,7 +2352,7 @@ class MenuMixin:
                   "preparando": "Preparando el buscador (tarda hasta un minuto)…"
                   }.get(searcher.status(), searcher.error or "Preparando el buscador…")
         items = [{"kind": "play", "path": str(st["root"]), "icon": "buscar.svg", "current": False,
-                  "name": f"▶ Buscar «{text}»" if text else "Escribí con los números", "enabled": bool(text),
+                  "name": f"▶ Buscar «{text}»" if text else "Escribí con los números o el teclado", "enabled": bool(text),
                   "sub": status if text else "2 = a b c · 3 = d e f … · 0 = espacio (seguido: la letra siguiente)"}]
         act = self.activities["fotos"]
         n = act.search_results()
@@ -2355,9 +2381,20 @@ class MenuMixin:
         title = f"Fotos · Buscar{' (' + ' · '.join(others) + ')' if others else ''}: {st['text']}▏"
         on_old = bool(self._menu_items and self._menu_items[st["sel"]].get("query"))
         hint = note or ("rojo dos veces: borrar esta búsqueda · OK buscarla · Atrás volver" if on_old else
-                        "números: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver")
-        await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False)
+                        "números o teclado: letras · rojo o ◀ borra · amarillo borra todo · OK busca · Atrás volver")
+        await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False, typing=True)
         self._menu_restart_timer()
+
+    async def menu_char(self, ch: str) -> None:
+        """Una letra escrita con el teclado de la Pi en el buscador («\b» borra una)."""
+        st = self._search
+        if not (self._menu_open and self._menu_mode == "search" and st):
+            return
+        st["text"] = st["text"][:-1] if ch == "\b" else (st["text"] + ch)[:80]
+        st["t9"].reset()  # (lo que sigue con los números es una letra nueva)
+        st["sel"] = 0
+        st["forget"] = None
+        await self._search_render()
 
     async def _search_key(self, sub: str, rest: str = "") -> None:
         st = self._search

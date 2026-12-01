@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import photodates
-from ..apps.photos import MODE_NAMES, MODES, TODAY, parse_filter
+from ..apps.photos import FAVORITES, MODE_NAMES, MODES, ORDER_NAMES, TODAY, parse_filter
 from ..system import audio as audio_mod
 
 log = logging.getLogger("tele")
@@ -18,7 +18,8 @@ log = logging.getLogger("tele")
 # Apps que pueden quedar sonando de fondo al abrir otra: con Fotos, la música de Tidal (o la local) sigue.
 KEEP_PLAYING = {"fotos": {"tidal", "musica", "radio"}}   # siguen sonando de fondo con las fotos
 WATCH_EVERY_S = 1.5    # cada cuánto se mira si la app en pantalla se cerró sola
-FOTOS_REMINDER_S = 3.0  # cuánto se ve el aviso del modo de Fotos antes de que arranque la presentación
+FOTOS_REMINDER_S = 3.0  # cuánto se espera con el cartel de Fotos antes de abrir la presentación
+FOTOS_REMINDER_MS = 9000  # cuánto se ve el cartel en total (sigue encima mientras arranca)
 PHOTO_DATES_AFTER_S = 120  # al arrancar el servicio, a los 2 min sigue leyendo las fechas de las fotos que falten
 PHOTO_INDEX_AFTER_S = 300  # el índice de la búsqueda por texto: se empieza a mirar a los 5 min de arrancar
 PHOTO_INDEX_IDLE_S = 600   # …y trabaja solo con nada abierto y 10 min sin tocar el control (o en reposo)
@@ -204,22 +205,39 @@ class ActivitiesMixin:
 
     # ---------------------------------------------------------------- Fotos: modos y música
     async def _fotos_reminder(self, mode: str) -> None:
-        """Antes de la presentación, unos segundos: en qué modo arranca y que ▼ lo cambia."""
-        others = " o ".join(MODE_NAMES[m] for m in MODES if m != mode)
+        """Antes de la presentación, unos segundos: qué se va a ver, en qué orden y las teclas principales (una
+        tabla, como la ayuda; se va sola mientras arranca la presentación)."""
+        fotos = self.activities.get("fotos")
         await self.overlay.hide()  # el panel no muestra avisos encima de «Abriendo…»
+        flt = parse_filter(mode)
+        kind = flt.kind if flt else mode if mode in MODES else "mixed"
+        nxt = MODES[(MODES.index(kind) + 1) % len(MODES)]
         if mode == TODAY:
-            text = f"Un día como hoy: {photodates.month_day_text(datetime.date.today())}\n▼ toda la carpeta"
-        elif parse_filter(mode):
-            flt = parse_filter(mode)
-            assert flt is not None
-            nxt = MODE_NAMES[MODES[(MODES.index(flt.kind) + 1) % len(MODES)]]
-            fotos = self.activities.get("fotos")
+            what = f"Un día como hoy: las fotos del {photodates.month_day_text(datetime.date.today())} de otros años"
+            down = "Ver toda la carpeta"
+        elif mode == FAVORITES:
+            what, down = "★ Favoritas: las guardadas con 1", "Ver toda la carpeta"
+        elif flt:
             _en, n = getattr(fotos, "search_found", {}).get(flt.q, ("", 0)) if flt.q else ("", 0)
             found = f" ({n} {'resultado' if n == 1 else 'resultados'})" if n else ""
-            text = f"Fotos: {flt.name()}{found}\n▼ {nxt} · 3 fechas · 4 buscar · 5 lugar · 2 el orden"
+            what, down = f"Filtro: {flt.name()}{found}", f"Cambiar a {MODE_NAMES[nxt]} (sigue el filtro)"
         else:
-            text = f"Fotos: {MODE_NAMES[mode]}\n▼ cambia a {others}"
-        await self.overlay.toast(text, int(FOTOS_REMINDER_S * 1000) + 1500)
+            what, down = f"Toda la carpeta, {MODE_NAMES.get(mode, mode)}", f"Cambiar a {MODE_NAMES[nxt]}"
+        order = fotos.planned_order(mode) if isinstance(fotos, activities_mod.PhotosActivity) else ""
+        order_text = ORDER_NAMES.get(order, "") or "carpeta por carpeta (al azar si hay subcarpetas)"
+        rows = [("Se ve", what),
+                ("Orden", order_text),
+                ("OK", "Pausar o seguir la presentación (◀ ▶ anterior y siguiente)"),
+                ("▼", down),
+                ("2", "Cambiar el orden"),
+                ("3  4", "Elegir por fecha · buscar por texto"),
+                ("5  6  7", "Fotos de este lugar · mapa · viajes"),
+                ("1", "★ Guardar la foto en Favoritas"),
+                ("Azul", "Qué foto es (otra vez: dónde se sacó)"),
+                ("8", "Mostrar u ocultar arriba el filtro y el orden")]
+        await self.overlay.help("Fotos: empieza la presentación", rows, 0, "",
+                                "Atrás sale · Ayuda: todas las teclas · este cartel se va solo",
+                                ms=FOTOS_REMINDER_MS)
         await asyncio.sleep(FOTOS_REMINDER_S)
 
     async def _fotos_video(self, playing: bool) -> None:

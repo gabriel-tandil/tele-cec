@@ -150,6 +150,7 @@ GTK solo mueve el foco con flechas dentro de cada bloque (una fila de portadas, 
 | 2 | — | El orden: al azar → de la más vieja → de la más nueva → carpeta por carpeta (con una búsqueda, también «de la más parecida») |
 | 3 · 4 · 5 | — | Elegir **fechas** (desde y hasta) · **buscar** por texto · las fotos de **este lugar** (GPS) |
 | 6 · 7 | — | El **mapa** de las fotos · los **viajes** armados solos |
+| 8 | — | Mostrar u ocultar arriba el filtro y el orden (también el 🟢 verde, si la TV lo manda) |
 
 En Música, la barra dice abajo a la derecha si está en **aleatorio** y si **repite la lista** o **el tema**. Es lo mismo que muestran los botones del reproductor del celular: se puede cambiar desde cualquiera de los dos.
 
@@ -164,7 +165,7 @@ En Música, la barra dice abajo a la derecha si está en **aleatorio** y si **re
 
 Al salir del zoom la presentación sigue sola, salvo que la hubieras pausado vos antes.
 
-**Filtros de Fotos** (se combinan entre sí, y cada tecla cambia solo lo suyo): ▼ qué se ve (fotos, videos o ambos), **3** las fechas (rojo las saca), **4** el texto (con el índice de rclip; ver `apps/photosearch.py`), **5** el lugar de la foto que se ve (otra vez lo saca), **6** una zona del mapa, **7** un viaje. Mientras se mira, arriba a la izquierda dice qué se está filtrando (`show_filter`), y el azul también, con el orden. En **Carpetas ▸** están «Por fecha», «Buscar», «Mapa» y «Viajes», y lo mismo en el celular. Las fechas, las ubicaciones y el índice de la búsqueda se completan de fondo; el índice, solo con la TV sin usar (`search_index`, `search_skip`).
+**Filtros de Fotos** (se combinan entre sí, y cada tecla cambia solo lo suyo): ▼ qué se ve (fotos, videos o ambos), **3** las fechas (rojo las saca), **4** el texto (con el índice de rclip; ver `apps/photosearch.py`), **5** el lugar de la foto que se ve (otra vez lo saca), **6** una zona del mapa, **7** un viaje. Mientras se mira, arriba a la izquierda dice siempre qué se ve y en qué orden («Filtro: «perro» · solo fotos · Orden: de la más parecida a la menos», «Sin filtro: fotos y videos · Orden: al azar»); el **8** lo muestra u oculta y queda así para la próxima (`show_filter` es cómo arranca la primera vez). El azul también lo dice. En el buscador (4) se puede escribir con los números o con el **teclado** de la Pi. En **Carpetas ▸** están «Por fecha», «Buscar», «Mapa» y «Viajes», y lo mismo en el celular. Las fechas, las ubicaciones y el índice de la búsqueda se completan de fondo; el índice, solo con la TV sin usar (`search_index`, `search_skip`).
 
 **Fotos y videos**: la presentación tiene tres modos.
 - **Solo fotos** (el de siempre).
@@ -176,7 +177,7 @@ Al salir del zoom la presentación sigue sola, salvo que la hubieras pausado vos
 - **Al azar**: si la carpeta tiene subcarpetas con fotos o videos (los años, los viajes…), la presentación va en orden aleatorio, en los tres modos; si no, en orden (por nombre, o intercalados por fecha). Con `shuffle = true`, siempre al azar. El menú lo dice debajo de cada opción («· al azar»). Al cambiar de modo con ▼ sigue desde la foto que se estaba viendo.
 - **Solo videos**: los videos de esa carpeta y sus subcarpetas.
 
-Los tres usan **mpv** (`sudo apt install mpv`). Al entrar a la presentación se ve unos segundos en qué modo arranca, y **▼** pasa al siguiente sin perder el lugar: sigue desde la foto que se estaba viendo (o el video más cercano por fecha). En **Carpetas ▸** cada carpeta tiene una sola fila, «▶ Ver esta carpeta», que dice cuántas fotos y videos hay y arranca con lo último que se eligió con ▼ (solo fotos, si nunca se cambió); lo mismo en la página del celular. OK sobre Fotos, en el menú, siempre arranca en «solo fotos». Mientras suena un video, la música de Tidal de fondo se pausa y vuelve al terminar el video; ▶ y ⏸ pausan el video.
+Los tres usan **mpv** (`sudo apt install mpv`). Al entrar a la presentación, un cartel de unos segundos dice qué se ve, en qué orden y para qué sirve cada tecla, y **▼** pasa al siguiente sin perder el lugar: sigue desde la foto que se estaba viendo (o el video más cercano por fecha). En **Carpetas ▸** cada carpeta tiene una sola fila, «▶ Ver esta carpeta», que dice cuántas fotos y videos hay; OK pregunta qué ver: **solo fotos**, **fotos y videos** o **solo videos** (resaltado lo último que se eligió); lo mismo en la página del celular. En el **mapa** del celular se mueve arrastrando con el dedo y se acerca pellizcando (o con + −). OK sobre Fotos, en el menú, siempre arranca en «solo fotos». Mientras suena un video, la música de Tidal de fondo se pausa y vuelve al terminar el video; ▶ y ⏸ pausan el video.
 
 Al abrirse una ficha, el resaltado pasa solo a su botón **Reproducir/Reanudar** (OK dos veces = abrir y reproducir), y al cerrarla vuelve a la tarjeta.
 

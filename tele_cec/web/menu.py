@@ -184,11 +184,15 @@ class MenuWeb:
             return {"error": "No hay carpetas configuradas"}
         return {"title": title, "app": ident, "path": str(path) if path else "",
                 "favs": isinstance(act, activities_mod.VideosActivity) and not act.command,  # ★ en cada video
-                "items": [{"kind": it["kind"], "path": it["path"], "name": it["name"], "sub": it.get("sub", ""),
+                "items": [{"kind": it["kind"], "path": it["path"], "name": it["name"],
+                           "sub": it.get("sub", "").split(" · OK elige")[0],  # (en el celular se toca)
                            "enabled": bool(it.get("enabled", True)), "mode": it.get("mode") or "",
                            # Seguir viendo: dónde quedó (y si la fila ya es «Seguir viendo», que no pregunta)
                            "resume": round(it.get("resume") or 0), "direct": bool(it.get("direct")),
-                           "fav": bool(it.get("fav"))}
+                           "fav": bool(it.get("fav")),
+                           # Fotos «▶ Ver esta carpeta»: solo fotos, fotos y videos o solo videos (se elige al tocarla)
+                           "choices": [{"name": c["name"], "sub": c["sub"], "mode": c["mode"] or "",
+                                        "enabled": c["enabled"]} for c in it.get("choices") or []]}
                           for it in items]}
 
     async def photo_filter(self, query: dict[str, str]) -> dict[str, Any]:
@@ -269,7 +273,8 @@ class MenuWeb:
             mapview.zoom(st, 0)  # dentro de los límites
             if query.get("tap"):
                 fx, fy = (float(v) for v in query["tap"].split(","))
-                mapview.pan(st, max(0.0, min(1.0, fx)) - 0.5, max(0.0, min(1.0, fy)) - 0.5)
+                # (arrastrando con el dedo se puede ir hasta una pantalla entera para cada lado)
+                mapview.pan(st, max(-1.0, min(2.0, fx)) - 0.5, max(-1.0, min(2.0, fy)) - 0.5)
             if query.get("zoom"):
                 mapview.zoom(st, 1 if int(query["zoom"]) > 0 else -1)
             if query.get("go"):
