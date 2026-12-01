@@ -58,6 +58,7 @@ FAVORITES = "favorites"                  # «★ Favoritas»: las guardadas con 
 DATE = "date"   # «Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes), «date:1990..2005»
 SEARCH = "search"   # (de antes) buscar por texto: «search:mixed:perro en la playa»
 FILTER = "filter"   # fechas, texto y qué se ve, juntos: ver Filter
+MAX_NEAR_KM = 20040   # el radio más grande de «cerca de»: media vuelta al mundo (el mapa bien alejado llega a miles)
 ALL_MODES = MODES + (TODAY, FAVORITES)
 DATES_DIR = "Por fecha"   # la carpeta (que no existe) de los años y los meses, adentro de cada carpeta configurada
 ORDERS = ("random", "oldest", "newest", "folder")   # los que pasa 2
@@ -208,7 +209,7 @@ def parse_filter(mode: str | None) -> Filter | None:
                 lat, lon, km = (float(x) for x in qs["near"][0].split(","))
             except ValueError:
                 return None
-            if not (abs(lat) <= 90 and abs(lon) <= 180 and 0 < km <= 500):
+            if not (abs(lat) <= 90 and abs(lon) <= 180 and 0 < km <= MAX_NEAR_KM):
                 return None
             near = (lat, lon, km)
         where = " ".join((qs.get("where") or [""])[0].split())[:80] if near else ""

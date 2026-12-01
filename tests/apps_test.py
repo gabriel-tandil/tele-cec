@@ -4456,6 +4456,9 @@ echo '</mame>'
                 here = photos_mod.Filter(near=(-41.13, -71.3, 1.0), where="Bariloche")
                 check(photos_mod.parse_filter(here.mode()) == here and here.name() == "cerca de Bariloche"
                       and photos_mod.parse_filter("filter:near=99,0,1") is None, f"el lugar en el filtro: {here.mode()}")
+                lejos = photos_mod.Filter(near=(-28.0, -48.6, 1105.8), where="Garopaba")  # el mapa alejado (zoom 5)
+                check(photos_mod.parse_filter(lejos.mode()) == lejos,
+                      "una zona grande del mapa alejado (más de 500 km) también filtra, no muestra todo")
                 pd.order = None
                 ok = await pd.open(pf_root, mode=here.mode())
                 check(ok and sorted(names(opened_s)) == ["VID-20201120-WA0001.mp4", "playa.jpg"]
