@@ -4022,6 +4022,26 @@ echo '</mame>'
           and Path(pi_args[3].split("=", 1)[1]).is_file(),
           f"en la Pi: fotos con OpenGL (8 bits), sin hardware, y el script elige la salida de cada archivo: {pi_args}")
     check(other == ["--hwdec=auto-safe"], f"fuera de la Pi: lo que elija mpv: {other}")
+    # Reinicio del servicio con la presentación abierta: se recuerda de qué carpeta y con qué modo era (si no, ▼ decía
+    # «con el visor configurado no hay otros modos»).
+    from tele_cec.apps import photos as photos_ro
+    real_ro_dir, real_ro_pids = photos_ro.LOG_DIR, photos_ro.PhotosActivity.pids
+    try:
+        photos_ro.LOG_DIR = tmp / "cache-abierta"
+        photos_ro.LOG_DIR.mkdir()
+        photos_ro.PhotosActivity.pids = lambda self, fresh=False: [777]
+        fo = activities_mod.PhotosActivity({})
+        check(fo.current_folder is None, "sin nada anotado: no sabe de qué carpeta es")
+        fo.current_folder, fo.mode, fo.random_order, fo.order_now = Path("/f/2024"), "videos", True, "random"
+        fo._save_open()
+        fr = activities_mod.PhotosActivity({})
+        check(fr.current_folder == Path("/f/2024") and fr.mode == "videos" and fr.random_order,
+              "reiniciado con la misma presentación abierta: sigue sabiendo la carpeta, el modo y el orden")
+        photos_ro.PhotosActivity.pids = lambda self, fresh=False: [888]
+        fx = activities_mod.PhotosActivity({})
+        check(fx.current_folder is None, "otra presentación (otro proceso): no usa lo anotado")
+    finally:
+        photos_ro.LOG_DIR, photos_ro.PhotosActivity.pids = real_ro_dir, real_ro_pids
     # El servicio se reinició con la presentación abierta: nadie escuchaba a su mpv (la fecha quedaba fija).
     real_pids = mpv_mod.mpv_pids
     try:

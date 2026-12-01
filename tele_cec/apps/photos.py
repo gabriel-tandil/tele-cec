@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import json
 import logging
 import os
 import random
@@ -73,6 +74,7 @@ TODAY_SPREAD = 3        # si no hay de este día exacto: esta semana (± 3 días
 REFRESH_EVERY_S = 600   # la lista guardada se vuelve a recorrer (en segundo plano) como mucho cada 10 minutos
 CORNER = "tele_cec_corner"   # el script de mpv que escribe la fecha (o el año) en la esquina
 SHOW_DATE_FILE = "fotos-fecha-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con CC)
+OPEN_FILE = "fotos-abierta.json"   # en ~/.cache/tele-cec: la presentación abierta (para seguir si se reinicia el servicio)
 SHOW_FILTER_FILE = "fotos-filtro-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con 8)
 HIDDEN_PLACES_FILE = "viajes-ocultos"   # en ~/.cache/tele-cec: un lugar por línea, sacado de la lista de Viajes
 MODE_NAMES = {"photos": "solo fotos", "mixed": "fotos y videos", "videos": "solo videos", TODAY: "un día como hoy",
@@ -365,6 +367,37 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.order_now = "random"   # el que tiene la presentación abierta
         self._buckets: tuple | None = None   # «Por fecha»: (sello, por mes, rangos, cuándo, videos) (ver date_buckets)
         self.reset_view()
+        self._restore_open()
+
+    # ------------------------------------------------------------ la presentación abierta, si se reinicia el servicio
+    # Al instalar una versión nueva se reinicia el servicio pero la presentación sigue: sin esto no se sabía de qué
+    # carpeta ni con qué modo era, y ▼, 2, 3… decían que no había otros modos.
+    def _open_file(self) -> Path:
+        return LOG_DIR / OPEN_FILE
+
+    def _save_open(self) -> None:
+        state = {"pids": self.pids(fresh=True), "folder": str(self.current_folder), "mode": self.mode,
+                 "random": self.random_order, "order": self.order_now}
+        try:
+            self._open_file().write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+        except OSError as exc:
+            log.warning("Fotos: no pude anotar la presentación abierta (%s)", exc)
+
+    def _restore_open(self) -> None:
+        try:
+            state = json.loads(self._open_file().read_text("utf-8"))
+            mine = set(state["pids"]) & set(self.pids(fresh=True))  # la misma presentación (no otra abierta después)
+            folder, mode = Path(state["folder"]), str(state["mode"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if not mine:
+            return
+        self.current_folder, self.mode = folder, mode
+        self.random_order = bool(state.get("random"))
+        self.order_now = str(state.get("order") or self.order_now)
+        self._show_year = mode == TODAY
+        self._filter_label = self.filter_text(mode)
+        log.info("Fotos: sigue abierta la presentación de %s (%s)", describe_folder(folder), mode_name(mode))
 
     def favorites_file(self) -> Path:  # las favoritas (1 en el control): ver favorites.py
         return DATA_DIR / FAVORITES_FILE
@@ -1004,6 +1037,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         ok = await (self._open_mpv(files, start) if self.use_mpv(mode) else self._open_feh(folder, files, start))
         if ok:
             self.current_folder, self.mode = folder, mode
+            await asyncio.to_thread(self._save_open)
             log.info("Fotos: %s (%s, %s)", describe_folder(folder), mode_name(mode), ORDER_NAMES.get(self.order_now))
         if ok and had_list:
             self._refresh_later(folder)
