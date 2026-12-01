@@ -332,6 +332,8 @@ class WebRemote:
             q = str(data.get("q") or "")
             ok = bool(q) and await asyncio.to_thread(photosearch.forget, q)
             return _json({"ok": ok} if ok else {"ok": False, "error": "Esa búsqueda ya no estaba"})
+        if path == "/api/fotos/ocultar-lugar":  # Viajes: ocultar (o volver a mostrar) los viajes a un lugar
+            return _json(await self.menu.photo_hide_place(str(data.get("place") or ""), bool(data.get("hidden", True))))
         if path == "/api/fotos/favorite":  # la foto que se ve en la TV: guardarla en Favoritas (o sacarla)
             return _json(await self.photo_favorite())
         if path == "/api/search":

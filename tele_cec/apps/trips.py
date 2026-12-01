@@ -31,6 +31,7 @@ class Trip:
     last: str
     days: int               # cuántos días de viaje (con fotos lejos)
     photos: int             # fotos lejos de casa (las que lo armaron)
+    place: str = ""         # el lugar con más fotos («Bariloche»): el que se oculta de la lista
 
     def when(self) -> str:
         from .photos import date_range_text  # noqa: PLC0415
@@ -94,5 +95,5 @@ def find(dated_gps: list[tuple[str, tuple[float, float]]], name_of: Callable[[fl
             name = f"{ranked[0][0]} y {ranked[1][0]}"
         else:
             name = ranked[0][0]
-        out.append(Trip(name, g[0], g[-1], len(g), len(pts)))
+        out.append(Trip(name, g[0], g[-1], len(g), len(pts), ranked[0][0] if ranked else ""))
     return sorted(out, key=lambda t: t.first, reverse=True)

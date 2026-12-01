@@ -73,6 +73,7 @@ REFRESH_EVERY_S = 600   # la lista guardada se vuelve a recorrer (en segundo pla
 CORNER = "tele_cec_corner"   # el script de mpv que escribe la fecha (o el año) en la esquina
 SHOW_DATE_FILE = "fotos-fecha-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con CC)
 SHOW_FILTER_FILE = "fotos-filtro-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con 8)
+HIDDEN_PLACES_FILE = "viajes-ocultos"   # en ~/.cache/tele-cec: un lugar por línea, sacado de la lista de Viajes
 MODE_NAMES = {"photos": "solo fotos", "mixed": "fotos y videos", "videos": "solo videos", TODAY: "un día como hoy",
               FAVORITES: "favoritas"}
 _DATE_RE = re.compile(r"((?:19|20)\d{6})[_-]?(\d{6})?")  # IMG_20201130_185306 · VID-20201108-WA0001
@@ -652,6 +653,28 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             out.append({"trip": t, "photos": n[0], "videos": n[1]})
         self._trips = (key, out)
         return out
+
+    def hidden_places(self) -> list[str]:
+        """Los lugares ocultos en la lista de Viajes («Mar del Plata»: los de casa de veraneo, por ejemplo)."""
+        try:
+            lines = (LOG_DIR / HIDDEN_PLACES_FILE).read_text("utf-8").splitlines()
+        except OSError:
+            return []
+        return [x.strip() for x in lines if x.strip()]
+
+    def set_place_hidden(self, place: str, hidden: bool) -> bool:
+        """Oculta (o vuelve a mostrar) todos los viajes a ese lugar. False si no se pudo guardar."""
+        place = place.strip()
+        now = [p for p in self.hidden_places() if p != place] + ([place] if hidden and place else [])
+        f = LOG_DIR / HIDDEN_PLACES_FILE
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("".join(p + "\n" for p in now), "utf-8")
+        except OSError as exc:
+            log.warning("Fotos: no pude guardar los lugares ocultos de Viajes (%s)", exc)
+            return False
+        log.info("Fotos: viajes a %s %s", place, "ocultos" if hidden else "otra vez a la vista")
+        return True
 
     def day_files(self, folder: Path, first: str, last: str) -> list[str]:
         """Las de la lista de esa carpeta sacadas de un día a otro («AAAAMMDD»), de las que se sabe el día."""

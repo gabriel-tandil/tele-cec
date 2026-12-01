@@ -271,8 +271,20 @@ def trip_rows(act: activities_mod.PhotosActivity, entries: list[dict]) -> list[d
         t = e["trip"]
         days = f"{t.days} día" + ("" if t.days == 1 else "s")
         rows.append({"name": f"▶ {t.title()}", "sub": " · ".join(x for x in (days, _count_text(
-            e["photos"], e["videos"], act.unit)) if x), "first": t.first, "last": t.last, "title": t.title()})
+            e["photos"], e["videos"], act.unit)) if x), "first": t.first, "last": t.last, "title": t.title(),
+            "place": t.place})
     return rows
+
+
+def split_hidden(act: activities_mod.PhotosActivity, rows: list[dict]) -> tuple[list[dict], list[tuple[str, int]]]:
+    """(los viajes a la vista, [(lugar oculto, cuántos viajes tiene)]): los lugares ocultos se sacan de la lista."""
+    hidden = act.hidden_places()
+    shown = [r for r in rows if r["place"] not in hidden]
+    return shown, [(p, sum(1 for r in rows if r["place"] == p)) for p in hidden]
+
+
+def _trips_word(n: int) -> str:
+    return f"{n} viaje" + ("" if n == 1 else "s")
 
 
 def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
@@ -2131,7 +2143,12 @@ class MenuMixin:
         entries = await asyncio.to_thread(act.trip_list, root)
         if self._menu_mode != "trips" or self._trips is not st:
             return
-        rows = trip_rows(act, entries)
+        await self._trips_render(act, entries)
+
+    async def _trips_render(self, act: activities_mod.PhotosActivity, entries: list[dict]) -> None:
+        st = self._trips
+        root, base = st["root"], st["base"]
+        rows, hidden = split_hidden(act, trip_rows(act, entries))
         items: list[dict] = []
         if base.days:  # sobre un viaje: sacarlo
             items.append({"kind": "play", "path": str(root), "name": f"✕ Sin el viaje ({base.trip or 'estos días'})",
@@ -2142,24 +2159,49 @@ class MenuMixin:
             items.append({"kind": "play", "path": str(root), "name": r["name"], "sub": r["sub"],
                           "icon": "viajes.svg", "enabled": True, "current": base.days == (r["first"], r["last"]),
                           "trip": r})
+        for place, n in hidden:  # lo oculto, al final: OK lo vuelve a mostrar
+            items.append({"kind": "play", "path": str(root), "name": f"Mostrar otra vez: {place}", "icon": "viajes.svg",
+                          "enabled": True, "current": False, "unhide": place,
+                          "sub": f"Oculto ({_trips_word(n)}) · OK para volver a mostrarlo"})
         done, total = await asyncio.to_thread(lambda: photoplaces.places().coverage(act.mode_files(root, "mixed")))
         reading = "" if done >= total else f" · todavía se está leyendo dónde se sacó cada foto ({100 * done // max(1, total)} %)"
-        if not rows:
+        if not rows and hidden:
+            items.insert(0, {"kind": "empty", "path": str(root), "name": "Todos los viajes están ocultos",
+                             "icon": "viajes.svg", "enabled": False, "current": False, "sub": "Abajo se vuelven a mostrar"})
+        elif not rows:
             items.append({"kind": "empty", "path": str(root), "name": "Todavía no se encontraron viajes", "icon": "viajes.svg",
                           "enabled": False, "current": False,
                           "sub": "Hacen falta fotos con GPS y con fecha lejos de casa" + reading})
         st["items"] = items
-        self._menu_items, self._menu_sel = items, 0
-        title = f"Fotos · Viajes ({len(rows)})" + (f" · con {' · '.join(base.parts_text(kind=True))}"
-                                                  if base.q or base.kind != "mixed" else "")
-        await self.overlay.show(items, 0, title=title, numbers=False,
-                                hint="▲ ▼ elegir · OK ver las fotos de esos días · Atrás volver" + reading)
+        sel = max(0, min(len(items) - 1, sel_at)) if (sel_at := st.pop("keep_sel", 0)) else 0
+        self._menu_items, self._menu_sel = items, sel
+        ocultos = f" · {len(hidden)} lugar{'es' if len(hidden) != 1 else ''} oculto{'s' if len(hidden) != 1 else ''}" if hidden else ""
+        title = f"Fotos · Viajes ({len(rows)})" + ocultos + (f" · con {' · '.join(base.parts_text(kind=True))}"
+                                                            if base.q or base.kind != "mixed" else "")
+        hint = "▲ ▼ elegir · OK ver las fotos de esos días" + (" · Rojo ocultar ese lugar" if rows else "")
+        await self.overlay.show(items, sel, title=title, numbers=False, hint=hint + " · Atrás volver" + reading)
         self._menu_restart_timer()
         log.info("Menú: Fotos · Viajes (%d)", len(rows))
 
     async def _trips_key(self, sub: str, rest: str = "") -> None:
         st = self._trips
         items = st.get("items") or []
+        item = items[self._menu_sel] if 0 <= self._menu_sel < len(items) else {}
+        if sub == "delete" and item.get("trip") and item["trip"].get("place"):  # Rojo: ocultar todos los de ese lugar
+            act = self.activities["fotos"]
+            place = item["trip"]["place"]
+            if await asyncio.to_thread(act.set_place_hidden, place, True):
+                await self._trips_refresh(f"Se ocultaron los viajes a {place} (están al final de la lista)")
+            else:
+                await self.overlay.toast("No se pudo ocultar", 3000)
+            return
+        if sub == "ok" and item.get("unhide"):
+            act = self.activities["fotos"]
+            if await asyncio.to_thread(act.set_place_hidden, item["unhide"], False):
+                await self._trips_refresh(f"Se volvieron a mostrar los viajes a {item['unhide']}")
+            else:
+                await self.overlay.toast("No se pudo mostrar otra vez", 3000)
+            return
         if sub in ("zoom_in", "zoom_out"):
             await self._menu_page(sub)
         elif sub in ("up", "previous", "prev", "down"):
@@ -2190,6 +2232,17 @@ class MenuMixin:
                 await self._picker_show("fotos", self._picker_path, self._menu_act_sel_kind("trips"))
         else:
             self._menu_restart_timer()
+
+    async def _trips_refresh(self, msg: str) -> None:
+        """La lista otra vez (después de ocultar o mostrar un lugar), cerca de donde estaba, con un aviso."""
+        st = self._trips
+        act = self.activities["fotos"]
+        entries = await asyncio.to_thread(act.trip_list, st["root"])  # ya armada: no tarda
+        if self._menu_mode != "trips" or self._trips is not st:
+            return
+        st["keep_sel"] = self._menu_sel
+        await self._trips_render(act, entries)
+        await self.overlay.toast(msg, 3500)
 
     def _menu_act_sel_kind(self, kind: str) -> int:
         return next((i for i, it in enumerate(self._picker_all) if it.get("kind") == kind), 0)

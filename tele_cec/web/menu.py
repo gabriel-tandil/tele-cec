@@ -307,12 +307,24 @@ class MenuWeb:
             return {"error": "Esa carpeta no está entre las configuradas"}
         self.ctl.power.last_activity = time.monotonic()
         getattr(self.ctl, "index_stop_now", lambda: None)()
-        from ..controller.menu import trip_rows  # noqa: PLC0415
-        rows = trip_rows(act, await asyncio.to_thread(act.trip_list, root))
+        from ..controller.menu import split_hidden, trip_rows  # noqa: PLC0415
+        rows, hidden = split_hidden(act, trip_rows(act, await asyncio.to_thread(act.trip_list, root)))
         P = activities_mod.photos
         return {"title": f"{act.name} · Viajes ({len(rows)})",
-                "items": [{"name": r["title"], "sub": r["sub"],
-                           "mode": P.Filter(days=(r["first"], r["last"]), trip=r["title"]).mode()} for r in rows]}
+                "items": [{"name": r["title"], "sub": r["sub"], "place": r["place"],
+                           "mode": P.Filter(days=(r["first"], r["last"]), trip=r["title"]).mode()} for r in rows],
+                # los lugares ocultos (con cuántos viajes): se muestran al final para poder volver a mostrarlos
+                "hidden": [{"place": p, "trips": n} for p, n in hidden]}
+
+    async def photo_hide_place(self, place: str, hidden: bool) -> dict[str, Any]:
+        """Ocultar (o volver a mostrar) en Viajes todos los viajes a un lugar."""
+        act = self.ctl.activities.get("fotos")
+        place = place.strip()
+        if not isinstance(act, activities_mod.PhotosActivity) or not place or len(place) > 120:
+            return {"ok": False, "error": "No se pudo"}
+        if not await asyncio.to_thread(act.set_place_hidden, place, hidden):
+            return {"ok": False, "error": "No se pudo guardar"}
+        return {"ok": True}
 
     def photo_map_png(self) -> Path | None:
         return self._map_png

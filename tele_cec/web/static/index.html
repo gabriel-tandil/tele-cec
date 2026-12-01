@@ -1093,14 +1093,35 @@ function tripsPage(app, root) {
       if (stack[stack.length - 1] !== page) return;
       if (r.error) { body.replaceChildren(note(r.error)); return; }
       retitle(page, r.title);
-      if (!r.items.length) { body.replaceChildren(note("Todavía no se encontraron viajes: hacen falta fotos con GPS y con fecha lejos de casa")); return; }
+      const hidden = r.hidden || [];
+      if (!r.items.length && !hidden.length) { body.replaceChildren(note("Todavía no se encontraron viajes: hacen falta fotos con GPS y con fecha lejos de casa")); return; }
+      const rerender = () => page.render(body, page);
       const rows = el("div", "rows");
+      if (!r.items.length) rows.appendChild(note("Todos los viajes están ocultos: abajo se vuelven a mostrar"));
       r.items.forEach((t) => {
         rows.appendChild(row({name: t.name, sub: t.sub, icon: "/icons/viajes.svg", glyph: "plane"}, async () => {
           const x = await openApp(app, {folder: root, mode: t.mode});
           if (x.ok) back();
-        }, {badges: false}));
+        }, t.place ? {badges: false, moreText: "⋯", more: () => {  // ocultar todos los viajes a ese lugar
+          const n = r.items.filter((o) => o.place === t.place).length;
+          optionsSheet(t.name, t.sub, [
+            [`Ocultar ${n === 1 ? "el viaje" : `los ${n} viajes`} a ${t.place}`, async () => {
+              const x = await post("/api/fotos/ocultar-lugar", {place: t.place, hidden: true});
+              if (x && x.ok) { toast(`Se ocultaron los viajes a ${t.place} (están al final)`); rerender(); }
+            }],
+          ]);
+        }} : {badges: false}));
       });
+      if (hidden.length) {  // lo oculto, al final: tocarlo lo vuelve a mostrar
+        rows.appendChild(note(`Ocultos (${hidden.length}): tocá uno para volver a mostrarlo`));
+        hidden.forEach((h) => {
+          rows.appendChild(row({name: `Mostrar otra vez: ${h.place}`, sub: `${h.trips} viaje${h.trips === 1 ? "" : "s"} oculto${h.trips === 1 ? "" : "s"}`,
+                                icon: "/icons/viajes.svg", glyph: "plane"}, async () => {
+            const x = await post("/api/fotos/ocultar-lugar", {place: h.place, hidden: false});
+            if (x && x.ok) { toast(`Se volvieron a mostrar los viajes a ${h.place}`); rerender(); }
+          }, {badges: false}));
+        });
+      }
       body.replaceChildren(rows);
     },
   };

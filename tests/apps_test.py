@@ -4863,6 +4863,23 @@ echo '</mame>'
                              "filter:kind=photos&q=perro&days=20201101..20201120&trip=Bariloche%2C+noviembre+de+2020",
                              "photos"], f"OK abre el viaje; sobre otro filtro deja lo buscado; ✕ lo saca: {switched_t}")
         check(ctl.cfg.action_for("fotos", parse_key("NUMBER7"))[0] == "fotos:trips", "el 7 abre los viajes")
+        # Rojo oculta todos los viajes a un lugar; quedan al final para volver a mostrarlos
+        mdp = [trips_mod.Trip("Mar del Plata", f"20{y}0110", f"20{y}0115", 5, 9, "Mar del Plata") for y in (19, 21)]
+        pd.trip_list = lambda folder: [{"trip": t, "photos": 1, "videos": 0}  # type: ignore[method-assign]
+                                       for t in (mdp[1], fake_trip, mdp[0])]
+        pd.mode = "mixed"  # type: ignore[misc]
+        await ctl.trips_open(root)
+        check(len(ov.items) == 3 and "Rojo ocultar" in ov.hint, f"tres viajes y cómo ocultar: {ov.hint}")
+        await ctl.a_menu("delete")
+        names_h = [it["name"] for it in ov.items]
+        check(pd.hidden_places() == ["Mar del Plata"] and names_h[0] == "▶ Bariloche, noviembre de 2020"
+              and names_h[-1] == "Mostrar otra vez: Mar del Plata" and len(names_h) == 2
+              and "2 viajes" in ov.items[-1]["sub"] and "1 lugar oculto" in ov.title,
+              f"Rojo oculta los dos de Mar del Plata y avisa al final: {names_h} · {ov.title}")
+        ctl._menu_sel = len(ov.items) - 1
+        await ctl.a_menu("ok")
+        check(pd.hidden_places() == [] and len(ov.items) == 3, f"OK en «Mostrar otra vez» los devuelve: {ov.items}")
+        await ov.hide()
     finally:
         pd.trip_list = real_tl  # type: ignore[method-assign]
         pd.toggle_pause = real_tp_t  # type: ignore[method-assign]
