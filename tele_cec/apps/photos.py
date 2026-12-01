@@ -420,7 +420,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             await self.mpv.command("script-message-to", CORNER, "filter", want)
 
     async def toggle_filter(self) -> bool | None:
-        """8 en el control (o verde): muestra u oculta el filtro y el orden (y lo recuerda). None: con feh no se puede."""
+        """8 en el control: muestra u oculta el filtro y el orden (y lo recuerda). None: con feh no se puede."""
         if self.backend != "mpv":
             return None
         self.show_filter = not self.show_filter
@@ -1097,7 +1097,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             await self._corner(star, "")
             return
         full = await asyncio.to_thread(photodates.dates().date_of, path)
-        # Con la fecha prendida, un globito si la foto (o el video) dice dónde se sacó: el verde muestra el mapa.
+        # Con la fecha prendida, un globito si la foto (o el video) dice dónde se sacó: el azul dos veces muestra el mapa.
         where = bool(self.show_date and self.cfg.get("show_location", True)
                      and await asyncio.to_thread(photodates.gps_of, path))
         if self._corner_path != path:

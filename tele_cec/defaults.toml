@@ -531,7 +531,7 @@ AN_RETURN = "close:fotos"
 F1_BLUE = "fotos:info"        # azul = qué foto es: carpeta, archivo y número; otra vez: dónde se sacó (mapa, si tiene GPS)
 F2_RED = "fotos:rotate"       # rojo = girar la foto
 F4_YELLOW = "fotos:random"    # amarillo = una foto al azar
-F3_GREEN = "fotos:show_filter" # verde: lo mismo que el 8 (si la TV lo manda)
+F3_GREEN = ""                  # verde: libre (muchas TVs lo usan para sus propias funciones)
 UP = "fotos:zoom_in"          # ▲ = zoom (pausa la presentación; ver [keys.fotos_zoom])
 DOWN = "fotos:mode"           # ▼ = solo fotos → fotos y videos → solo videos (sigue desde la foto que se veía)
 SUB_PICTURE = "fotos:date"    # CC = la fecha de cada foto en una esquina (el día, el mes o el año: lo que se sepa)

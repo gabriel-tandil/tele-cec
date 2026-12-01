@@ -690,8 +690,10 @@ async def main() -> int:
 
     print("Fotos: el mapa de dónde se sacó (azul dos veces)")
     out = await press("F3_GREEN")
+    check(out == [], f"el verde queda libre (la TV no siempre lo manda): {out}")
+    out = await press("NUMBER8")
     check(out == ['ov:toast:El filtro arriba solo anda con el visor mpv'],
-          f"el verde (como el 8) muestra u oculta el filtro y el orden (con feh no se puede): {out}")
+          f"el 8 muestra u oculta el filtro y el orden (con feh no se puede): {out}")
     out = await press("F1_BLUE")
     check(len(out) == 1 and out[0].startswith("ov:toast:") and "Azul otra vez" not in out[0] and not ctl._menu_open,
           f"una foto sin GPS: el azul otra vez solo vuelve a decir qué foto es: {out}")
