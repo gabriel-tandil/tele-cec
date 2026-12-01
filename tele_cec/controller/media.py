@@ -15,6 +15,13 @@ from ..system import keyboard
 log = logging.getLogger("tele")
 
 
+
+def search_wait(f: activities_mod.PhotosActivity, mode: str) -> str:
+    """Si el filtro busca texto y el buscador está cerrado (a los 15 min sin usarlo se cierra), prepararlo tarda hasta
+    un minuto: que el cartel con la ruedita lo diga, para que no parezca colgado."""
+    flt = activities_mod.photos.parse_filter(mode)
+    return " (preparando el buscador: hasta un minuto)" if flt and flt.q and f.searcher.status() != "listo" else ""
+
 class MediaMixin:
     def _init_media(self) -> None:
         self._tidal_nav = self.music.start_in_nav  # flechas = recorrer la interfaz (0 cambia)
@@ -416,7 +423,7 @@ class MediaMixin:
         self._switching = True
         self._switch_until = time.monotonic() + 60
         try:
-            await self.overlay.busy(busy)
+            await self.overlay.busy(busy + search_wait(f, mode))
             await f.close()
             ok = await f.open(folder, mode=mode, start=start)
             await self.overlay.hide()
@@ -456,7 +463,7 @@ class MediaMixin:
         self._switching = True
         self._switch_until = time.monotonic() + 60
         try:
-            await self.overlay.busy(f"Fotos: {name_of(new)}…")
+            await self.overlay.busy(f"Fotos: {name_of(new)}…" + search_wait(f, new))
             await f.close()
             ok = await f.open(f.current_folder, mode=new, start=start)
             await self.overlay.hide()  # el panel no muestra avisos encima de «Fotos: …»: sin esto quedaba ahí
@@ -497,7 +504,7 @@ class MediaMixin:
         self._switching = True
         self._switch_until = time.monotonic() + 60
         try:
-            await self.overlay.busy(f"Fotos: {ORDER_NAMES[new]}…")
+            await self.overlay.busy(f"Fotos: {ORDER_NAMES[new]}…" + search_wait(f, mode))
             await f.close()
             ok = await f.open(f.current_folder, mode=mode, start=start)
             await self.overlay.hide()
