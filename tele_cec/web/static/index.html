@@ -256,6 +256,9 @@
   .rside .fav svg.i { width: 26px; height: 26px; }
   .rside .fav.on { color: var(--star); }
   .rside .fav.off { opacity: .35; }
+  .rnums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .rnums[hidden] { display: none; }
+  .rnums .rk { height: 40px; font-size: 18px; }
   .rcolors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .rcolors .rk { height: 30px; }
   .rcolors .rk:active { filter: brightness(1.35); }
@@ -343,6 +346,7 @@
     <span class="lbl">Control remoto</span>
     <button id="rGet" hidden aria-label="Bajar la foto al celular" data-tip="Bajar al celular la foto o el video que se ve en la TV, para guardarlo o compartirlo"><svg class="i"><use href="#i-dl"/></svg></button>
     <button id="rType" hidden aria-label="Escribir en la TV" data-tip="Escribir en la TV con el teclado del celular"><svg class="i"><use href="#i-keyboard"/></svg></button>
+    <button id="rNums" aria-label="Números" aria-expanded="false" data-tip="Los números del control (en Fotos: 2 el orden, 3 fechas, 4 buscar, 8 el filtro arriba…)">123</button>
     <button id="rClose" aria-label="Cerrar el control" data-tip="Cerrar el control (el botoncito redondo lo vuelve a abrir)"><svg class="i"><use href="#i-down"/></svg></button>
   </div>
   <form class="rtext" id="rText" hidden autocomplete="off">
@@ -372,6 +376,10 @@
       <span>CANAL</span>
       <button class="rk" data-key="CHANNEL_DOWN" data-repeat="1" aria-label="Canal menos">−</button>
     </div>
+  </div>
+  <div class="rnums" id="rNumsPad" hidden>
+    <button class="rk" data-key="NUMBER1">1</button><button class="rk" data-key="NUMBER2">2</button><button class="rk" data-key="NUMBER3">3</button><button class="rk" data-key="NUMBER4">4</button><button class="rk" data-key="NUMBER5">5</button>
+    <button class="rk" data-key="NUMBER6">6</button><button class="rk" data-key="NUMBER7">7</button><button class="rk" data-key="NUMBER8">8</button><button class="rk" data-key="NUMBER9">9</button><button class="rk" data-key="NUMBER0">0</button>
   </div>
   <div class="rcolors">
     <button class="rk c-red" data-key="F2_RED" aria-label="Rojo"></button>
@@ -2225,7 +2233,8 @@ async function videoFav() {
 // Mantener apretado un botón del control: un cuadrito con qué hace ahora (lo mismo que dice la ayuda de la TV en
 // este contexto). Sin repetición, al soltar no se aprieta; las flechas y Canal ± siguen repitiendo mientras tanto.
 const TIP_NAMES = {CONTENTS_MENU: "Menú", UP: "▲", DOWN: "▼", LEFT: "◀", RIGHT: "▶", SELECT: "OK", EXIT: "Atrás",
-  SUB_PICTURE: "CC", HELP: "?", CHANNEL_UP: "Canal +", CHANNEL_DOWN: "Canal −", NUMBER0: "0", NUMBER1: "★",
+  SUB_PICTURE: "CC", HELP: "?", CHANNEL_UP: "Canal +", CHANNEL_DOWN: "Canal −", NUMBER0: "0", NUMBER1: "★", NUMBER2: "2", NUMBER3: "3", NUMBER4: "4", NUMBER5: "5",
+  NUMBER6: "6", NUMBER7: "7", NUMBER8: "8", NUMBER9: "9",
   F2_RED: "Rojo", F4_YELLOW: "Amarillo", F1_BLUE: "Azul", REWIND: "⏪", PAUSE_PLAY_FUNCTION: "⏯", STOP: "■",
   FAST_FORWARD: "⏩"};
 const TIP = {timer: 0, hide: 0, btn: null, x: 0, y: 0, eat: false, help: null, at: 0};
@@ -2305,6 +2314,15 @@ function remoteText(open) {
 }
 $("rGet").addEventListener("click", () => { buzz(); photoSheet(); });
 $("rType").addEventListener("click", () => { buzz(); remoteText($("rText").hidden); });
+// 123: los números del control (1–9 y 0), en una fila que se despliega; queda como se dejó la última vez.
+function remoteNums(open) {
+  $("rNumsPad").hidden = !open;
+  $("rNums").classList.toggle("on", open);
+  $("rNums").setAttribute("aria-expanded", String(open));
+  try { localStorage.setItem("tele-cec-numeros", open ? "1" : ""); } catch (e) {}
+}
+$("rNums").addEventListener("click", () => { buzz(); remoteNums($("rNumsPad").hidden); });
+try { if (localStorage.getItem("tele-cec-numeros")) remoteNums(true); } catch (e) {}
 $("rText").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const text = $("rTextIn").value;
