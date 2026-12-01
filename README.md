@@ -48,7 +48,7 @@ Control remoto ──IR──▶ TV ──HDMI-CEC──▶ cec-client (libcec) 
 - `/dev/cec0` (lo crea el driver `vc4-kms-v3d`, que viene activo por defecto).
 - Python ≥ 3.11 (Bookworm trae 3.11). Todo lo demás (`cec-utils`, el navegador, mpv, feh, High Tide, scrcpy…) lo instala el instalador si falta.
 
-**Dónde se probó:** en una Raspberry Pi 4 y una Pi 400 con Raspberry Pi OS y labwc (Wayland). En una Pi 5 o en una PC con Debian puede andar, pero no está probado: los ajustes de video para el decodificador por hardware (ver [Rendimiento](#rendimiento)) son los de la Pi 4.
+**Dónde se probó:** en una Raspberry Pi 4 y una Pi 400 con Raspberry Pi OS y labwc (Wayland). En una Pi 5 o en una PC con Debian puede andar, pero no está probado: los ajustes de video para el decodificador por hardware (`tele_cec/apps/mpv.py` y `tele_cec_vo.lua`) son los de la Pi 4.
 
 **Lo que puede dejar de andar sin aviso:** Netflix, YouTube y Tidal se manejan leyendo sus páginas y aplicaciones como lo haría una persona, y en Netflix usando su API interna del reproductor. Cuando esos servicios cambian su diseño, alguna tecla puede dejar de hacer lo que debe hasta que se ajuste tele-cec. Lo local (videos, música, fotos, radio, juegos) no depende de nadie.
 
