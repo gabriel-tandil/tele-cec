@@ -333,7 +333,7 @@ EXIT = "web:back"             # Atrás: la página anterior; en la primera, cier
 AN_RETURN = "web:back"
 F1_BLUE = "web:home"          # azul = la página de inicio (los sitios guardados)
 F2_RED = "web:go"             # rojo (o 0) = escribir una dirección o qué buscar
-F3_GREEN = "web:reload"
+F3_GREEN = ""                 # verde: libre (muchas TVs lo usan para sus propias funciones)
 F4_YELLOW = "web:sites"       # amarillo = los sitios guardados (ahí: 1 saca el resaltado)
 SUB_PICTURE = "web:mouse"     # CC = modo mouse: las flechas mueven una flecha y OK hace clic ahí (otra vez: volver)
 CHANNEL_UP = "web:scroll:up"  # Canal ± y ⏪ ⏩: una página entera arriba o abajo
@@ -384,7 +384,6 @@ AN_RETURN = "web:back"
 F2_RED = "web:key:Backspace"  # rojo = borrar una letra
 CLEAR = "web:key:Backspace"
 BACKWARD = "web:key:Backspace"
-F3_GREEN = "web:clear"        # verde = borrar todo
 F4_YELLOW = "web:t9:mode"     # amarillo = abc → ABC → 123
 LEFT = "web:key:ArrowLeft"    # ◀ ▶ mueven el cursor; ▲ ▼ recorren las sugerencias del buscador (sin sugerencias: salen del campo)
 RIGHT = "web:key:ArrowRight"

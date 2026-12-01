@@ -2016,8 +2016,8 @@ async def main() -> int:
     check(wf.fake.value == "bm g" and "web:type:a:False:abc2:0" in out and "web:type:b:True:abc2:1" in out
           and "web:key:Backspace" in out, f"los números escriben (T9), rojo borra: «{wf.fake.value}» {out}")
     out = await press("F4_YELLOW", "NUMBER2", "F3_GREEN")
-    check("ov:toast:ABC · MAYÚSCULAS" in out and "web:type:A:False:ABC2:0" in out and "web:clear" in out and wf.fake.value == "",
-          f"amarillo = mayúsculas, verde = borrar todo: {out}")
+    check("ov:toast:ABC · MAYÚSCULAS" in out and "web:type:A:False:ABC2:0" in out and "web:clear" not in out
+          and wf.fake.value == "bm gA", f"amarillo = mayúsculas, el verde queda libre: «{wf.fake.value}» {out}")
     wf.t9.next_mode(); wf.t9.next_mode()  # de vuelta a abc
     out = await press("SELECT", "EXIT")
     check(out[-3:] == ["web:submit", "web:key:Enter", "web:ctx"] or "web:key:Enter" in out, f"OK escribiendo = Enter: {out}")
