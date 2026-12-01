@@ -47,6 +47,28 @@ def _on_term(_sig, _frame) -> None:
     _stop = True
 
 
+def _frame(path: str, at: float, fix: list[str]) -> bytes:
+    """Un cuadro en JPEG (b"" si ffmpeg no pudo). `fix`: opciones de entrada extra (ver _color_fix)."""
+    return subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{at:.2f}", *fix, "-i", path,
+                           "-frames:v", "1", "-vf", "scale=448:448:force_original_aspect_ratio=decrease",
+                           "-f", "image2", "-c:v", "mjpeg", "pipe:1"], capture_output=True, timeout=120).stdout
+
+
+def _color_fix(path: str) -> list[str]:
+    """Algunos videos (de WhatsApp, por ejemplo) traen los datos de color en «reservado» y ffmpeg 7 no los escala
+    («Invalid color space»): se pasan a «sin especificar» al leer, con el filtro de bitstream del códec. [] si el
+    códec no tiene ese filtro."""
+    try:
+        codec = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                "stream=codec_name", "-of", "csv=p=0", path],
+                               capture_output=True, text=True, timeout=60).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if codec not in ("h264", "hevc"):
+        return []
+    return ["-bsf:v", f"{codec}_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2"]
+
+
 def video_frames(path: str) -> list:
     """Tres cuadros del video (imágenes de PIL), con ffmpeg; [] si no se puede."""
     from PIL import Image
@@ -58,12 +80,14 @@ def video_frames(path: str) -> list:
     if dur <= 0:
         return []
     out = []
+    fix: list[str] = []   # filtro que corrige los datos de color, una vez que hizo falta (vale para todo el video)
     for frac in FRAMES:
         try:
-            data = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{dur * frac:.2f}", "-i", path,
-                                   "-frames:v", "1", "-vf", "scale=448:448:force_original_aspect_ratio=decrease",
-                                   "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
-                                  capture_output=True, timeout=120).stdout
+            data = _frame(path, dur * frac, fix)
+            if not data and not fix:
+                fix = _color_fix(path)
+                if fix:
+                    data = _frame(path, dur * frac, fix)
         except (OSError, subprocess.TimeoutExpired):
             continue
         if data:
