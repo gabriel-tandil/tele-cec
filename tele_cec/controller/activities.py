@@ -184,6 +184,7 @@ class ActivitiesMixin:
                 await self.source.activate_source()  # a_launch lo hace para Netflix
             if isinstance(act, activities_mod.PhotosActivity) and not act.command:
                 act.on_video = self._fotos_video  # un video pausa la música de fondo
+                await self._fotos_search_first(act, folder, mode)
                 await self._fotos_reminder(mode or "photos")
                 ok = await act.open(Path(folder) if folder is not None else None, mode=mode)
             elif folder is not None and isinstance(act, activities_mod.MediaActivity):
@@ -206,6 +207,21 @@ class ActivitiesMixin:
         return ok
 
     # ---------------------------------------------------------------- Fotos: modos y música
+    async def _fotos_search_first(self, act: activities_mod.PhotosActivity, folder: str | Path | None,
+                                  mode: str | None) -> None:
+        """Con texto para buscar, la búsqueda va antes del cartel, con la ruedita: preparar el buscador puede tardar
+        hasta un minuto y, si no, se veía el escritorio todo ese rato. Así el cartel ya dice cuántas encontró, y la
+        presentación usa lo encontrado (queda en la memoria del buscador)."""
+        flt = parse_filter(mode or "")
+        if not flt or not flt.q or folder is None:
+            return
+        ready = act.searcher.status() == "listo"
+        await self.overlay.busy(f"Buscando «{flt.q}»…" if ready else f"Preparando el buscador y buscando «{flt.q}»…")
+        try:
+            await act.filter_files(Path(folder), flt)
+        except Exception:  # noqa: BLE001  (si falla, la presentación lo intenta de nuevo y dice qué pasó)
+            log.exception("Fotos: no pude buscar antes «%s»", flt.q)
+
     async def _fotos_reminder(self, mode: str) -> None:
         """Antes de la presentación, unos segundos: qué se va a ver, en qué orden y las teclas principales (una
         tabla, como la ayuda; se va sola mientras arranca la presentación)."""

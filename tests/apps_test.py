@@ -527,6 +527,26 @@ async def main() -> int:
     ctl.activities["videos"], ctl.activities["fotos"] = videos, fotos
     cw: list[str] = []
 
+    # Buscar por texto desde la TV: primero la búsqueda con la ruedita (antes se veía el escritorio hasta un minuto).
+    class _Srch:
+        def status(self):
+            return "preparando"
+
+    class _SearchAct:
+        searcher = _Srch()
+        asked: list = []
+
+        async def filter_files(self, folder, flt):
+            self.asked.append((str(folder), flt.q))
+            return []
+    sa = _SearchAct()
+    await ctl._fotos_search_first(sa, "/f", "filter:q=gato")  # type: ignore[arg-type]
+    check(log[-1] == "ov:busy:Preparando el buscador y buscando «gato»…" and sa.asked == [("/f", "gato")],
+          "buscar por texto: primero busca, con la ruedita a la vista")
+    n = len(log)
+    await ctl._fotos_search_first(sa, "/f", "filter:kind=videos")  # type: ignore[arg-type]
+    check(len(log) == n and len(sa.asked) == 1, "sin texto para buscar: nada antes")
+
     async def fake_cw(arg: str) -> None:
         cw.append("continue_watching")
     ctl.a_continue_watching = fake_cw  # type: ignore[method-assign]
