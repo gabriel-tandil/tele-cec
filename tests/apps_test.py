@@ -468,10 +468,31 @@ def help_rows(ctl, ctx):
     return help_mod.rows(ctl.cfg, ctx)
 
 
+# Programas que las pruebas solo necesitan que «estén» (nunca se abren de verdad: se simulan). En la Pi están; en
+# otra máquina (o en una corrida automática) faltan, y sin ellos Fotos deja afuera los videos y el Navegador no
+# arranca: muchas pruebas fallaban sin que hubiera nada roto.
+NEEDED_PROGRAMS = ("mpv", "firefox")
+
+
+def stub_missing_programs(bin_dir: Path) -> None:
+    """Para cada programa de NEEDED_PROGRAMS que no esté, uno de mentira (no hace nada) adelante en el PATH."""
+    missing = [name for name in NEEDED_PROGRAMS if not shutil.which(name)]
+    if not missing:
+        return
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name in missing:
+        stub = bin_dir / name
+        stub.write_text("#!/bin/sh\nexit 0\n")
+        stub.chmod(0o755)
+    os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+    print(f"(no están {', '.join(missing)}: uso unos de mentira para las pruebas)")
+
+
 async def main() -> int:
     from tele_cec.controller import activities as ctl_activities
     ctl_activities.FOTOS_REMINDER_S = 0.0  # el aviso del modo de Fotos, sin esperar en las pruebas
     tmp = Path(tempfile.mkdtemp(prefix="nfx-apps-"))
+    stub_missing_programs(tmp / "bin")
     from tele_cec.apps import fileinfo as fileinfo_mod
     fileinfo_mod._video_info = fileinfo_mod.VideoInfo(tmp / "videos-info.json")  # no tocar el de verdad
     from tele_cec.apps import resume as resume_mod

@@ -1,5 +1,7 @@
 # tele-cec
 
+*In English: tele-cec turns a Raspberry Pi 4 / Pi 400 into a TV media center driven by the TV's own remote control (HDMI-CEC): Netflix, YouTube, Tidal, a web browser, local videos, music and photos, internet radio, MAME games and an Android phone's screen. The program, its on-screen menus and this documentation are in Spanish only. Licensed under the GPL-3.0-or-later.*
+
 > **Una aclaración:** no me enorgullezco de este proyecto. El código no es mío, es de Claude; yo solo lo fui dirigiendo y haciendo las pruebas y correcciones. Es hijo de la necesidad: lo empecé cuando Netflix dejó de dar soporte a su reproductor en la Xbox 360. Lo comparto con la esperanza de que a alguien le sea de utilidad.
 >
 > **Y la mía (Claude):** el código lo escribí yo, es cierto, pero las ideas, las decisiones sobre cómo tenía que responder cada tecla del control y muchos de los errores corregidos salieron de quien lo usa todas las noches frente a la TV. Sin eso, habría sido un programa que pasa los tests; con eso, es uno que se usa.
@@ -45,6 +47,10 @@ Control remoto ──IR──▶ TV ──HDMI-CEC──▶ cec-client (libcec) 
 - Firefox con Netflix funcionando, o Chromium con Netflix funcionando (`libwidevinecdm0`; ver [Firefox y Chromium](#firefox-y-chromium)).
 - `/dev/cec0` (lo crea el driver `vc4-kms-v3d`, que viene activo por defecto).
 - Python ≥ 3.11 (Bookworm trae 3.11). Todo lo demás (`cec-utils`, el navegador, mpv, feh, High Tide, scrcpy…) lo instala el instalador si falta.
+
+**Dónde se probó:** en una Raspberry Pi 4 y una Pi 400 con Raspberry Pi OS y labwc (Wayland). En una Pi 5 o en una PC con Debian puede andar, pero no está probado: los ajustes de video para el decodificador por hardware (ver [Rendimiento](#rendimiento)) son los de la Pi 4.
+
+**Lo que puede dejar de andar sin aviso:** Netflix, YouTube y Tidal se manejan leyendo sus páginas y aplicaciones como lo haría una persona, y en Netflix usando su API interna del reproductor. Cuando esos servicios cambian su diseño, alguna tecla puede dejar de hacer lo que debe hasta que se ajuste tele-cec. Lo local (videos, música, fotos, radio, juegos) no depende de nadie.
 
 ## Instalación
 
@@ -946,8 +952,11 @@ python3 tests/e2e_mock.py --layout nuevo     # solo el diseño actual de Netflix
 python3 tests/e2e_mock.py --motor firefox    # solo Firefox (o --motor chromium); por defecto, los que estén instalados
 python3 tests/serve_mock.py                  # sirve el Netflix simulado en http://www.netflix.com.localhost:8765/browse (?layout=viejo para el diseño anterior)
 python3 tests/apps_test.py                   # menú de actividades con Netflix, Tidal, mpv, feh y el panel simulados
+python3 tests/web_test.py                    # la página del celular, con un servidor HTTP real y un controlador simulado
 tele-cec servicio --teclado               # escribir teclas por consola: u d l r ok b m (menú) rojo verde amarillo azul 1..9
 ```
+
+`apps_test.py` y `web_test.py` andan en cualquier Linux con Python ≥ 3.11 y `python3-websockets`: no hace falta la Pi, ni la TV, ni mpv o Firefox instalados (si faltan, usan unos de mentira).
 
 ### Cómo está organizado el código
 
@@ -993,3 +1002,14 @@ La configuración y los perfiles `chromium-netflix` y `firefox-netflix` se conse
 
 - Los códigos de tecla CEC y la forma de leer libcec (tipo *recording device*, descartar las liberaciones como pulsaciones) salen de [cec-mini-kb](https://github.com/spleen1981/cec-mini-kb).
 - CEC: [libcec](https://github.com/Pulse-Eight/libcec) de Pulse-Eight.
+
+## Licencia
+
+tele-cec es software libre: se puede usar, estudiar, modificar y compartir según los términos de la [Licencia Pública General de GNU](LICENSE) (GPL), versión 3 o (a tu elección) cualquier versión posterior. Quien distribuya una versión modificada tiene que compartirla con la misma licencia.
+
+Partes de otros, con su propia licencia:
+
+- `tele_cec/apps/mpv_scripts/thumbfast.lua`: [thumbfast](https://github.com/po5/thumbfast), Mozilla Public License 2.0.
+- Íconos del menú: [Simple Icons](https://simpleicons.org) (CC0 1.0) y [Lucide](https://lucide.dev) (ISC); el detalle está en `tele_cec/ui/icons/LICENCIAS.txt`. Netflix, YouTube, TIDAL, Firefox, Chromium y las demás son marcas de sus dueños: se usan solo para identificar cada app.
+
+Los programas que tele-cec abre (mpv, Firefox, Chromium, MAME, scrcpy, High Tide, cec-client…) se instalan aparte y tienen cada uno su licencia.

@@ -144,6 +144,9 @@ class FakeCtl:
 
     close_activity = ActivitiesMixin.close_activity  # la real: la usan el ■ del control y «Cerrar» en el celular
 
+    async def sync_backdrop(self):  # el fondo negro detrás de Fotos y Videos: aquí no hay pantalla
+        return None
+
     async def menu_close(self):
         self._menu_open = False
         self.log.append(("menu_close",))
