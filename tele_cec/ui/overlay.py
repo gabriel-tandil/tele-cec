@@ -100,6 +100,10 @@ class Overlay(HelperProcess):
                                 "muted": bool(item.get("muted")), "badge": item.get("badge") or "",
                                 "icon": item.get("icon") or ""})
 
+    async def badge(self, index: int, text: str) -> bool:
+        """Cambia el cartelito de una fila («indexando 35 %») sin volver a armar la lista; "" lo saca."""
+        return await self.send({"op": "badge", "index": index, "text": text})
+
     async def busy(self, text: str) -> bool:
         return await self.send({"op": "busy", "text": text})
 

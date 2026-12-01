@@ -444,11 +444,16 @@ class Panel:
             img.set_from_icon_name(icon, Gtk.IconSize.DIALOG)
             img.set_pixel_size(self.icon_px)
 
+    @staticmethod
+    def _badge_label(it: dict) -> str:
+        return str(it.get("badge") or ("en uso" if it.get("current") and "level" not in it else ""))
+
     def _build_rows(self) -> None:
         for child in self.list_box.get_children():
             self.list_box.remove(child)
         self.rows = []
         self.levels: dict[int, tuple] = {}
+        self.badges: list[Gtk.Label] = []
         cols = self.columns if len(self.items) > 1 else 1
         per_col = -(-len(self.items) // cols)  # filas por columna (la primera se llena primero)
         grid = None
@@ -478,13 +483,13 @@ class Panel:
             name_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=round(self.font * 0.4))
             name_line.pack_start(name, False, True, 0)
             has_level = "level" in it  # la fila «Volumen»: porcentaje y barra
-            badge = None
-            if it.get("current") or it.get("badge") or has_level:
-                badge = Gtk.Label(label=str(it.get("badge") or ("" if has_level else "en uso")))
-                badge.get_style_context().add_class("badge")
-                badge.set_valign(Gtk.Align.CENTER)
-                name_line.pack_start(badge, False, False, 0)
-                badge.set_no_show_all(not badge.get_label())
+            # Siempre está (vacía, escondida): así un aviso que llega después («indexando 35 %») tiene dónde ir.
+            badge = Gtk.Label(label=self._badge_label(it))
+            badge.get_style_context().add_class("badge")
+            badge.set_valign(Gtk.Align.CENTER)
+            name_line.pack_start(badge, False, False, 0)
+            badge.set_no_show_all(not badge.get_label())
+            self.badges.append(badge)
             texts.pack_start(name_line, False, False, 0)
             sub = Gtk.Label(label=str(it.get("sub") or ""), xalign=0)
             sub.get_style_context().add_class("sub")
@@ -801,6 +806,13 @@ class Panel:
             if i in getattr(self, "levels", {}):
                 self.items[i].update({k: msg.get(k) for k in ("level", "muted", "badge", "icon")})
                 self._set_level(i, self.items[i])
+        elif op == "badge":  # el cartelito de una fila («indexando 35 %»), sin volver a armar la lista
+            i = int(msg.get("index") or 0)
+            if 0 <= i < min(len(self.items), len(getattr(self, "badges", []))):
+                self.items[i]["badge"] = str(msg.get("text") or "")
+                label = self._badge_label(self.items[i])
+                self.badges[i].set_text(label)
+                self.badges[i].set_visible(bool(label))
         elif op == "help":
             self._show_help(msg)
         elif op == "image":

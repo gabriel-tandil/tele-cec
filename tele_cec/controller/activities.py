@@ -298,6 +298,7 @@ class ActivitiesMixin:
         if not isinstance(f, activities_mod.PhotosActivity) or f.command or not f.cfg.get("search_index", True):
             return
         ix = f.indexer
+        ix.on_change = getattr(self, "index_badge_changed", None)  # el cartelito «indexando 35 %» del menú
         if not (f.searcher.installed() and ix.worker_ready()):
             log.info("Índice de fotos: no está el buscador (%s): no indexo", f.searcher.dir)
             return

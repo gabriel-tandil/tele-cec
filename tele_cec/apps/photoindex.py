@@ -54,6 +54,8 @@ class PhotoIndexer:
         self.last_check: list[float] = []
         self._task: asyncio.Task | None = None
         self.killed = False
+        self.added_total = 0    # cuántas se agregaron desde que arrancó tele-cec (para el aviso al volver del reposo)
+        self.on_change = None   # se llama (sin argumentos) al empezar, con cada tanda guardada y al terminar o cortarse
 
     # ------------------------------------------------------------ lo anotado
     def _json(self, name: str) -> dict:
@@ -87,6 +89,20 @@ class PhotoIndexer:
         if self.add:
             return f"Índice: {n} · faltan {len(self.add):,} (se agregan con la TV sin usar)".replace(",", ".")
         return f"Índice: {n} · al día" if self.planned_at else f"Índice: {n}"
+
+    def badge_text(self) -> str:
+        """«indexando 35 %» mientras trabaja (el cartelito de la fila de Fotos en el menú); "" si no."""
+        if not self.running():
+            return ""
+        done, total = self.progress
+        return f"indexando {max(0, done) * 100 // total if total else 0} %"
+
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            try:
+                self.on_change()
+            except Exception:  # noqa: BLE001  (un aviso que falla no corta el índice)
+                log.exception("Índice de fotos: no pude avisar el progreso")
 
     # ------------------------------------------------------------ qué hay que hacer (en un hilo: lee y mira archivos)
     def plan(self, listed: list[str], roots: list[str]) -> bool:
@@ -154,6 +170,7 @@ class PhotoIndexer:
         log.info("Índice de fotos: empiezo (%d para agregar, %d para sacar)", len(self.add), len(self.remove))
         self.progress = (0, len(self.add))
         self._task = asyncio.create_task(self._listen(self.proc))
+        self._changed()
         return True
 
     def kill(self) -> None:
@@ -219,7 +236,9 @@ class PhotoIndexer:
                 done = set(ok) | set(fail)
                 self.add = [f for f in self.add if f not in done]
                 self.indexed += len(ok)
+                self.added_total += len(ok)
                 self.progress = (msg.get("saved", 0), msg.get("total", 0))
+                self._changed()
             elif msg.get("done"):
                 self.remove = []
                 log.info("Índice de fotos: al día")
@@ -230,6 +249,7 @@ class PhotoIndexer:
         if self.killed:
             self.killed = False
             log.info("Índice de fotos: cortado (faltan %d; sigue la próxima vez)", len(self.add))
+        self._changed()  # ya no trabaja: el cartelito del menú se va
         if bad:
             self.add = sorted(set(self.add) | set(bad), reverse=True)
             meta = self._json("indexado.json")

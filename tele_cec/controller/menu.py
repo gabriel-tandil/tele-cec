@@ -489,6 +489,10 @@ class MenuMixin:
         if ident != cur and ident in KEEP_PLAYING.get(cur or "", set()) and act.running():
             item["badge"] = "sonando"  # p. ej. Tidal de fondo mientras pasan las fotos
             item["background"] = True  # _menu_playback la corrige si en realidad está en pausa
+        elif isinstance(act, activities_mod.PhotosActivity) and not item.get("badge"):
+            indexing = act.indexer.badge_text()  # el índice de la búsqueda trabajando de fondo
+            if indexing:
+                item.update(badge=indexing, indexing=True)
         return item
 
     def _group_row(self, gid: str, g: dict, cur: str | None) -> dict | None:
@@ -502,7 +506,30 @@ class MenuMixin:
         bg = next((r for r in rows if r.get("background")), None)
         if bg is not None:  # Música de fondo con las fotos: la fila del grupo lo dice
             item.update(badge="sonando", background=True, bg_id=bg["id"])
+        else:
+            ix = next((r for r in rows if r.get("indexing")), None)
+            if ix is not None:  # el índice de Fotos trabajando: la fila del grupo también lo dice
+                item.update(badge=ix["badge"], indexing=True)
         return item
+
+    def index_badge_changed(self) -> None:
+        """El índice de fotos empezó, avanzó o paró: con el menú de actividades abierto, el cartelito de la fila de
+        Fotos (o del grupo que la tiene) dice «indexando 35 %», o se va. No pisa «sonando» ni «en uso»."""
+        if not (self._menu_open and self._menu_mode == "activities"):
+            return
+        fotos = self.activities.get("fotos")
+        if not isinstance(fotos, activities_mod.PhotosActivity):
+            return
+        text = fotos.indexer.badge_text()
+        groups = self._menu_groups()
+        for i, it in enumerate(self._menu_items):
+            mine = it.get("id") == "fotos" or "fotos" in groups.get(it.get("group") or "", {}).get("items", [])
+            if not mine or (it.get("badge") and not it.get("indexing")):
+                continue
+            if (it.get("badge") or "") == text:
+                continue
+            it["badge"], it["indexing"] = text, bool(text)
+            asyncio.create_task(self.overlay.badge(i, text))
 
     def _menu_entries(self, group: str | None = None) -> list[dict]:
         """Las opciones del menú, o las de adentro de un grupo (en un hilo aparte: mira qué está instalado y busca

@@ -273,6 +273,12 @@ class FakeOverlay:
         self.log.append(f"ov:level:{index}:{item.get('level')}" + (":mute" if item.get("muted") else ""))
         return True
 
+    async def badge(self, index: int, text: str) -> bool:
+        if 0 <= index < len(self.items):
+            self.items[index] = {**self.items[index], "badge": text}
+        self.log.append(f"ov:badge:{index}:{text}")
+        return True
+
     async def busy(self, text: str) -> bool:
         self.busy_on = True
         self.log.append(f"ov:busy:{text}")
@@ -5067,26 +5073,63 @@ echo '</mame>'
               and "/f/a.jpg" in ix.add,
               f"lo hecho queda anotado, lo que falló no se reintenta enseguida, la que no coincidió se rehace: {ix.add}")
         # Una tecla lo corta en el acto (con todo su grupo), sin esperar a que termine lo que estaba haciendo
-        check(await ix.start(), "vuelve a arrancar")
-        for _ in range(100):
-            if ix.progress[0]:
-                break
-            await asyncio.sleep(0.05)
-        t_kill = time.monotonic()
         real_fotos_k = ctl.activities["fotos"]
         fk = activities_mod.PhotosActivity({"folders": [str(fdir)]})
         fk.indexer = ix
         ctl.activities["fotos"] = fk
+        ix.on_change = ctl.index_badge_changed
         try:
+            await ctl.menu_open(group=None)
+            fila = next((i for i, it in enumerate(ctl._menu_items) if it["id"] == "fotos"
+                         or "fotos" in ctl._menu_groups().get(it.get("group") or "", {}).get("items", [])), -1)
+            check(fila >= 0 and not ctl._menu_items[fila].get("badge"), "sin indexar: la fila de Fotos sin cartelito")
+            check(await ix.start(), "vuelve a arrancar")
+            for _ in range(100):
+                if ix.progress[0]:
+                    break
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.05)
+            badge_on = [x for x in log if x.startswith(f"ov:badge:{fila}:indexando")]
+            check(badge_on and ix.badge_text().startswith("indexando ") and ix.badge_text().endswith(" %"),
+                  f"mientras indexa, la fila de Fotos del menú lo dice: {badge_on[-1:]} ({ix.badge_text()!r})")
+            await ctl.menu_open(group=None)
+            check(ctl._menu_items[fila].get("badge", "").startswith("indexando"),
+                  "al volver a armar el menú también lo dice")
+            t_kill = time.monotonic()
             ctl.used()
             for _ in range(100):
                 if not ix.running():
                     break
                 await asyncio.sleep(0.02)
+            await asyncio.sleep(0.1)
+            check(not ix.running() and time.monotonic() - t_kill < 1.5,
+                  f"una tecla lo corta en el acto ({time.monotonic() - t_kill:.2f} s)")
+            check(log[-1:] == [f"ov:badge:{fila}:"] or f"ov:badge:{fila}:" in log[-5:],
+                  f"al cortarse, el cartelito se va: {[x for x in log if 'badge' in x][-2:]}")
+            # Al volver del reposo: cuántas se agregaron mientras tanto (y cuántas faltan), o nada si no hubo
+            await ctl.menu_close()
+            await ctl.sleep_apps()
+            check(ctl._index_wake_note() == "", "sin nada indexado en reposo: no hay aviso")
+            await ctl.sleep_apps()
+            ix.added_total += 1234
+            pend = list(ix.add)
+            ix.add = [f"/f/p{k}.jpg" for k in range(600)]
+            del log[:]
+            await ctl.restore({})
+            note = [x for x in log if x.startswith("ov:toast:Índice de fotos")]
+            check(note == ["ov:toast:Índice de fotos: se agregaron 1.234 mientras estaba en reposo · faltan 600"],
+                  f"al volver del reposo, el aviso de lo que se indexó: {note}")
+            await ctl.sleep_apps()
+            ix.added_total += 5
+            ix.add = []
+            check(ctl._index_wake_note().endswith("se agregaron 5 mientras estaba en reposo · al día"),
+                  "si terminó: «al día»")
+            check(ctl._index_wake_note() == "", "el aviso sale una sola vez")
+            ix.add = pend
         finally:
+            ix.on_change = None
+            await ctl.menu_close()
             ctl.activities["fotos"] = real_fotos_k
-        check(not ix.running() and time.monotonic() - t_kill < 1.5,
-              f"una tecla lo corta en el acto ({time.monotonic() - t_kill:.2f} s)")
     finally:
         pix_mod.WORKER = real_ixw
         await ix.stop()

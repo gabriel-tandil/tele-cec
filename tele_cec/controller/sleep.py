@@ -50,6 +50,26 @@ class SleepMixin:
                 await act.close()
         self._foreground = None  # se cerraron a propósito: que no parezca que se cerraron solas
         await self.overlay.hide()
+        fotos = self.activities.get("fotos")
+        ix = getattr(fotos, "indexer", None)
+        self._index_mark = ix.added_total if ix is not None else None  # para contar lo que se indexe en reposo
+
+    def _index_wake_note(self) -> str:
+        """Al volver del reposo: «Índice de fotos: se agregaron 1.234 mientras estaba en reposo · faltan 600» (o
+        «· al día»). "" si no se agregó nada (no hace falta avisar)."""
+        mark = getattr(self, "_index_mark", None)
+        self._index_mark = None
+        ix = getattr(self.activities.get("fotos"), "indexer", None)
+        if mark is None or ix is None or ix.added_total <= mark:
+            return ""
+        num = lambda n: f"{n:,}".replace(",", ".")  # noqa: E731
+        left = len(ix.add)
+        return (f"Índice de fotos: se agregaron {num(ix.added_total - mark)} mientras estaba en reposo · "
+                + (f"faltan {num(left)}" if left else "al día"))
+
+    async def _toast_later(self, text: str, after: float, ms: int) -> None:
+        await asyncio.sleep(after)
+        await self.toast(text, ms)
 
     async def restore(self, state: dict[str, Any], activate: bool = False) -> None:
         """Al volver del reposo: el menú de actividades o, si se guardó qué había ([power] resume_apps), abrirlo
@@ -60,10 +80,13 @@ class SleepMixin:
         """
         if activate and self.source:
             await self.source.activate_source()
+        note = self._index_wake_note()
         app = state.get("app")
         if not app or app not in self.activities:
             self.power.last_activity = time.monotonic()
             await self.menu_open()
+            if note:
+                await self.toast(note, 6000)
             return
         name = self.activities[app].name
         self._switching = True
@@ -93,6 +116,8 @@ class SleepMixin:
         await self.toast(f"{name} en pausa · ⏯ para seguir" if app in ("netflix", "videos", "musica")
                          else f"Volviste a {name}",
                          3500)
+        if note:  # después del de la app, para que se lean los dos
+            asyncio.create_task(self._toast_later(note, 3.7, 6000))
 
     async def _page_ctx(self, timeout: float = 15.0, unwanted: str = "") -> str:
         """Contexto que informa la página (sin pasar por context(): durante la restauración dice «menu»)."""
