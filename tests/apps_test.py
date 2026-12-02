@@ -4542,6 +4542,36 @@ echo '</mame>'
                                    "Lejos\t-37.3\t-59.1\tAR\t120000\n")
                 check(nm.nearest(-41.13, -71.30)[:2] == ("Bariloche", "AR") and nm.nearest(-37.31, -59.11)[0] == "Lejos",
                       f"el nombre del lugar: la ciudad grande de al lado, no el barrio: {nm.nearest(-41.13, -71.30)}")
+                # La lista de ciudades se vuelve a bajar cada tanto; si falla o viene rara, queda la vieja.
+                import zipfile as zipfile_mod
+                upd = placenames_mod.PlaceNames(tmp / "ciudades-upd" / "ciudades.tsv")
+                upd.file.parent.mkdir()
+                upd.file.write_text("A\t1\t1\tAR\t5\nB\t2\t2\tAR\t5\nC\t3\t3\tAR\t5\n")
+
+                def geo_zip(n_rows: int) -> str:
+                    zp = tmp / f"cities-{n_rows}.zip"
+                    line = "\t".join(["1", "Nueva", "", "", "4.0", "4.0", "", "", "AR"] + [""] * 5 + ["9"])
+                    with zipfile_mod.ZipFile(zp, "w") as z:
+                        z.writestr("cities1000.txt", "\n".join([line] * n_rows) + "\n")
+                    return zp.as_uri()
+                upd.url = geo_zip(1)
+                check(not upd.fetch() and "rara" in upd.error and upd._count_rows() == 3,
+                      "una lista nueva con muchas menos ciudades: queda la vieja")
+                upd.url = "http://127.0.0.1:9/no"
+                check(not upd.fetch() and upd._count_rows() == 3, "sin internet: queda la vieja")
+                upd.url = geo_zip(4)
+                check(upd.fetch() and upd._count_rows() == 4, "una buena: la reemplaza")
+                upd.ensure()
+                check(upd._fetching is None, "recién bajada: no la baja de nuevo")
+                old_t = time.time() - 200 * 86400
+                os.utime(upd.file, (old_t, old_t))
+                upd._tried_file().touch()
+                upd.ensure()
+                check(upd._fetching is None, "vieja, pero ya se intentó hoy: espera a mañana")
+                os.utime(upd._tried_file(), (old_t, old_t))
+                upd.ensure()
+                check(upd._fetching is not None, "vieja y sin intentos recientes: la vuelve a bajar de fondo")
+                upd._fetching.join(10)
                 here = photos_mod.Filter(near=(-41.13, -71.3, 1.0), where="Bariloche")
                 check(photos_mod.parse_filter(here.mode()) == here and here.name() == "cerca de Bariloche"
                       and photos_mod.parse_filter("filter:near=99,0,1") is None, f"el lugar en el filtro: {here.mode()}")
