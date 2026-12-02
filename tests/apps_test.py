@@ -4641,9 +4641,11 @@ echo '</mame>'
                 mst = await mapview_mod.load(pd, pf_root)
                 check(sorted(mst.points) == sorted([(-41.13, -71.30), (-41.135, -71.305), (-37.3, -59.1)])
                       and [p_[0] for p_ in mst.places] == ["Bariloche", "Lejos"] and mst.places[0][3] == 2
-                      and (mst.lat, mst.lon) == (mst.places[0][1], mst.places[0][2]),
-                      f"los puntos y los lugares con más fotos (arranca en el primero): {mst.places} {mst.points}")
-                mst.zoom = 12
+                      and mst.zoom < mapview_mod.START_ZOOM and -41.2 < mst.lat < -37.2 and -71.4 < mst.lon < -59,
+                      f"arranca con un zoom en el que entran todos los lugares: {mst.places} {mst.zoom} {mst.lat} {mst.lon}")
+                mst.lat, mst.lon, mst.zoom = mst.places[0][1], mst.places[0][2], 12
+                check([p_[0] for p_ in mst.places] == ["Bariloche"],
+                      f"la lista: solo los lugares de lo que se ve en el mapa: {mst.places}")
                 check(mapview_mod.inside(mst) == 2 and mapview_mod.where(mst) == "Bariloche"
                       and 3 < mapview_mod.radius_km(mst) < 10, f"en el círculo: {mapview_mod.inside(mst)}, "
                       f"{mapview_mod.radius_km(mst):.1f} km")
@@ -4653,6 +4655,7 @@ echo '</mame>'
                 mapview_mod.pan(mst, 0, -0.25)
                 check(mst.lat > lat0 and mapview_mod.zoom(mst, 1) and mst.zoom == 13 and not mapview_mod.zoom(mst, 99)
                       or mst.zoom == 18, "flechas mueven y Canal ± acerca y aleja (con tope)")
+                mapview_mod.fit(mst)
                 check(mapview_mod.go(mst, 1) and mapview_mod.where(mst) == "Lejos" and not mapview_mod.go(mst, 5),
                       "un número va a un lugar de la lista")
                 # En la TV, sobre la presentación

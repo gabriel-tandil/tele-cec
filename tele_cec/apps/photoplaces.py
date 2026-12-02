@@ -169,23 +169,36 @@ def top_places(points: list[GPS], name_of: Callable[[float, float], str | None],
                cell_deg: float = 0.05) -> list[tuple[str, float, float, int]]:
     """Los lugares con más fotos: [(nombre, latitud, longitud, cuántas)], de más a menos. Junta los puntos en celdas
     de ~5 km, nombra cada celda (name_of: la ciudad más cercana) y suma las del mismo nombre."""
+    return group_places(named_cells(points, name_of, cell_deg), n)
+
+
+def named_cells(points: list[GPS], name_of: Callable[[float, float], str | None],
+                cell_deg: float = 0.05) -> list[tuple[str, float, float, int]]:
+    """Los puntos juntados en celdas de ~5 km: [(nombre de la ciudad más cercana, latitud, longitud, cuántas)], con
+    el centro en el promedio de sus puntos. Son pocas (con ~19.000 fotos con GPS, ~150): agruparlas es instantáneo."""
     cells: dict[tuple[int, int], list[float]] = {}
     for lat, lon in points:
         c = cells.setdefault((round(lat / cell_deg), round(lon / cell_deg)), [0.0, 0.0, 0])
         c[0] += lat
         c[1] += lon
         c[2] += 1
-    by_name: dict[str, list[float]] = {}
+    out = []
     for sl, so, k in cells.values():
         lat, lon = sl / k, so / k
-        name = name_of(lat, lon) or f"{lat:.2f}, {lon:.2f}"
-        b = by_name.setdefault(name, [0.0, 0.0, 0, 0.0, 0.0, 0])
-        b[0] += sl
-        b[1] += so
-        b[2] += k
-        if k > b[5]:  # el centro: el de la celda con más fotos (no el promedio, que puede caer en el campo)
-            b[3], b[4], b[5] = lat, lon, k
-    out = [(name, b[3], b[4], int(b[2])) for name, b in by_name.items()]
+        out.append((name_of(lat, lon) or f"{lat:.2f}, {lon:.2f}", lat, lon, int(k)))
+    return out
+
+
+def group_places(cells: list[tuple[str, float, float, int]], n: int = 9) -> list[tuple[str, float, float, int]]:
+    """Suma las celdas del mismo nombre: los `n` lugares con más fotos, de más a menos. El centro de cada uno es el
+    de su celda con más fotos (no el promedio, que puede caer en el campo)."""
+    by_name: dict[str, list[float]] = {}
+    for name, lat, lon, k in cells:
+        b = by_name.setdefault(name, [0, 0.0, 0.0, 0])
+        b[0] += k
+        if k > b[3]:
+            b[1], b[2], b[3] = lat, lon, k
+    out = [(name, b[1], b[2], int(b[0])) for name, b in by_name.items()]
     return sorted(out, key=lambda t: -t[3])[:n]
 
 

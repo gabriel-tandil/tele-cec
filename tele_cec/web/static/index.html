@@ -1011,7 +1011,7 @@ function mapPage(app, root) {
       info.append(tx, tv);
       const chips = el("div", "seg");
       const status = note("Armando el mapa…");
-      body.replaceChildren(status, box, info, el("div", "sect", "Lugares con más fotos"), chips);
+      body.replaceChildren(status, box, info, el("div", "sect", "Lugares con más fotos en el mapa"), chips);
       let cur = null, asked = 0;
       async function ask(extra) {
         const n = ++asked;
@@ -1035,13 +1035,12 @@ function mapPage(app, root) {
         img.src = r.img;
         tx.textContent = `${r.where ? "Cerca de " + r.where : "En el círculo"}: ${r.count_text} (a ${r.km})`;
         tv.disabled = !r.count;
-        if (!chips.childElementCount) {
-          r.places.forEach((pl, i) => {
-            const c = el("button", "", `${pl.name} (${pl.count.toLocaleString("es-AR")})`);
-            c.addEventListener("click", () => { buzz(); ask({go: i}); });
-            chips.appendChild(c);
-          });
-        }
+        // Los lugares con más fotos de lo que se ve: cambian al mover o acercar el mapa.
+        chips.replaceChildren(...r.places.map((pl, i) => {
+          const c = el("button", "", `${pl.name} (${pl.count.toLocaleString("es-AR")})`);
+          c.addEventListener("click", () => { buzz(); ask({go: i}); });
+          return c;
+        }));
       }
       // Arrastrar: la imagen se corre con el dedo y, al soltar, se pide el mapa centrado donde quedó el medio (el
       // mismo «tap» que tocar, pero al revés). Un toque sin moverse centra ahí; dos dedos que se abren o se

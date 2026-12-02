@@ -17,7 +17,8 @@ SIZE = photomap.SIZE          # (1280, 800)
 CIRCLE = 0.32                 # el radio de la zona elegida, en partes del lado más corto del mapa
 START_ZOOM = 12               # al ir a un lugar de la lista
 PHOTO_ZOOM = 14               # al abrirlo desde una foto con GPS
-_places_cache: dict[tuple, list[tuple[str, float, float, int]]] = {}
+FIT_MARGIN = 0.9             # al empezar, todas las fotos entran en este tanto de la imagen
+_cells_cache: dict[tuple, list[tuple[str, float, float, int]]] = {}
 
 
 @dataclass
@@ -28,9 +29,14 @@ class MapState:
     lat: float = 0.0
     lon: float = 0.0
     zoom: int = START_ZOOM
-    places: list[tuple[str, float, float, int]] = field(default_factory=list)
+    cells: list[tuple[str, float, float, int]] = field(default_factory=list)   # ver photoplaces.named_cells
     reading: str = ""                        # «todavía se está leyendo dónde se sacó cada foto: 40 %»
     n: int = 0                               # para alternar el nombre de la imagen (el panel la vuelve a leer)
+
+    @property
+    def places(self) -> list[tuple[str, float, float, int]]:
+        """Los 9 lugares con más fotos de lo que se ve en el mapa (cambia al moverlo o acercarlo)."""
+        return visible_places(self)
 
 
 async def load(act, root: Path, base=None) -> MapState:
@@ -52,16 +58,43 @@ async def load(act, root: Path, base=None) -> MapState:
     names = placenames.names()
     names.ensure()
     key = (str(root), base.mode() if base is not None else "", len(st.points), names.available())
-    if key not in _places_cache:
+    if key not in _cells_cache:
         def name_of(lat: float, lon: float) -> str | None:
             found = names.nearest(lat, lon) if names.available() else None
             return found[0] if found else None
-        _places_cache.clear()
-        _places_cache[key] = await asyncio.to_thread(photoplaces.top_places, st.points, name_of)
-    st.places = _places_cache[key]
-    if st.places:
-        st.lat, st.lon = st.places[0][1], st.places[0][2]
+        _cells_cache.clear()
+        _cells_cache[key] = await asyncio.to_thread(photoplaces.named_cells, st.points, name_of)
+    st.cells = _cells_cache[key]
+    fit(st)
     return st
+
+
+def fit(st: MapState) -> None:
+    """Centra el mapa y elige el zoom más cercano en el que entran todas las fotos (como mucho START_ZOOM)."""
+    if not st.points:
+        return
+    lats = [p[0] for p in st.points]
+    lons = [p[1] for p in st.points]
+    north, south, west, east = max(lats), min(lats), min(lons), max(lons)
+    for z in range(START_ZOOM, photomap.MIN_ZOOM - 1, -1):
+        x0, y0 = photomap.to_pixels(north, west, z)
+        x1, y1 = photomap.to_pixels(south, east, z)
+        if x1 - x0 <= SIZE[0] * FIT_MARGIN and y1 - y0 <= SIZE[1] * FIT_MARGIN:
+            break
+    st.zoom = z
+    st.lat, st.lon = photomap.from_pixels((x0 + x1) / 2, (y0 + y1) / 2, z)
+
+
+def visible_places(st: MapState, n: int = 9) -> list[tuple[str, float, float, int]]:
+    """Los `n` lugares con más fotos dentro de lo que muestra el mapa, de más a menos."""
+    x, y = photomap.to_pixels(st.lat, st.lon, st.zoom)
+    north, west = photomap.from_pixels(x - SIZE[0] / 2, y - SIZE[1] / 2, st.zoom)
+    south, east = photomap.from_pixels(x + SIZE[0] / 2, y + SIZE[1] / 2, st.zoom)
+    if east - west >= 360 or west < -180 or east > 180:  # el mapa da toda la vuelta (o cruza la línea de cambio de fecha)
+        seen = [c for c in st.cells if south <= c[1] <= north]
+    else:
+        seen = [c for c in st.cells if south <= c[1] <= north and west <= c[2] <= east]
+    return photoplaces.group_places(seen, n)
 
 
 def radius_km(st: MapState) -> float:
