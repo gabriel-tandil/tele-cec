@@ -8,7 +8,8 @@ los nombres al costado («Fulano ✓» si se lo puso; sin nombre, a quién se pa
   las personas más parecidas (con cuánto se parecen)
   escribir otro nombre con los números (como en un celular viejo) o el teclado: las personas con esas letras y
       «Nueva persona»
-  No es nadie · Sacar el nombre · Deshacer lo último
+  No es Fulano (la sugerida, sin nombre: no se la vuelve a sugerir) · No es nadie · Sacar el nombre ·
+  Deshacer lo último
 Los nombres quedan en la base de caras (ver apps/faces.py); el celular tiene el etiquetado completo.
 """
 
@@ -198,6 +199,9 @@ class FacesMenuMixin:
                 row(name, f"Se parece {_score(score)}", person=pid, pname=name, icon=pic(pid))
                 if sum(1 for it in items if it.get("person")) >= SUGGEST_N:
                     break
+            if face.get("sug") and not face["name"]:   # la que se ve al lado de la foto («Fulano ?»)
+                pid, name, _s = face["sug"]
+                row(f"No es {name}", "No se la vuelve a sugerir para esta cara", notthis=pid, pname=name)
             row("Otra persona…", "Escribí el nombre con los números (2 = a b c…) o el teclado", typing_hint=True)
         if face["name"] != faces_mod.IGNORE:
             row("No es nadie", "Una cara desconocida o que no es una cara", ignore=True)
@@ -277,7 +281,10 @@ class FacesMenuMixin:
             log.info("Caras: las fotos de esta persona")
             await self._fotos_reopen(str(st["root"]), flt.mode(), f"Abriendo las fotos de {face['name']}…")
             return
-        if item.get("portrait"):
+        if item.get("notthis"):
+            await asyncio.to_thread(db.not_this, face["id"], item["notthis"])
+            note = f"Cara {st['sel'] + 1}: no es {item['pname']}"
+        elif item.get("portrait"):
             ok = await asyncio.to_thread(db.set_portrait, face["person"], face["id"])
             note = f"{face['name']} se muestra con esta cara" if ok else "No se pudo cambiar la cara"
         elif item.get("person"):
@@ -310,7 +317,8 @@ class FacesMenuMixin:
         st["faces"] = faces
         # la siguiente sin nombre (si queda alguna), si no la misma
         after = [i for i in list(range(st["sel"] + 1, len(faces))) + list(range(0, st["sel"])) if not faces[i]["name"]]
-        st["sel"] = after[0] if after and not item.get("undo") else min(st["sel"], len(faces) - 1)
+        st["sel"] = (after[0] if after and not item.get("undo") and not item.get("notthis")   # «no es»: la misma,
+                     else min(st["sel"], len(faces) - 1))                                  # con la sugerencia nueva
         self._menu_mode = "faces"
         await self._faces_render(note)
 

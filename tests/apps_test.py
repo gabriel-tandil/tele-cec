@@ -4493,7 +4493,7 @@ echo '</mame>'
     check(fdb.unname([fa["id"]]) == 1 and fdb.people_seen(playa_f, quick=False) == ["Persona A", "Persona B ✓"]
           and fdb.undo() == 1, "una cara sin nombre muy parecida a Persona A: «Persona A», sin el ✓")
     fcon = sqlite3_f.connect(str(fdir / "caras.sqlite"))
-    fcon.execute("CREATE TABLE noes(cara INTEGER, persona INTEGER, PRIMARY KEY(cara, persona))")
+    fcon.execute("CREATE TABLE IF NOT EXISTS noes(cara INTEGER, persona INTEGER, PRIMARY KEY(cara, persona))")
     fcon.execute("INSERT INTO noes VALUES (?, 1)", (fa["id"],))
     fcon.commit()
     check(fdb.suggest(fa["id"])[0][1] == "Persona B", "si se dijo que no es Persona A, no se sugiere Persona A")
@@ -5368,7 +5368,28 @@ echo '</mame>'
             await ctl.a_menu("ok")
             check(not any(it.get("portrait") for it in ov.items), "(ya es esa: no se ofrece)")
             await ctl.a_menu("back")
+            # una cara sin nombre que se parece a Persona A: «No es Persona A»
+            fdb.unname([ctl._faces["faces"][0]["id"]])
+            ctl._faces["faces"] = cfaces_mod.FacesMenuMixin._faces_load(pd, playa_f, False)
+            ctl._faces["sel"] = 0
+            await ctl._faces_render()
+            line0 = ov.image_lines[0]
+            await ctl.a_menu("ok")
+            not_at = next((i for i, it in enumerate(ov.items) if it.get("notthis")), None)
+            check(line0 == "▸ 1 · Persona A" and not_at is not None and ov.items[not_at]["name"] == "No es Persona A",
+                  f"sin nombre: «Persona A» y, en la lista, «No es Persona A»: {line0} {[it['name'] for it in ov.items]}")
+            for _ in range(not_at or 0):
+                await ctl.a_menu("down")
+            await ctl.a_menu("ok")
+            check(ctl._faces["sel"] == 0 and "Persona A" not in ov.image_lines[0] and "no es Persona A" in ov.status_text
+                  and fdb.suggest(ctl._faces["faces"][0]["id"])[0][1] != "Persona A",
+                  f"…ya no se la sugiere (queda en la misma cara): {ov.image_lines[0]} · {ov.status_text}")
+            check(fdb.undo() == 1 and fdb.suggest(ctl._faces["faces"][0]["id"])[0][1] == "Persona A"
+                  and fdb.undo() == 1 and fdb.people_in(playa_f) == ["Persona A", "Persona B"],
+                  "«Deshacer» la vuelve a sugerir (y el nombre vuelve)")
+            ctl._faces["faces"] = cfaces_mod.FacesMenuMixin._faces_load(pd, playa_f, False)
             ctl._faces["sel"] = 1
+            ctl._menu_mode = "faces"
             await ctl.a_menu("ok")
             await ctl.a_menu("ok")  # ▶ Ver las fotos de Persona B (con lo que se estaba mirando)
             await asyncio.sleep(0)

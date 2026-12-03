@@ -109,6 +109,8 @@ class FaceDB:
             c.execute("PRAGMA foreign_keys=ON")
             c.execute("CREATE TABLE IF NOT EXISTS personas(id INTEGER PRIMARY KEY, nombre TEXT UNIQUE)")
             c.execute("CREATE TABLE IF NOT EXISTS retratos(persona INTEGER PRIMARY KEY, cara INTEGER)")
+            c.execute("CREATE TABLE IF NOT EXISTS noes(cara INTEGER REFERENCES caras(id) ON DELETE CASCADE, "
+                      "persona INTEGER, PRIMARY KEY(cara, persona))")
             self._conn = c
         return self._conn
 
@@ -469,6 +471,18 @@ class FaceDB:
     def name_id(self, face_ids: list[int], person: int) -> int:
         with self._lock:
             return self._set(face_ids, int(person)) if face_ids else 0
+
+    def not_this(self, face_id: int, person: int) -> bool:
+        """Esa cara no es esa persona: no se la vuelve a sugerir (como «no es» del celular; se puede deshacer)."""
+        with self._lock:
+            c = self._c()
+            if c.execute("SELECT 1 FROM noes WHERE cara = ? AND persona = ?", (int(face_id), int(person))).fetchone():
+                return False
+            c.execute("INSERT INTO noes VALUES (?, ?)", (int(face_id), int(person)))
+            c.commit()
+            self.push_undo([], [(int(face_id), int(person))])
+            self.changed()
+            return True
 
     def ignore(self, face_ids: list[int]) -> int:
         """No son de nadie (desconocidos, errores del detector)."""
