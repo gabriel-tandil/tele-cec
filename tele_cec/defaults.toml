@@ -542,6 +542,7 @@ NUMBER5 = "fotos:place"       # 5 = las fotos de este lugar (las sacadas cerca d
 NUMBER6 = "fotos:photomap"    # 6 = el mapa de las fotos: dónde hay, elegir una zona o un lugar
 NUMBER7 = "fotos:trips"       # 7 = los viajes (armados solos con las fechas y los lugares)
 NUMBER8 = "fotos:show_filter" # 8 = mostrar u ocultar arriba el filtro y el orden (queda elegido)
+NUMBER0 = "fotos:people"      # 0 = elegir por personas (las fotos donde están juntas), si está la base de caras
 
 [keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, OK acerca y Atrás aleja
 UP = "fotos:scroll:up"
@@ -767,6 +768,9 @@ show_filter = true                   # arriba a la izquierda, qué se mira y en 
 places = true                        # leer de fondo dónde se sacó cada foto (GPS), para filtrar por lugar (5)
 place_km = 1                         # 5 = las fotos sacadas a menos de tantos km de la que se ve
 trip_km = 40                         # viajes: los días con fotos a más de tantos km de casa (la zona con más fotos)
+faces = true                         # quién está en cada foto (0 = elegir por personas), si está la base de caras
+faces_dir = ""                       # la base de caras y sus modelos ("" = ~/.local/share/tele-cec/caras; ver apps/faces.py)
+faces_root = "/mnt/fotosRemotas"     # la carpeta a la que son relativas las rutas de la base de caras
 command = []                         # otro visor en vez de feh ({carpeta} = la carpeta elegida)
 
 [apps.juegos]                        # Juegos: las ROMs de MAME (ver README → Juegos)

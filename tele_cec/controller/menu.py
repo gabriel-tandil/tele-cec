@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from .. import apps as activities_mod
+from ..apps import faces as faces_mod
 from ..apps import fileinfo, photodates, photomap, resume
 from ..apps import mapview, photoplaces
 from ..apps import photosearch as photosearch_mod
@@ -264,6 +265,20 @@ def _trips_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
             "current": False, "sub": "Los días lejos de casa, armados solos con las fechas y los lugares"}
 
 
+def _people_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
+    """«Personas» en la carpeta configurada: elegir quiénes (si está la base de caras)."""
+    if not act.faces_on():
+        return None
+    return {"kind": "people", "path": str(root), "name": "Personas", "icon": "personas.svg", "enabled": True,
+            "current": False, "sub": "Las fotos de una persona, o de varias juntas"}
+
+
+def people_rows(act: activities_mod.PhotosActivity) -> list[dict]:
+    """Las personas con caras, de la que está en más fotos a la que está en menos: [{"id", "name", "files",
+    "sub"}]."""
+    return [dict(p, sub=_plural(p["files"], ("foto o video", "fotos y videos"))) for p in act.faces.people()]
+
+
 def trip_rows(act: activities_mod.PhotosActivity, entries: list[dict]) -> list[dict]:
     """Las filas de los viajes: «▶ Bariloche, enero de 2023» · «6 días · 320 fotos y 12 videos»."""
     rows = []
@@ -414,6 +429,7 @@ class MenuMixin:
         self._pmap: mapview.MapState | None = None  # el mapa de las fotos (ver photo_map_open)
         self._pmap_info: dict = {}  # sobre la presentación: {"resume": …}
         self._trips: dict = {}  # la lista de viajes (ver trips_open)
+        self._people: dict = {}  # la lista de personas (ver people_open)
         self._return_to: tuple[str, dict] | None = None  # (actividad, la pantalla del menú desde la que se abrió)
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
         self._sound_on = bool(self.cfg.menu.get("sound", True))
@@ -576,7 +592,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -652,7 +668,8 @@ class MenuMixin:
                          or (self._menu_mode == "dates" and self._dates.get("resume"))  # o el selector de fechas
                          or (self._menu_mode == "search" and self._search.get("resume"))  # o el de buscar
                          or (self._menu_mode == "photomap" and self._pmap_info.get("resume"))  # o el mapa
-                         or (self._menu_mode == "trips" and self._trips.get("resume")))  # o los viajes
+                         or (self._menu_mode == "trips" and self._trips.get("resume"))  # o los viajes
+                         or (self._menu_mode == "people" and self._people.get("resume")))  # o las personas
         self._sound_scan_stop()
         self._android_stop()
         self._menu_open = False
@@ -840,7 +857,7 @@ class MenuMixin:
             return {"mode": mode, "act": self._picker_act, "path": self._picker_path, "sel": self._menu_sel,
                     "stack": list(self._picker_stack), "main_sel": self._menu_act_sel}
         state = {"trips": self._trips, "dates": self._dates, "search": self._search,
-                 "photomap": self._pmap_info}.get(mode)
+                 "photomap": self._pmap_info, "people": self._people}.get(mode)
         if state is not None:
             if state.get("over_show"):
                 return None
@@ -879,6 +896,8 @@ class MenuMixin:
             root = desc.get("root")
             if mode == "trips":
                 await self.trips_open(root)
+            elif mode == "people":
+                await self.people_open(root)
             elif mode == "dates":
                 await self.dates_open(root)
             elif mode == "search":
@@ -896,7 +915,7 @@ class MenuMixin:
                 await self.games_open()
             else:
                 return False
-            if mode in ("trips", "search") and self._menu_open and self._menu_mode == mode and self._menu_items:
+            if mode in ("trips", "search", "people") and self._menu_open and self._menu_mode == mode and self._menu_items:
                 self._menu_sel = max(0, min(desc["sel"], len(self._menu_items) - 1))
                 await self.overlay.select(self._menu_sel)
             return self._menu_open
@@ -962,6 +981,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "trips":
             await self._trips_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "people":
+            await self._people_key(sub, rest)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
@@ -1192,6 +1214,9 @@ class MenuMixin:
                 trip_item = _trips_item(act, path)
                 if trip_item:
                     items.append(trip_item)
+                people_item = _people_item(act, path)
+                if people_item:
+                    items.append(people_item)
         for d in subfolders:
             items.append({"kind": "dir", "path": str(d), "name": d.name, "icon": "folder", "sub": "",
                           "enabled": True, "current": False})
@@ -1380,6 +1405,9 @@ class MenuMixin:
         if item.get("kind") == "trips":
             await self.trips_open(Path(item["path"]))
             return
+        if item.get("kind") == "people":
+            await self.people_open(Path(item["path"]))
+            return
         if item.get("kind") != "dir":
             self._menu_restart_timer()
             return
@@ -1414,6 +1442,9 @@ class MenuMixin:
             return
         if item.get("kind") == "trips":
             await self.trips_open(Path(item["path"]))
+            return
+        if item.get("kind") == "people":
+            await self.people_open(Path(item["path"]))
             return
         act = self.activities[self._picker_act]
         if not item.get("enabled", True):
@@ -2139,7 +2170,7 @@ class MenuMixin:
         if self._menu_timer:
             self._menu_timer.cancel()
             self._menu_timer = None
-        for st_ in (self._dates, self._search, self._pmap_info, self._trips):
+        for st_ in (self._dates, self._search, self._pmap_info, self._trips, self._people):
             st_["resume"] = False  # otra presentación: no hay que seguir la de antes
         self._switching = True
         await self.overlay.busy(busy)
@@ -2274,6 +2305,138 @@ class MenuMixin:
         st["keep_trip"] = sum(1 for it in items[:self._menu_sel] if it.get("trip"))
         await self._trips_render(act, entries)
         await self.overlay.toast(msg, 3500)
+
+    # ---------------------------------------------------------------- las personas
+    async def people_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+        """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK mira las fotos
+        de la resaltada; con el amarillo se marcan varias y OK mira las fotos donde están todas juntas. 2–9 buscan
+        un nombre (T9) y el 0 borra la última letra. Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
+        mira), sobre la presentación: lo buscado, las fechas y lo demás siguen igual."""
+        act = self.activities["fotos"]
+        assert isinstance(act, activities_mod.PhotosActivity)
+        P = activities_mod.photos
+        base = P.Filter()
+        st: dict = {"root": root, "resume": False, "over_show": fotos is not None, "t9": ""}
+        if fotos is not None:
+            flt = P.parse_filter(fotos.mode)
+            base = flt or P.Filter(fotos.mode if fotos.mode in P.MODES else "mixed")
+            st["resume"] = not fotos.paused
+            if st["resume"]:
+                await fotos.toggle_pause()
+            self._menu_from_ctx = self._ctx
+        st["base"] = base
+        st["marked"] = list(base.people)   # las del filtro, ya marcadas (para sumar o sacar alguna)
+        self._people = st
+        self._menu_mode, self._menu_open = "people", True
+        await self.overlay.busy("Buscando las personas…")
+        rows = await asyncio.to_thread(people_rows, act)
+        if self._menu_mode != "people" or self._people is not st:
+            return
+        st["rows"] = rows
+        await self._people_render()
+
+    async def _people_render(self, keep_id: int | None = None, hint_extra: str = "") -> None:
+        st = self._people
+        root, base, marked = st["root"], st["base"], st["marked"]
+        rows = st.get("rows") or []
+        seq = st["t9"]
+        shown = [r for r in rows if not seq or seq in t9_digits(r["name"])]
+        items: list[dict] = []
+        if base.people and not seq:  # sobre unas personas: sacarlas
+            rest = base.replace(people=(), who="")
+            items.append({"kind": "play", "path": str(root), "name": f"✕ Sin personas ({base.who or 'las elegidas'})",
+                          "icon": "personas.svg", "enabled": True, "current": False, "clear": True,
+                          "sub": "Volver a " + (rest.name() if not rest.empty else "toda la carpeta")})
+        for r in shown:
+            on = r["id"] in marked
+            items.append({"kind": "play", "path": str(root), "name": ("✓ " if on else "") + r["name"],
+                          "sub": r["sub"], "icon": "personas.svg", "enabled": True, "current": on, "person": r})
+        if not rows:
+            items.append({"kind": "empty", "path": str(root), "name": "Todavía no hay personas con nombre",
+                          "icon": "personas.svg", "enabled": False, "current": False,
+                          "sub": "Se les pone nombre con 9 mientras se miran las fotos, o desde el celular"})
+        elif not shown:
+            items.append({"kind": "empty", "path": str(root), "name": "Nadie con esas letras", "icon": "personas.svg",
+                          "enabled": False, "current": False, "sub": "0 borra la última"})
+        st["items"] = items
+        at = [i for i, it in enumerate(items) if it.get("person")]
+        sel = next((i for i in at if items[i]["person"]["id"] == keep_id), None)
+        if sel is None:
+            sel = at[0] if at and not (base.people and not seq and keep_id is None) else 0
+        self._menu_items, self._menu_sel = items, sel
+        names = [r["name"] for r in rows if r["id"] in marked]
+        title = f"Fotos · Personas ({len(rows)})"
+        if names:
+            title += f" · marcadas: {faces_mod.people_text(names)}"
+        rest = base.replace(people=(), who="")
+        if not rest.empty or base.kind != "mixed":
+            title += f" · con {' · '.join(rest.parts_text(kind=True))}"
+        if seq:
+            title = self._t9_title(title, seq)
+        hint = ("▲ ▼ elegir · OK " + ("ver donde están juntas" if len(marked) > 1 else "ver sus fotos")
+                + " · Amarillo marcar · 2–9 buscar" + (" (0 borra)" if seq else "") + " · Atrás volver")
+        await self.overlay.show(items, sel, title=title, numbers=False, hint=hint_extra or hint)
+        self._menu_restart_timer()
+        log.info("Menú: Fotos · Personas (%d)%s", len(rows), f" · T9 «{seq}»" if seq else "")
+
+    async def _people_key(self, sub: str, rest: str = "") -> None:
+        st = self._people
+        items = st.get("items") or []
+        item = items[self._menu_sel] if 0 <= self._menu_sel < len(items) else {}
+        cur = item.get("person", {}).get("id")
+        if sub == "options" and cur is not None:  # amarillo: marcar o desmarcar
+            marked = st["marked"]
+            if cur in marked:
+                marked.remove(cur)
+            elif len(marked) >= faces_mod.MAX_PEOPLE:
+                await self.overlay.toast(f"Como mucho {faces_mod.MAX_PEOPLE} personas juntas", 2500)
+                return
+            else:
+                marked.append(cur)
+            await self._people_render(keep_id=cur)
+        elif sub == "pick":
+            seq = st["t9"]
+            new = seq[:-1] if rest == "0" else seq + rest if rest in T9_KEYS else seq
+            if new != seq:
+                st["t9"] = new
+                await self._people_render(keep_id=cur)
+            else:
+                self._menu_restart_timer()
+        elif sub in ("zoom_in", "zoom_out"):
+            await self._menu_page(sub)
+        elif sub in ("up", "previous", "prev", "down"):
+            if items:
+                self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
+                await self.overlay.select(self._menu_sel)
+            self._menu_restart_timer()
+        elif sub == "ok":
+            base = st["base"]
+            if item.get("clear"):
+                await self._fotos_reopen(str(st["root"]), self._filter_mode(base.replace(people=(), who="")),
+                                         "Sin personas…")
+                return
+            ids = [r["id"] for r in st.get("rows") or [] if r["id"] in st["marked"]] or ([cur] if cur else [])
+            if not ids:
+                self._menu_restart_timer()
+                return
+            names = {r["id"]: r["name"] for r in st.get("rows") or []}
+            who = faces_mod.people_text([names[i] for i in ids if i in names])
+            flt = base.replace(people=tuple(ids), who=who)
+            log.info("Menú: Fotos de %s", who)
+            await self._fotos_reopen(str(st["root"]), flt.mode(),
+                                     f"Buscando «{flt.q}»…" if flt.q else f"Abriendo las fotos de {who}…")
+        elif sub == "close":
+            await self.menu_close()
+        elif sub in ("back", "left", "", "next", "toggle"):
+            if st["t9"] and sub == "back":
+                st["t9"] = ""
+                await self._people_render(keep_id=cur)
+            elif st.get("over_show"):
+                await self.menu_close()
+            else:
+                await self._picker_show("fotos", self._picker_path, self._menu_act_sel_kind("people"))
+        else:
+            self._menu_restart_timer()
 
     def _menu_act_sel_kind(self, kind: str) -> int:
         return next((i for i, it in enumerate(self._picker_all) if it.get("kind") == kind), 0)

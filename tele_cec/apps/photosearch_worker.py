@@ -13,7 +13,8 @@ Lo que agrega el indexador (photoindex_worker.py) también cuenta: ver photoinde
 Cuando termina de cargar escribe {"ready": true, "n": filas}. Después, por cada línea de stdin
 {"op": "search", "q": "perro en la playa", "n": 100} responde {"en": "dog on the beach", "results": [[ruta,
 parecido], …], "ms": …}: las n rutas más parecidas, sin repetir (un video con varios cuadros cuenta una vez, con
-el mejor). Si el índice cambia en el disco, lo vuelve a leer antes de buscar. {"op": "quit"} termina.
+el mejor). Con "only": [rutas] se puntúan solo esas (las que pasan otro filtro). Si el índice cambia en el disco,
+lo vuelve a leer antes de buscar. {"op": "quit"} termina.
 """
 
 from __future__ import annotations
@@ -57,15 +58,23 @@ class Index:
         self.matrix, self.paths = store.matrix()
         self.stamp = st
 
-    def top(self, vec, n: int) -> list[list]:
+    def top(self, vec, n: int, only: set[str] | None = None) -> list[list]:
         import numpy as np
         scores = self.matrix @ vec
+        if only is not None:  # las demás, al fondo: nunca se eligen
+            keep = np.fromiter((p in only for p in self.paths), bool, len(self.paths))
+            scores = np.where(keep, scores, -np.inf)
+            n = min(n, int(keep.sum()))
+            if n <= 0:
+                return []
         k = min(len(scores), max(n * 4, n + 50))  # con lugar para los cuadros repetidos de los videos
         best = np.argpartition(-scores, k - 1)[:k]
         best = best[np.argsort(-scores[best])]
         seen: set[str] = set()
         out: list[list] = []
         for i in best:
+            if scores[i] == -np.inf:
+                break  # (con only: ya no quedan de las permitidas)
             path = self.paths[i]
             if path in seen:
                 continue
@@ -120,9 +129,11 @@ def main(argv: list[str]) -> int:
         try:
             q = str(req.get("q") or "").strip()[:200]
             n = max(1, min(int(req.get("n") or 100), 1000))
+            only = req.get("only")
+            only = {str(p) for p in only} if isinstance(only, list) else None
             index.load()
             en, vec = encode(q)
-            _out({"en": en, "results": index.top(vec, n), "ms": round((time.monotonic() - t) * 1000)})
+            _out({"en": en, "results": index.top(vec, n, only), "ms": round((time.monotonic() - t) * 1000)})
         except Exception as exc:  # noqa: BLE001
             _out({"error": f"{type(exc).__name__}: {exc}"})
     return 0

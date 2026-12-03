@@ -13,6 +13,7 @@ transformers), traductor/, clip-texto/, indice.npy y rutas.txt (ver photosearch_
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -148,11 +149,17 @@ class PhotoSearch:
             proc.kill()
 
     # ------------------------------------------------------------ buscar
-    async def search(self, q: str, n: int = 100) -> tuple[str, list[tuple[str, float]]] | None:
+    async def search(self, q: str, n: int = 100, only: set[str] | None = None,
+                     ) -> tuple[str, list[tuple[str, float]]] | None:
         """(la búsqueda en inglés, [(ruta, parecido)…] de la más parecida a la menos); None si no se pudo
-        (el motivo queda en error). Las mismas palabras otra vez salen de la memoria."""
+        (el motivo queda en error). only: puntuar solo esas rutas (las que pasan otro filtro: personas, fechas…),
+        así ninguna queda afuera por no estar entre las mejores de todas. Las mismas palabras otra vez salen de la
+        memoria."""
         q = " ".join(q.split())[:200]
+        paths = sorted(only) if only is not None else None
         key = f"{n}:{q.lower()}"
+        if paths is not None:
+            key += ":" + hashlib.sha1("\n".join(paths).encode()).hexdigest()
         if key in self._cache:
             self._touch()
             return self._cache[key]
@@ -161,8 +168,10 @@ class PhotoSearch:
         async with self._lock:
             assert self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
             try:
-                self.proc.stdin.write((json.dumps({"op": "search", "q": q, "n": n}, ensure_ascii=False)
-                                       + "\n").encode())
+                req: dict = {"op": "search", "q": q, "n": n}
+                if paths is not None:
+                    req["only"] = paths
+                self.proc.stdin.write((json.dumps(req, ensure_ascii=False) + "\n").encode())
                 await self.proc.stdin.drain()
                 line = await asyncio.wait_for(self.proc.stdout.readline(), SEARCH_TIMEOUT_S)
                 ans = json.loads(line.decode() or "{}")

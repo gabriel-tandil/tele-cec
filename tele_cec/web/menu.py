@@ -201,8 +201,9 @@ class MenuWeb:
                           for it in items]}
 
     async def photo_filter(self, query: dict[str, str]) -> dict[str, Any]:
-        """Fotos filtradas en una carpeta configurada (texto, fechas y qué se ve, juntos): sin `mode`, lo que hace
-        falta para elegir (de qué años hay fotos, si está el buscador, las últimas búsquedas; lo empieza a cargar);
+        """Fotos filtradas en una carpeta configurada (texto, personas, fechas y qué se ve, juntos): sin `mode`, lo
+        que hace falta para elegir (de qué años hay fotos, las personas, si está el buscador, las últimas búsquedas; lo
+        empieza a cargar);
         con `mode` («filter:…»), cuántas hay, las primeras (para verlas en miniatura) y el modo para la TV."""
         act = self.ctl.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or act.command:
@@ -218,20 +219,25 @@ class MenuWeb:
             searching = act.searcher.installed()
             if searching:
                 act.searcher.warm()
-            if years is None and not searching:
+            people = []
+            if act.faces_on():
+                from ..controller.menu import people_rows  # noqa: PLC0415
+                people = [{"id": p["id"], "name": p["name"], "sub": p["sub"]}
+                          for p in await asyncio.to_thread(people_rows, act)]
+            if years is None and not searching and not people:
                 buckets = await asyncio.to_thread(act.date_buckets, root)
                 return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
                         if buckets is None else "No se encontraron fechas en estas fotos"}
             return {"title": f"{act.name} · Buscar y filtrar", "path": str(root),
                     "years": list(years) if years else None, "months": list(photodates.MONTHS),
-                    "search": searching, "status": act.searcher.status() if searching else "",
+                    "search": searching, "status": act.searcher.status() if searching else "", "people": people,
                     "n": act.search_results(), "counts": list(photos.SEARCH_COUNTS),
                     "history": await asyncio.to_thread(photosearch_mod.history) if searching else []}
         if query.get("n", "").isdigit() and int(query["n"]) in photos.SEARCH_COUNTS:
             await asyncio.to_thread(act.set_search_results, int(query["n"]))  # (queda para las próximas, también en la TV)
         flt = photos.parse_filter(query.get("mode"))
         if flt is None:
-            return {"error": "Elegí fechas o escribí qué buscar"}
+            return {"error": "Elegí personas, fechas o escribí qué buscar"}
         if flt.q and not act.searcher.installed():
             return {"error": act.searcher.missing_text()}
         files = await act.filter_files(root, flt)

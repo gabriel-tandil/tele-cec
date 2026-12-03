@@ -816,7 +816,7 @@ function sitesPage(app) {
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
 // fechas y qué se ve (fotos y videos, solo fotos, solo videos). Lo encontrado en miniatura y «▶ Ver en la TV».
 function filterPage(app, root, focus) {
-  const st = {q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", res: null, init: false};  // queda al volver
+  const st = {q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], pq: "", res: null, init: false};  // queda al volver
   return {
     title: app.name,
     async render(body, page) {
@@ -875,6 +875,35 @@ function filterPage(app, root, focus) {
         qbox.append(q, nsel);
         parts.push(el("div", "sect", "Texto"), qbox, chips);
       }
+      // Las personas: tocar marca o desmarca (varias = las fotos donde están todas juntas)
+      const people = r0.people || [];
+      if (people.length) {
+        const pchips = el("div", "seg");
+        const pin = el("input");
+        pin.type = "search";
+        pin.placeholder = "Buscar un nombre";
+        pin.autocomplete = "off";
+        pin.value = st.pq;
+        const showPeople = () => {
+          const t = foldText(st.pq.trim());
+          const on = people.filter((p) => st.people.includes(p.id));
+          const rest = people.filter((p) => !st.people.includes(p.id) && (!t || foldText(p.name).includes(t)));
+          pchips.replaceChildren(...on.concat(rest.slice(0, t ? 40 : 16)).map((p) => {
+            const b = el("button", st.people.includes(p.id) ? "on" : "", p.name);
+            b.title = p.sub;
+            b.addEventListener("click", () => {
+              buzz();
+              st.people = st.people.includes(p.id) ? st.people.filter((x) => x !== p.id) : st.people.concat([p.id]);
+              showPeople();
+              sync();
+            });
+            return b;
+          }));
+        };
+        pin.addEventListener("input", () => { st.pq = pin.value; showPeople(); });
+        showPeople();
+        parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips);
+      }
       // Las fechas
       const sel = (opts, value, onChange) => {
         const e = el("select");
@@ -923,11 +952,16 @@ function filterPage(app, root, focus) {
           p.set("date", st.y2 ? `${ym(st.y1, st.m1)}..${ym(st.y2, st.m2)}` : ym(st.y1, st.m1));
         }
         if (st.q.trim()) p.set("q", st.q.trim());
+        if (st.people.length) {
+          const names = st.people.map((id) => (people.find((x) => x.id === id) || {}).name).filter(Boolean);
+          p.set("people", st.people.join(","));
+          p.set("who", names.length > 1 ? names.slice(0, -1).join(", ") + " y " + names[names.length - 1] : names.join(""));
+        }
         return "filter:" + p.toString();
       };
       let asked = 0;
       async function run() {
-        if (!st.y1 && !st.q.trim()) { say(info, "Elegí fechas o escribí qué buscar"); out.replaceChildren(); return; }
+        if (!st.y1 && !st.q.trim() && !st.people.length) { say(info, "Elegí personas, fechas o escribí qué buscar"); out.replaceChildren(); return; }
         buzz();
         const n = ++asked;
         info.style.display = "";
@@ -945,7 +979,7 @@ function filterPage(app, root, focus) {
           if (st.y2 === st.y1 && st.m1 && st.m2 && st.m2 < st.m1) { st.m2 = st.m1; m2.value = String(st.m2); }
           m1.disabled = !st.y1; y2.disabled = !st.y1; m2.disabled = !st.y1 || !st.y2;
         }
-        if (!st.q.trim() && st.y1) run();
+        if (!st.q.trim() && (st.y1 || st.people.length)) run();
       }
       function showResults(r) {
         info.style.display = "none";
@@ -1181,13 +1215,14 @@ function folderPage(app, path, atDefault) {
       const shown = [];  // [fila, texto para filtrar]
       r.items.forEach((f) => {
         const it = {name: f.fav ? f.name.replace(/^★ /, "") : f.name, sub: f.sub, enabled: f.enabled, icon: f.icon,
-                    glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "photomap" ? "map" : f.kind === "trips" ? "plane" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
+                    glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "photomap" ? "map" : f.kind === "trips" ? "plane" : f.kind === "people" ? "play" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
         rows.appendChild(row(it, () => {
           if (f.kind === "dir") show(folderPage(app, f.path));
           else if (f.kind === "dates") show(filterPage(app, f.path, "dates"));
           else if (f.kind === "search") show(filterPage(app, f.path, "search"));
           else if (f.kind === "photomap") show(mapPage(app, f.path));
           else if (f.kind === "trips") show(tripsPage(app, f.path));
+          else if (f.kind === "people") show(filterPage(app, f.path, "people"));
           else if (!f.enabled) toast((f.kind === "empty" ? f.name : f.sub) || "No hay nada para mostrar");
           else if (f.kind === "file" && f.resume && !f.direct) {  // quedó a la mitad: ¿seguir o desde el principio?
             optionsSheet(f.name, `Quedó en ${fmt(f.resume)}`, [

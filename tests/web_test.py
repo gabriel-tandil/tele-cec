@@ -1085,7 +1085,10 @@ async def main() -> int:
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": "/etc"}))
             check("error" in json.loads(body), "una carpeta que no es de Fotos: no")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:kind=photos"}))
-            check(json.loads(body).get("error") == "Elegí fechas o escribí qué buscar", "sin fechas ni texto: lo pide")
+            check(json.loads(body).get("error") == "Elegí personas, fechas o escribí qué buscar",
+                  "sin personas, fechas ni texto: lo pide")
+            check(server.valid_mode("filter:people=1%2C2&who=Persona+A+y+Persona+B")
+                  and not server.valid_mode("filter:people=x"), "abrir unas personas: el modo es válido")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:q=perro"}))
             r = json.loads(body)
             check("Falta el buscador" in r.get("error", "") or "total" in r, f"con texto sin el buscador: lo dice: {r}")

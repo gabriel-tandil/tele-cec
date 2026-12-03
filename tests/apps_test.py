@@ -4419,6 +4419,74 @@ echo '</mame>'
     check(ps_mod.matching("pe", hist_) == ["Pesca en el río", "perro en la playa", "Perú", "la peña"]
           and ps_mod.matching("PEÑ", hist_) == ["la peña"] and ps_mod.matching("", hist_, 2) == ["nieve", "Pesca en el río"],
           "las búsquedas anteriores, filtradas con lo escrito (primero las que empiezan así; sin tildes ni mayúsculas)")
+    print("Fotos: la base de caras (personas)")
+    import sqlite3 as sqlite3_f
+    import numpy as np_f
+    from tele_cec.apps import faces as faces_mod
+    fdir = tmp / "caras"
+    fdir.mkdir()
+    fcon = sqlite3_f.connect(str(fdir / "caras.sqlite"))
+    fcon.executescript("""
+    CREATE TABLE archivos(id INTEGER PRIMARY KEY, tipo TEXT, rel TEXT, tam INT, mtime INT, error TEXT, UNIQUE(tipo, rel));
+    CREATE TABLE personas(id INTEGER PRIMARY KEY, nombre TEXT UNIQUE);
+    CREATE TABLE caras(id INTEGER PRIMARY KEY, archivo INT REFERENCES archivos(id) ON DELETE CASCADE,
+      x1 REAL, y1 REAL, x2 REAL, y2 REAL, puntaje REAL, vector BLOB, recorte BLOB, persona INT REFERENCES personas(id));
+    INSERT INTO personas VALUES (1, 'Persona A'), (2, 'Persona B'), (3, '(ignorar)');""")
+    rng_f = np_f.random.default_rng(3)
+    base_v = {1: rng_f.normal(size=128), 2: rng_f.normal(size=128), None: rng_f.normal(size=128), 3: rng_f.normal(size=128)}
+
+    def fvec(who):
+        v = base_v[who] + rng_f.normal(size=128) * 0.3
+        return (v / np_f.linalg.norm(v)).astype(np_f.float32).tobytes()
+    face_files = [("foto", "2018/playa.jpg", [(1, 10), (2, 100)]), ("foto", "2020/11/IMG_20201101_090000.jpg", [(1, 5)]),
+                  ("video", "2020/11/VID-20201120-WA0001.mp4__1.jpg", [(2, 20)]),
+                  ("video", "2020/11/VID-20201120-WA0001.mp4__2.jpg", [(1, 30)]),
+                  ("foto", "1900-1980/abuela.jpg", [(None, 40), (3, 80)])]
+    for i_f, (tipo_f, rel_f, cs_f) in enumerate(face_files, 1):
+        fcon.execute("INSERT INTO archivos VALUES (?, ?, ?, 1, 1, NULL)", (i_f, tipo_f, rel_f))
+        for who_f, x_f in cs_f:
+            fcon.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona) "
+                         "VALUES (?, ?, 10, ?, 60, 0.9, ?, X'FFD8', ?)", (i_f, x_f, x_f + 50, fvec(who_f), who_f))
+    fcon.execute("INSERT INTO archivos VALUES (6, 'foto', 'otra/carpeta.jpg', 1, 1, NULL)")  # (no está en la lista)
+    for _ in range(12):  # más caras con nombre, para que el parecido tenga de dónde sacar
+        for who_f in (1, 2):
+            fcon.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona) "
+                         "VALUES (6, 0, 0, 1, 1, 0.9, ?, NULL, ?)", (fvec(who_f), who_f))
+    fcon.commit()
+    fcon.close()
+    fdb = faces_mod.FaceDB(fdir, str(pf_root))
+    playa_f = str(pf_root / "2018" / "playa.jpg")
+    vid_f = str(pf_root / "2020" / "11" / "VID-20201120-WA0001.mp4")
+    check([(p_["name"], p_["files"]) for p_ in fdb.people()] == [("Persona A", 4), ("Persona B", 3)],
+          f"las personas, de la que está en más archivos (sin «(ignorar)»): {fdb.people()}")
+    check(fdb.files_with([1, 2]) == {playa_f, vid_f, str(pf_root / "otra" / "carpeta.jpg")}
+          and str(pf_root / "2020" / "11" / "IMG_20201101_090000.jpg") in fdb.files_with([1]),
+          f"donde están juntas (los cuadros de un video cuentan como el video): {fdb.files_with([1, 2])}")
+    check(fdb.people_in(playa_f) == ["Persona A", "Persona B"] and fdb.people_in(vid_f) == ["Persona B", "Persona A"]
+          and fdb.people_in(str(pf_root / "1900-1980" / "abuela.jpg")) == [] and fdb.indexed(playa_f)
+          and not fdb.indexed(str(pf_root / "2018" / "otra.jpg")),
+          f"quiénes están en una foto o un video (de izquierda a derecha, por cuadro): {fdb.people_in(vid_f)}")
+    unk = [f_ for f_ in fdb.faces_of(str(pf_root / "1900-1980" / "abuela.jpg")) if f_["person"] is None][0]
+    sug = fdb.suggest(unk["id"])
+    check(len(sug) == 2 and all(-1 <= x[2] <= 1 for x in sug), f"sugerir quién es: {sug}")
+    fa = fdb.faces_of(playa_f)[0]
+    sug_a = fdb.suggest(fa["id"])
+    check(sug_a[0][1] == "Persona A" and sug_a[0][2] > sug_a[1][2] + 0.3,
+          f"una cara de Persona A: la más parecida es Persona A: {sug_a}")
+    check(fdb.name([unk["id"]], "persona c") == 1 and fdb.people_in(str(pf_root / "1900-1980" / "abuela.jpg")) == ["persona c"]
+          and fdb.name([unk["id"]], "Persona A") == 1 and fdb.undo() == 1 and fdb.undo() == 1
+          and fdb.people_in(str(pf_root / "1900-1980" / "abuela.jpg")) == [] and fdb.undo() == 0,
+          "ponerle nombre (una persona nueva o una que ya está, sin importar mayúsculas) y deshacer")
+    check(fdb.name([unk["id"]], "PERSONA C") == 1 and fdb.faces_of(str(pf_root / "1900-1980" / "abuela.jpg"))[0]["name"] == "persona c"
+          and fdb.unname([unk["id"]]) == 1, "el mismo nombre con otras mayúsculas es la misma persona")
+    pf_ = photos_mod.Filter(people=(1, 2), who="Persona A y Persona B")
+    check(pf_.mode() == "filter:people=1%2C2&who=Persona+A+y+Persona+B" and photos_mod.parse_filter(pf_.mode()) == pf_
+          and pf_.name() == "Persona A y Persona B" and not pf_.empty
+          and photos_mod.parse_filter("filter:people=1,x") is None and photos_mod.parse_filter("filter:people=0") is None
+          and photos_mod.parse_filter("filter:who=Nadie") is None,
+          f"las personas en el filtro: {pf_.mode()}")
+    real_faces = pd.faces
+    pd.faces = fdb
     sdir = tmp / "buscador"
     for d in ("venv/bin", "traductor", "clip-texto"):
         (sdir / d).mkdir(parents=True, exist_ok=True)
@@ -4436,8 +4504,9 @@ echo '</mame>'
         "    r = json.loads(line)\n"
         "    if r['op'] == 'quit': break\n"
         "    if r['q'] == 'error': print(json.dumps({'error': 'mal'}), flush=True); continue\n"
+        "    some = [p for p in rutas if 'only' not in r or p in r['only']]\n"
         "    print(json.dumps({'en': 'in english: ' + r['q'], 'ms': 1,\n"
-        "                      'results': [[p, 1 - i / 10] for i, p in enumerate(rutas)][:r['n']]}), flush=True)\n")
+        "                      'results': [[p, 1 - i / 10] for i, p in enumerate(some)][:r['n']]}), flush=True)\n")
     real_worker, real_hist, real_ps_log = ps_mod.WORKER, ps_mod.HISTORY_FILE, ps_mod.LOG_DIR
     ps_mod.WORKER, ps_mod.LOG_DIR = fake_worker, tmp / "cache"
     ps_mod.HISTORY_FILE = "busquedas-prueba"
@@ -4483,6 +4552,20 @@ echo '</mame>'
             check(pd._filter_label == "Filtro: «playa» · 2018 a 2020 · Orden: de la más parecida a la menos"
                   and pd._filter_label in pd.describe_photo({"path": sfiles[0]}),
                   f"arriba a la izquierda y con azul: qué se filtra (y el orden): {pd._filter_label!r}")
+            # Los tres juntos: personas + texto + fechas (el texto ordena solo entre las que pasan lo demás)
+            three = photos_mod.parse_filter(both).replace(people=(1,), who="Persona A")
+            ok = await pd.open(pf_root, mode=three.mode())
+            check(ok and names(opened_s) == ["playa.jpg", "VID-20201120-WA0001.mp4"] and pd.order_now == "relevance"
+                  and three.name() == "«playa» · Persona A · 2018 a 2020",
+                  f"personas, texto y fechas juntos: {names(opened_s)} · {three.name()}")
+            ok = await pd.open(pf_root, mode=three.replace(people=(2,), who="Persona B", start=(2020, 1)).mode())
+            check(ok and names(opened_s) == ["VID-20201120-WA0001.mp4"], f"…otra persona y otras fechas: {names(opened_s)}")
+            ok = await pd.open(pf_root, mode=three.replace(people=(1, 2), who="Persona A y Persona B",
+                                                           start=None, end=None).mode())
+            check(ok and names(opened_s) == ["playa.jpg", "VID-20201120-WA0001.mp4"],
+                  f"…dos personas juntas y texto, sin fechas: {names(opened_s)}")
+            check("Personas: Persona A y Persona B" in pd.describe_photo({"path": playa_f}),
+                  "con azul: quiénes están en la foto")
             ok = await pd.open(pf_root, mode=photos_mod.with_kind(both, "photos"))
             check(ok and names(opened_s) == ["playa.jpg"], f"…solo fotos: {names(opened_s)}")
             ok = await pd.open(pf_root, mode=photos_mod.with_kind(both, "videos"))
@@ -5020,6 +5103,102 @@ echo '</mame>'
         pd.toggle_pause = real_tp_t  # type: ignore[method-assign]
         ctl._menu_switch = real_sw_t  # type: ignore[method-assign]
         ctl.activities["fotos"] = real_fotos_t
+        ctl._menu_open, ctl._menu_mode = False, "activities"
+
+    print("Fotos: por personas (0)")
+    real_om_p, real_which_p = pd._open_mpv, photos_mod.shutil.which
+    opened_p: list = []
+
+    async def fake_open_mpv_p(files, start):
+        opened_p[:] = list(files)
+        return True
+    pd._open_mpv = fake_open_mpv_p  # type: ignore[method-assign]
+    photos_mod.shutil.which = lambda name: "/usr/bin/" + name
+    try:
+        pd.order = None
+        ok = await pd.open(pf_root, mode=photos_mod.Filter(people=(1,), who="Persona A").mode())
+        check(ok and names(opened_p) == ["playa.jpg", "IMG_20201101_090000.jpg", "VID-20201120-WA0001.mp4"]
+              and pd.order_now == "oldest", f"las fotos de una persona, de la más vieja: {names(opened_p)}")
+        ok = await pd.open(pf_root, mode=pf_.mode())
+        check(ok and names(opened_p) == ["playa.jpg", "VID-20201120-WA0001.mp4"], f"dos juntas: {names(opened_p)}")
+        ok = await pd.open(pf_root, mode=photos_mod.Filter(start=(2020, 1), end=(2020, 12), people=(1,)).mode())
+        check(ok and names(opened_p) == ["IMG_20201101_090000.jpg", "VID-20201120-WA0001.mp4"],
+              f"una persona y fechas: {names(opened_p)}")
+        ok = await pd.open(pf_root, mode=photos_mod.Filter("videos", people=(1,)).mode())
+        check(ok and names(opened_p) == ["VID-20201120-WA0001.mp4"], f"…y ▼ solo videos: {names(opened_p)}")
+    finally:
+        pd._open_mpv, photos_mod.shutil.which = real_om_p, real_which_p  # type: ignore[method-assign]
+    real_fotos_p = ctl.activities["fotos"]
+    ctl.activities["fotos"] = pd
+    switched_p: list = []
+
+    async def fake_switch_p(item):
+        switched_p.append(item["mode"])
+        ctl._switching = False
+    real_sw_p = ctl._menu_switch
+    ctl._menu_switch = fake_switch_p  # type: ignore[method-assign]
+    real_tp_p = pd.toggle_pause
+    try:
+        root = pd.roots()[0]
+        rows = ctl._picker_entries("fotos", root)[1]
+        prow = next((r_ for r_ in rows if r_["kind"] == "people"), None)
+        check(prow is not None and prow["name"] == "Personas", "en Carpetas están «Personas»")
+        ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_path = True, "folders", "fotos", root
+        ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(prow), rows
+        await ctl.a_menu("ok")
+        ov = ctl.overlay
+        check(ctl._menu_mode == "people" and [it["name"] for it in ov.items] == ["Persona A", "Persona B"]
+              and ov.items[0]["sub"] == "4 fotos y videos" and "Amarillo marcar" in ov.hint,
+              f"la lista de personas: {ov.items}")
+        await ctl.a_menu("ok")  # OK sin marcar: la resaltada
+        await asyncio.sleep(0)
+        await ov.hide()
+        await ctl.people_open(root)
+        await ctl.a_menu("options")
+        await ctl.a_menu("down")
+        await ctl.a_menu("options")
+        check([it["name"] for it in ov.items] == ["✓ Persona A", "✓ Persona B"] and "marcadas: Persona A y Persona B" in ov.title
+              and "donde están juntas" in ov.hint, f"el amarillo marca varias: {ov.title}")
+        await ctl.a_menu("pick:9")
+        check(ov.items[0]["kind"] == "empty" and "wxyz" in ov.title, f"2–9 buscan un nombre (T9): {ov.title}")
+        await ctl.a_menu("pick:0")
+        await ctl.a_menu("pick:7")
+        check(len(ov.items) == 2 and ctl._people["t9"] == "7", "0 borra la última letra")
+        await ctl.a_menu("ok")
+        await asyncio.sleep(0)
+        await ov.hide()
+
+        async def tp_p():
+            pd.paused = not pd.paused  # type: ignore[misc]
+        pd.toggle_pause = tp_p  # type: ignore[method-assign]
+        pd.mode, pd.paused = "filter:kind=photos&date=2019&q=perro", False  # type: ignore[misc]
+        await ctl.people_open(root, fotos=pd)  # 0 sobre una búsqueda con fechas: lo demás queda
+        check(pd.paused and "con «perro» · 2019 · solo fotos" in ov.title, f"sobre la presentación: {ov.title}")
+        await ctl.a_menu("down")
+        await ctl.a_menu("ok")
+        await asyncio.sleep(0)
+        await ov.hide()
+        pd.mode, pd.paused = photos_mod.Filter("photos", q="perro", people=(1, 2), who="Persona A y Persona B").mode(), False  # type: ignore[misc]
+        await ctl.people_open(root, fotos=pd)
+        check(ov.items[0].get("clear") and ov.items[1]["name"] == "✓ Persona A" and ctl._menu_sel == 0,
+              f"sobre unas personas: «✕ Sin personas» y ellas ya marcadas: {ov.items[:2]}")
+        await ctl.a_menu("ok")
+        await asyncio.sleep(0)
+        await ov.hide()
+        check(switched_p == ["filter:people=1&who=Persona+A",
+                             "filter:people=1%2C2&who=Persona+A+y+Persona+B",
+                             "filter:kind=photos&date=2019&q=perro&people=2&who=Persona+B",
+                             "filter:kind=photos&q=perro"],
+              f"OK abre las personas; sobre otro filtro lo deja; ✕ las saca: {switched_p}")
+        check(ctl.cfg.action_for("fotos", parse_key("NUMBER0"))[0] == "fotos:people", "el 0 elige por personas")
+        pd.faces = faces_mod.FaceDB(tmp / "sin-caras", str(pf_root))
+        rows = ctl._picker_entries("fotos", root)[1]
+        check(not any(r_["kind"] == "people" for r_ in rows), "sin la base de caras no aparece «Personas»")
+    finally:
+        pd.faces = fdb
+        pd.toggle_pause = real_tp_p  # type: ignore[method-assign]
+        ctl._menu_switch = real_sw_p  # type: ignore[method-assign]
+        ctl.activities["fotos"] = real_fotos_p
         ctl._menu_open, ctl._menu_mode = False, "activities"
 
     print("■ cierra y vuelve a la pantalla del menú desde la que se abrió")

@@ -46,7 +46,7 @@ from ..system.keyboard import xdotool_key
 from ..system.procs import DATA_DIR, LOG_DIR, find_pids, run_cmd
 from . import photodates
 from .favorites import FavoritesMixin
-from . import photoplaces, placenames, trips
+from . import faces, photoplaces, placenames, trips
 from .photoindex import PhotoIndexer
 from .photosearch import PhotoSearch
 from .folders import IMAGE_EXT, VIDEO_EXT, describe_folder, scan_media
@@ -118,11 +118,13 @@ class Filter:
     where: str = ""                                   # el nombre de ese lugar, para mostrarlo («Bariloche»)
     days: tuple[str, str] | None = None   # de un día a otro («AAAAMMDD», los dos incluidos): un viaje
     trip: str = ""                        # el nombre de ese viaje, para mostrarlo («Bariloche, enero de 2023»)
+    people: tuple[int, ...] = ()          # donde están todas estas personas (ids de la base de caras)
+    who: str = ""                         # sus nombres, para mostrarlo («Persona A y Persona B»)
 
     @property
     def empty(self) -> bool:
         """Sin nada que filtre (solo qué se ve)."""
-        return not (self.dated or self.q or self.near or self.days)
+        return not (self.dated or self.q or self.near or self.days or self.people)
 
     @property
     def dated(self) -> bool:
@@ -153,6 +155,10 @@ class Filter:
             parts["days"] = f"{self.days[0]}..{self.days[1]}"
             if self.trip:
                 parts["trip"] = self.trip
+        if self.people:
+            parts["people"] = ",".join(str(p) for p in self.people)
+            if self.who:
+                parts["who"] = self.who
         return f"{FILTER}:" + urllib.parse.urlencode(parts)
 
     def replace(self, **kw: Any) -> Filter:
@@ -161,6 +167,8 @@ class Filter:
     def parts_text(self, kind: bool = True) -> list[str]:
         """[«perro en la playa», «2015 a 2018», «solo fotos»]: lo que filtra, para mostrar."""
         out = [f"«{self.q}»"] if self.q else []
+        if self.people:
+            out.append(self.who or (f"{len(self.people)} personas" if len(self.people) > 1 else "una persona"))
         if self.days:
             out.append(self.trip or days_text(*self.days))
         if self.near:
@@ -222,9 +230,19 @@ def parse_filter(mode: str | None) -> Filter | None:
                 return None
             days = (m.group(1), m.group(2))
         trip = " ".join((qs.get("trip") or [""])[0].split())[:120] if days else ""
-        if kind not in MODES or (dates is None and not q and near is None and days is None):
+        people: tuple[int, ...] = ()
+        if qs.get("people"):
+            try:
+                people = tuple(dict.fromkeys(int(x) for x in qs["people"][0].split(",")))
+            except ValueError:
+                return None
+            if not 0 < len(people) <= faces.MAX_PEOPLE or min(people) <= 0:
+                return None
+        who = " ".join((qs.get("who") or [""])[0].split())[:200] if people else ""
+        if kind not in MODES or (dates is None and not q and near is None and days is None and not people):
             return None
-        return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where, days=days, trip=trip)
+        return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where, days=days, trip=trip,
+                      people=people, who=who)
     m = re.fullmatch(DATE + r":([0-9.\-]+)(?::(photos|mixed|videos))?", mode)
     if m:
         dates = _parse_dates(m.group(1))
@@ -353,6 +371,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         # El índice de esa búsqueda, al día de fondo sin usar la TV (ver photoindex.py); [apps.fotos] search_skip:
         # carpetas que no se indexan.
         self.indexer = PhotoIndexer(self.searcher.dir, [str(x) for x in self.cfg.get("search_skip") or []])
+        # Las caras (quién está en cada foto: ver faces.py), si está la base: [apps.fotos] faces, faces_dir y
+        # faces_root (la carpeta a la que son relativas las rutas de la base).
+        self.faces = faces.FaceDB(self.cfg.get("faces_dir") or None, str(self.cfg.get("faces_root") or "/mnt/fotosRemotas"))
         self._filter_label = ""           # arriba a la izquierda: el filtro y el orden de lo que se mira
         self.show_filter = self._load_show_filter()   # mostrarlo o no (8 en el control)
         self._trips: tuple | None = None  # los viajes (ver trip_list)
@@ -624,10 +645,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     # ------------------------------------------------------------ filtros: texto, fechas y qué se ve
     async def filter_files(self, folder: Path, flt: Filter) -> list[str] | None:
-        """Lo que pasa el filtro (todo junto: fechas, días de un viaje, lugar, texto, qué se ve). Con texto, las más
-        parecidas de las que pasan lo demás; sin texto, en el orden de la primera condición. None si el buscador no
-        anda."""
+        """Lo que pasa el filtro (todo junto: personas, fechas, días de un viaje, lugar, texto, qué se ve). Con
+        texto, las más parecidas de las que pasan lo demás; sin texto, en el orden de la primera condición. None si
+        el buscador no anda."""
         lists: list[list[str]] = []
+        if flt.people:
+            lists.append(await asyncio.to_thread(self.people_files, folder, flt.people))
         if flt.days:
             lists.append(await asyncio.to_thread(self.day_files, folder, *flt.days))
         if flt.dated:
@@ -648,7 +671,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 if kind == "photos":
                     return os.path.splitext(path)[1].lower() in exts
                 return kind != "videos" or is_video(path)
-            return await self.search_files(folder, flt.q, None if allowed is None and kind == "mixed" else keep)
+            return await self.search_files(folder, flt.q, None if allowed is None and kind == "mixed" else keep,
+                                           only=allowed)
         files = lists[0] if lists else []
         if allowed is not None:
             files = [f for f in files if f in allowed]
@@ -723,6 +747,16 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                     out.append(f)
         return out
 
+    def faces_on(self) -> bool:
+        """Si se puede filtrar por personas (está la base de caras y no se apagó con [apps.fotos] faces = false)."""
+        return bool(self.cfg.get("faces", True)) and self.faces.available()
+
+    def people_files(self, folder: Path, people: tuple[int, ...]) -> list[str]:
+        """Las de la lista de esa carpeta donde están todas esas personas."""
+        files = self.mode_files(folder, "mixed")
+        have = self.faces.files_with(people) if self.faces_on() else set()
+        return [f for f in files if f in have]
+
     def place_files(self, folder: Path, near: tuple[float, float, float]) -> list[str]:
         """Las de la lista de esa carpeta sacadas a menos de near[2] km de (near[0], near[1]) (de las que ya se
         sabe la ubicación: se leen de fondo, ver photoplaces)."""
@@ -737,13 +771,20 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return f"No hay {what} para {' · '.join(flt.parts_text(kind=False))}"
         return f"No hay {what} de {' · '.join(flt.parts_text(kind=False))}"
 
-    async def search_files(self, folder: Path, q: str, keep: Callable[[str], bool] | None = None) -> list[str] | None:
+    async def search_files(self, folder: Path, q: str, keep: Callable[[str], bool] | None = None,
+                           only: set[str] | None = None) -> list[str] | None:
         """Las fotos y videos más parecidos a lo buscado que están en la lista de esa carpeta (y que pasan `keep`,
         si se da: las fechas, solo fotos…), del más parecido al menos ([apps.fotos] search_results, 80 si no se
-        dice). None si el buscador no anda."""
+        dice). only: las que pasan los otros filtros (personas, fechas…): se buscan solo entre ellas, así no queda
+        afuera ninguna por no estar entre las mejores de todas. None si el buscador no anda."""
         n = self.search_results()
-        # De más: algunas pueden no estar en esta carpeta; con otro filtro, muchas más (las mejores de esas fechas).
-        found = await self.searcher.search(q, n * 3 if keep is None else SEARCH_WIDE)
+        if only is not None:
+            if not only:
+                return []
+            found = await self.searcher.search(q, n * 3, only=only)
+        else:
+            # De más: algunas pueden no estar en esta carpeta; con otro filtro, muchas más (las mejores de esas fechas).
+            found = await self.searcher.search(q, n * 3 if keep is None else SEARCH_WIDE)
         if found is None:
             return None
         en, results = found
@@ -1251,6 +1292,17 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         return {"path": path, "index": int(index) if index.isdigit() else 0,
                 "total": int(total) if total.isdigit() else 0}
 
+    def people_line(self, path: str) -> str:
+        """«Personas: Persona A y Persona B» (las de esa foto que tienen nombre); «» si no hay o no se sabe."""
+        if not self.faces_on():
+            return ""
+        try:
+            names = self.faces.people_in(path)
+        except Exception as exc:  # noqa: BLE001  (la base ocupada o rota: el resto del aviso igual)
+            log.warning("Fotos: no pude leer las caras de %s (%s)", path, exc)
+            return ""
+        return f"Personas: {faces.people_text(names)}" if names else ""
+
     def describe_photo(self, info: dict[str, Any]) -> str:
         """Texto del aviso: dónde está (carpeta base › subcarpetas), el archivo y el número de foto."""
         path = Path(info["path"])
@@ -1264,6 +1316,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         if rel is not None and str(rel) != ".":
             where += " › " + " › ".join(rel.parts)
         lines = [where, path.name]
+        who = self.people_line(str(path))
+        if who:
+            lines.append(who)
         if info.get("total"):
             lines.append(f"Foto {info['index']:,} de {info['total']:,}".replace(",", "."))
         lines.append(self.filter_text())  # lo que se está mirando y en qué orden
