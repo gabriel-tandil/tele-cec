@@ -25,6 +25,7 @@
     --red: #e53935; --yellow: #fdd835; --blue: #1e88e5;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  .facelink { display: block; margin: 8px 2px 4px; color: var(--text); opacity: .8; font-size: 14px; }
   html, body { margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   /* abajo, lugar para el reproductor chico solo cuando está a la vista */
@@ -902,7 +903,9 @@ function filterPage(app, root, focus) {
         };
         pin.addEventListener("input", () => { st.pq = pin.value; showPeople(); });
         showPeople();
-        parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips);
+        const label = el("a", "facelink", "Ponerles nombre a las caras →");
+        label.href = "/caras";
+        parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips, label);
       }
       // Las fechas
       const sel = (opts, value, onChange) => {

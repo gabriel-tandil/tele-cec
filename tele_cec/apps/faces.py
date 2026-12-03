@@ -64,7 +64,10 @@ class FaceDB:
         self._people: tuple | None = None      # (sello, lista) de people()
         self._named: tuple | None = None       # (sello, ids, archivos, personas, vectores, cortes) para suggest
         self._gen = 0                          # sube con cada cambio hecho desde acá
-        self._undo: list[list[tuple[int, int | None]]] = []   # [(cara, persona de antes)] por acción
+        # Deshacer (compartido por la TV y el celular): por acción, {"prev": [(cara, persona, grupo) de antes],
+        # "noes": [(cara, persona) agregados]}
+        self._undo: list[dict] = []
+        self.touched = 0.0   # último uso del etiquetado del celular (time.time)
 
     # ------------------------------------------------------------ la base
     def path(self) -> Path:
@@ -289,17 +292,40 @@ class FaceDB:
             return None
         return c.execute("INSERT INTO personas(nombre) VALUES(?)", (name,)).lastrowid
 
-    def _set(self, face_ids: list[int], person: int | None) -> int:
+    def _has_table(self, name: str) -> bool:
+        return bool(self._c().execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                                      (name,)).fetchone())
+
+    def snapshot(self, face_ids: list[int]) -> list[tuple[int, int | None, int | None]]:
+        """[(cara, persona, grupo)] como están ahora (para deshacer)."""
         c = self._c()
         ids = [int(i) for i in face_ids]
-        before = c.execute(f"SELECT id, persona FROM caras WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
+        out = []
+        groups = self._has_table("grupos")
+        for a in range(0, len(ids), 500):
+            part = ids[a:a + 500]
+            q = ("SELECT c.id, c.persona, g.grupo FROM caras c LEFT JOIN grupos g ON g.cara = c.id" if groups else
+                 "SELECT c.id, c.persona, NULL FROM caras c")
+            out += c.execute(f"{q} WHERE c.id IN ({','.join('?' * len(part))})", part).fetchall()
+        return out
+
+    def push_undo(self, prev: list, noes: list | None = None) -> None:
+        self._undo.append({"prev": list(prev), "noes": list(noes or [])})
+        del self._undo[:-UNDO_MAX]
+
+    def changed(self) -> None:
+        """Avisar que la base cambió (para volver a leer las caras con nombre)."""
+        self._gen += 1
+
+    def _set(self, face_ids: list[int], person: int | None) -> int:
+        c = self._c()
+        before = self.snapshot(face_ids)
         if not before:
             return 0
-        c.executemany("UPDATE caras SET persona = ? WHERE id = ?", [(person, i) for i, _p in before])
+        c.executemany("UPDATE caras SET persona = ? WHERE id = ?", [(person, i) for i, _p, _g in before])
         c.commit()
-        self._undo.append(list(before))
-        del self._undo[:-UNDO_MAX]
-        self._gen += 1
+        self.push_undo(before)
+        self.changed()
         return len(before)
 
     def name(self, face_ids: list[int], name: str) -> int:
@@ -325,12 +351,24 @@ class FaceDB:
         with self._lock:
             if not self._undo:
                 return 0
-            before = self._undo.pop()
+            last = self._undo.pop()
             c = self._c()
-            c.executemany("UPDATE caras SET persona = ? WHERE id = ?", [(p, i) for i, p in before])
-            c.commit()
-            self._gen += 1
-            return len(before)
+            try:
+                if last["noes"]:
+                    c.executemany("DELETE FROM noes WHERE cara = ? AND persona = ?", last["noes"])
+                groups = self._has_table("grupos")
+                for i, p, g in last["prev"]:
+                    c.execute("UPDATE caras SET persona = ? WHERE id = ?", (p, i))
+                    if groups:
+                        c.execute("DELETE FROM grupos WHERE cara = ?", (i,))
+                        if g is not None:
+                            c.execute("INSERT INTO grupos VALUES (?, ?)", (i, g))
+                c.commit()
+            except sqlite3.Error:
+                c.rollback()
+                raise
+            self.changed()
+            return len(last["prev"]) or len(last["noes"])
 
     def can_undo(self) -> bool:
         return bool(self._undo)

@@ -5309,6 +5309,89 @@ echo '</mame>'
               and ["foto", "2018/playa.jpg", 10, 10, 60, 60, "Persona A"] in bdata["nombres"],
               f"el respaldo de los nombres (formato de respaldar.py): {len(bdata['nombres'])}")
         check(fg_mod.regroup(fdir) == 1, "en la base de prueba: las dos caras sin nombre de la misma persona, un grupo")
+        print("Caras: el etiquetado del celular")
+        from tele_cec.apps import facelabel as fl_mod
+        from tele_cec.web import faces as fw_mod
+        lab = fl_mod.FaceLabeler(fdb)
+        gl0 = lab.groups(0, "todos", True, "fecha")   # (sin el orden de fondo: lo calcula aquí)
+        check(fg_mod.order(fdir) == 1 and lab._load_order(), "el orden de los grupos, calculado aparte")
+        gl = lab.groups(0, "todos", False, "fecha")
+        check(gl["grupos"][0]["sug"] == gl0["grupos"][0]["sug"], "con el orden de fondo, la misma sugerencia")
+        free_ = gl["grupos"][0]["caras"] if gl["grupos"] else []
+        check(gl["total"] == 1 and gl["grupos"][0]["n"] == 2 and len(free_) == 2 and gl["hechas"] == 30
+              and [x_[1] for x_ in gl["personas"]][:2] == ["Persona A", "Persona B"],
+              f"Grupos: el grupo de las caras sin nombre, con las personas: {gl}")
+        cand_ = lab.candidates([], gl["grupos"][0]["g"])
+        check([c_[0] for c_ in cand_] and sorted(c_[0] for c_ in cand_) == ["Persona A", "Persona B"]
+              and cand_[0][1] >= cand_[1][1], f"los candidatos, de más a menos parecidos: {cand_}")
+        inf_ = lab.info(free_[0], True)
+        check(inf_["nombre"] is None and "rel" in inf_ and isinstance(inf_["quienes"], list),
+              f"info de una cara sin nombre: {inf_}")
+        check(len(lab.together([1, 2])) == 3,
+              f"juntas: la playa, el video (los cuadros, como uno) y la otra carpeta: {lab.together([1, 2])}")
+        n_undo = len(fdb._undo)
+        try:
+            lab.action({"que": "nombrar_ids", "ids": [], "nombre": "X"})
+            bad_ = False
+        except ValueError:
+            bad_ = True
+        check(bad_ and len(fdb._undo) == n_undo, "un pedido mal hecho no cambia nada (ni deja algo para deshacer)")
+        msg_ = lab.action({"que": "nombrar", "g": gl["grupos"][0]["g"], "nombre": "  Persona   Q ", "fuera": [free_[1]]})
+        con_ = sqlite3_f.connect(str(fdir / "caras.sqlite"))
+
+        def who_(i):
+            r_ = con_.execute("SELECT p.nombre FROM caras c LEFT JOIN personas p ON p.id = c.persona WHERE c.id = ?",
+                              (i,)).fetchone()
+            return r_[0] if r_ else "?"
+
+        def grp_(i):
+            r_ = con_.execute("SELECT grupo FROM grupos WHERE cara = ?", (i,)).fetchone()
+            return r_[0] if r_ else None
+        check(msg_ == "1 caras → Persona Q" and who_(free_[0]) == "Persona Q" and who_(free_[1]) is None
+              and grp_(free_[1]) is None,
+              f"nombrar el grupo menos la sacada (queda suelta): {msg_} {who_(free_[0])} {who_(free_[1])} {grp_(free_[1])}")
+        check(lab.action({"que": "deshacer"}) == "Deshecho" and who_(free_[0]) is None
+              and grp_(free_[1]) == gl["grupos"][0]["g"], "deshacer: vuelven el nombre y el grupo")
+        pa_ = con_.execute("SELECT id FROM personas WHERE nombre = 'Persona A'").fetchone()[0]
+        msg_ = lab.action({"que": "tanda", "p": pa_, "si": [free_[0]], "no": [free_[1]]})
+        check(who_(free_[0]) == "Persona A" and con_.execute("SELECT count(*) FROM noes WHERE cara = ? AND persona = ?",
+                                                             (free_[1], pa_)).fetchone()[0] == 1
+              and (lab.suggested(free_[1], -1, None) or [""])[0] != "Persona A",
+              f"Por persona: las confirmadas se nombran; la marcada queda como «no es» (y no se sugiere): {msg_}")
+        lab.action({"que": "deshacer"})
+        check(who_(free_[0]) is None and con_.execute("SELECT count(*) FROM noes").fetchone()[0] == 0,
+              "deshacer la tanda también saca los «no es»")
+        fdb.name([free_[0]], "Persona Z")
+        pz_ = con_.execute("SELECT id FROM personas WHERE nombre = 'Persona Z'").fetchone()[0]
+        lab.action({"que": "renombrar", "p": pz_, "nombre": "persona a"})
+        check(who_(free_[0]) == "Persona A", "renombrar con un nombre que ya existe (sin mayúsculas): se unen")
+        lab.action({"que": "deshacer"})
+        lab.action({"que": "soltar", "ids": [free_[0]]})
+        check(who_(free_[0]) is None and grp_(free_[0]) is not None, "soltar: sin nombre pero en su grupo")
+        (fdir / "revisar.json").write_text(json.dumps([
+            {"tipo": "dudosa", "clave": "d1-Persona A", "nombre": "Persona A", "ids": [1], "texto": "t"},
+            {"tipo": "dudosa", "clave": "d2-Persona B", "nombre": "Persona B", "ids": [1], "texto": "t"}]), "utf-8")
+        rv_ = lab.review()
+        lab.action({"que": "bien", "clave": "d1-Persona A"})
+        check([x_["clave"] for x_ in rv_] == ["d1-Persona A"] and lab.review() == [],
+              f"Revisar: solo los casos cuyas caras siguen con ese nombre; «Está bien» lo saca: {rv_}")
+        check(lab.per_person_page(None, "seguras") == {"falta": True}, "Por persona sin calcular: lo dice")
+        con_.close()
+
+        class FakeCtlF:
+            activities = {"fotos": pd}
+        fw = fw_mod.FacesWeb(FakeCtlF())  # type: ignore[arg-type]
+        st_, body_, ct_, _h = await fw.get("/api/caras/personas", {})
+        check(st_ == 200 and json.loads(body_)[0][1] == "Persona A" and fdb.touched > 0,
+              "la página: /api/caras/personas (y anota que se está etiquetando)")
+        st_, body_, ct_, _h = await fw.get(f"/api/caras/cara/{free_[0]}", {})
+        check(st_ == 200 and ct_ == "image/jpeg" and body_ == b"\xff\xd8", "el recorte de una cara")
+        st_, body_, _c, _h = await fw.post({"que": "nombrar_ids", "ids": [free_[0]], "nombre": "Persona B"})
+        st2_, body2_, _c, _h = await fw.post({"que": "deshacer"})
+        check(st_ == 200 and json.loads(body_)["ok"] == "1 caras → Persona B" and json.loads(body2_)["ok"] == "Deshecho",
+              f"la página: nombrar y deshacer: {body_!r}")
+        st_, body_, _c, _h = await fw.post({"que": "rara"})
+        check(st_ == 400 and "desconocida" in json.loads(body_)["error"], "una acción desconocida: error 400")
         pd.faces = faces_mod.FaceDB(tmp / "sin-caras", str(pf_root))
         rows = ctl._picker_entries("fotos", root)[1]
         check(not any(r_["kind"] == "people" for r_ in rows), "sin la base de caras no aparece «Personas»")

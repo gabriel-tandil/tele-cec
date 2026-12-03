@@ -42,6 +42,7 @@ from ..system import audio, keyboard
 from ..system.procs import LOG_DIR
 from ..ui import help as help_mod
 from . import nowplaying, themeicons
+from .faces import FacesWeb
 from .menu import MenuWeb
 from .music import LocalMusicWeb
 from .tidal import TidalWeb
@@ -70,7 +71,7 @@ REMOTE_APPS = ("netflix", "youtube", "tidal", "navegador", "android")
 TEXT_APPS = {"youtube", "tidal", "android"}  # (el Navegador escribe por su script, no con wtype)
 NETFLIX_SEARCH = "https://www.netflix.com/search?q="   # apps Wayland: el texto se escribe con wtype (Netflix: por el navegador)
 APPS_TTL_S = 30.0
-MAX_BODY = 16 * 1024
+MAX_BODY = 512 * 1024   # (el etiquetado de caras manda listas largas de caras marcadas)
 STATE_TTL_S = 0.8       # varios celulares mirando: el estado se arma como mucho una vez por este lapso
 OUTPUTS_TTL_S = 6.0     # las salidas de sonido cambian poco (pw-dump y bluetoothctl tardan un poco)
 HEADER = "x-tele-cec"
@@ -146,6 +147,7 @@ class WebRemote:
         self.tidal = TidalWeb(ctl, self.launch)
         self.music = LocalMusicWeb(ctl, self.launch)
         self.menu = MenuWeb(ctl, self.launch)
+        self.faces = FacesWeb(ctl)
 
     # ---------------------------------------------------------------- servidor
     async def start(self) -> bool:
@@ -298,8 +300,12 @@ class WebRemote:
                 if art is None:
                     return 404, b"", "text/plain", {}
                 return 200, art[0], art[1], {"Cache-Control": "max-age=86400"}
+            if path.startswith("/api/caras/"):  # el etiquetado de caras (web/faces.py)
+                return await self.faces.get(path, query)
             if path in ("/", "/index.html"):
                 return _static("index.html", no_cache=True)
+            if path == "/caras":
+                return _static("caras.html", no_cache=True)
             if path.startswith("/icons/tema/"):  # los del tema del sistema (carpeta, play…), como en la TV
                 return _theme_icon(path[len("/icons/tema/"):])
             if path.startswith("/icons/"):
@@ -320,6 +326,8 @@ class WebRemote:
             return _json({"ok": False, "error": "JSON inválido"}, 400)
         if path == "/api/key":
             return _json(await self.key(str(data.get("key") or "")))
+        if path == "/api/caras/accion":
+            return await self.faces.post(data)
         if path == "/api/media":
             return _json(await self.media(str(data.get("command") or ""), str(data.get("player") or ""),
                                           data.get("value")))

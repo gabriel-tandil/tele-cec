@@ -23,6 +23,7 @@ FOTOS_REMINDER_MS = 9000  # cuánto se ve el cartel en total (sigue encima mient
 PHOTO_DATES_AFTER_S = 120  # al arrancar el servicio, a los 2 min sigue leyendo las fechas de las fotos que falten
 PHOTO_INDEX_AFTER_S = 300  # el índice de la búsqueda por texto: se empieza a mirar a los 5 min de arrancar
 PHOTO_INDEX_IDLE_S = 600   # …y trabaja solo con nada abierto y 10 min sin tocar el control (o en reposo)
+FACES_LABEL_QUIET_S = 15 * 60   # sin etiquetar en el celular hace tanto: se pueden rearmar los grupos
 FACES_BACKUP_S = 24 * 3600   # los nombres de las caras se respaldan una vez por día (con la TV sin usar)
 PHOTO_INDEX_REPLAN_S = 6 * 3600   # cada tanto vuelve a comparar la lista de fotos con el índice
 CLOSED_TEXT = {"android": "Se desconectó el celular", "videos": "Terminó el video", "juegos": "Terminó el juego"}
@@ -299,7 +300,7 @@ class ActivitiesMixin:
         """Alguien tocó el control (o el celular): si el indexado de fondo está trabajando, cortarlo ya."""
         f = self.activities.get("fotos")
         for ix in (getattr(f, "indexer", None), getattr(f, "faceindexer", None)):
-            if ix is not None and ix.running():
+            if ix is not None and (ix.killable() if hasattr(ix, "killable") else ix.running()):
                 log.info("Índice de fotos: alguien usa la TV, lo corto")
                 ix.kill()
 
@@ -334,6 +335,9 @@ class ActivitiesMixin:
         while True:
             try:
                 busy = ix if ix.running() else fx if fx.running() else None
+                if busy is fx and not fx.killable():   # «Recalcular» pedido desde el celular: que termine
+                    await asyncio.sleep(2)
+                    continue
                 if busy is not None:
                     n += 1
                     # Las teclas lo cortan en el acto (index_stop_now); acá, por si se abrió algo de otra forma.
@@ -353,6 +357,11 @@ class ActivitiesMixin:
                     if faces_ok and (not fx.planned_at or time.monotonic() - fx.planned_at > PHOTO_INDEX_REPLAN_S):
                         await asyncio.to_thread(f.plan_index, fx)
                     if faces_ok and (fx.add or fx.remove) and await fx.start():
+                        continue
+                    # Grupos al día, pero no mientras se etiqueta en el celular (cambiarían debajo de los dedos).
+                    if faces_ok and fx.regroup_due and time.time() - f.faces.touched > FACES_LABEL_QUIET_S:
+                        fx.group_task = asyncio.create_task(fx.regroup())
+                        await asyncio.sleep(2)
                         continue
             except Exception:  # noqa: BLE001
                 log.exception("Índice de fotos: error")

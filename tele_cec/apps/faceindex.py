@@ -55,6 +55,9 @@ class FaceIndexer:
         self.on_change = None   # se llama (sin argumentos) al empezar, con cada tanda guardada y al terminar
         self.group_proc: asyncio.subprocess.Process | None = None   # rearmando los grupos (ver facegroups.py)
         self.grouped_at = 0.0   # cuándo se terminaron de rearmar por última vez (time.time)
+        self.regroup_due = False   # hay caras nuevas: rearmar los grupos cuando nadie use la TV ni el etiquetado
+        self.group_task: asyncio.Task | None = None
+        self.manual = False     # lo pidieron desde el celular («Recalcular»): no lo corta el control
 
     def db(self) -> Path:
         return self.dir / "caras.sqlite"
@@ -65,6 +68,10 @@ class FaceIndexer:
 
     def running(self) -> bool:
         return self.indexing() or self.grouping()
+
+    def killable(self) -> bool:
+        """Trabajando en algo que se corta al tocar el control (lo pedido desde el celular, no)."""
+        return self.indexing() or (self.grouping() and not self.manual)
 
     def indexing(self) -> bool:
         return self.proc is not None and self.proc.returncode is None
@@ -207,7 +214,7 @@ class FaceIndexer:
         return True
 
     def kill(self) -> None:
-        for proc in (self.proc, self.group_proc):
+        for proc in (self.proc, None if self.manual else self.group_proc):
             if proc is None or proc.returncode is not None:
                 continue
             try:
@@ -219,11 +226,12 @@ class FaceIndexer:
                     pass
             self.killed = True
 
-    async def regroup(self, what: tuple[str, ...] = ("grupos", "personas")) -> bool:
-        """Rearma los grupos de las caras sin nombre y «por persona» (ver facegroups.py), aparte y con la
-        prioridad más baja; se corta con kill(). True si terminó."""
+    async def regroup(self, what: tuple[str, ...] = ("grupos", "personas"), manual: bool = False) -> bool:
+        """Rearma los grupos de las caras sin nombre y «por persona» (o «revisar»; ver facegroups.py), aparte y con
+        la prioridad más baja; se corta con kill(), salvo si es manual (pedido desde el celular). True si terminó."""
         if self.grouping() or not self.worker_ready():
             return False
+        self.manual = manual
         try:
             self.group_proc = await asyncio.create_subprocess_exec(
                 str(self.dir / "venv" / "bin" / "python"), "-I", str(GROUPS), str(self.dir), *what,
@@ -239,8 +247,11 @@ class FaceIndexer:
         await proc.wait()
         self.killed = False
         self._changed()
+        self.manual = False
         if proc.returncode == 0:
-            self.grouped_at = time.time()
+            if "grupos" in what:
+                self.grouped_at = time.time()
+                self.regroup_due = False
             return True
         log.info("Caras: se cortó el armado de los grupos (código %s)", proc.returncode)
         return False
@@ -291,7 +302,7 @@ class FaceIndexer:
         self._changed()
         if done and (self.faces_added or not self.grouped_at):
             self.faces_added = 0
-            await self.regroup()  # con caras nuevas: los grupos y «por persona» al día (sigue con la TV sin usar)
+            self.regroup_due = True  # con caras nuevas: los grupos y «por persona», cuando nadie esté etiquetando
 
     async def _drain(self, stream: asyncio.StreamReader, info: bool = False) -> None:
         while True:
