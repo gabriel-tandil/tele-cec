@@ -265,6 +265,15 @@ def _trips_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
             "current": False, "sub": "Los días lejos de casa, armados solos con las fechas y los lugares"}
 
 
+def _filter_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
+    """«Buscar y filtrar» en la carpeta configurada: la pantalla de filtros (texto, personas, fechas, lugar, viaje y
+    qué se ve, todo junto; ver controller/filters.py)."""
+    what = [x for x, on in (("texto", act.searcher.installed()), ("personas", act.faces_on()), ("fechas", True),
+                            ("lugar", bool(act.cfg.get("places", True)))) if on]
+    return {"kind": "filter", "path": str(root), "name": "Buscar y filtrar", "icon": "buscar.svg", "enabled": True,
+            "current": False, "sub": (", ".join(what[:-1]) + " y " + what[-1]).capitalize() + ", todo junto"}
+
+
 def _people_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
     """«Personas» en la carpeta configurada: elegir quiénes (si está la base de caras)."""
     if not act.faces_on():
@@ -430,6 +439,8 @@ class MenuMixin:
         self._pmap_info: dict = {}  # sobre la presentación: {"resume": …}
         self._trips: dict = {}  # la lista de viajes (ver trips_open)
         self._people: dict = {}  # la lista de personas (ver people_open)
+        self._filters: dict = {}  # la pantalla de filtros (ver controller/filters.py)
+        self._places: dict = {}   # sus lugares (buscar un lugar por nombre)
         self._faces: dict = {}   # las caras de la foto que se ve (ver controller/faces.py)
         self._return_to: tuple[str, dict] | None = None  # (actividad, la pantalla del menú desde la que se abrió)
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
@@ -593,7 +604,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people", "faces", "facename") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people", "faces", "facename", "filters", "places") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -671,7 +682,11 @@ class MenuMixin:
                          or (self._menu_mode == "photomap" and self._pmap_info.get("resume"))  # o el mapa
                          or (self._menu_mode == "trips" and self._trips.get("resume"))  # o los viajes
                          or (self._menu_mode == "people" and self._people.get("resume"))  # o las personas
-                         or (self._menu_mode in ("faces", "facename") and self._faces.get("resume")))  # o las caras
+                         or (self._menu_mode in ("faces", "facename") and self._faces.get("resume"))  # o las caras
+                         # o la pantalla de filtros (también con uno de sus electores abierto encima)
+                         or (self._filters.get("resume") and (self._menu_mode in ("filters", "places")
+                                                              or self._filters.get("child"))))
+        self._filters["child"] = False
         self._sound_scan_stop()
         self._android_stop()
         self._menu_open = False
@@ -858,6 +873,11 @@ class MenuMixin:
         if mode == "folders":
             return {"mode": mode, "act": self._picker_act, "path": self._picker_path, "sel": self._menu_sel,
                     "stack": list(self._picker_stack), "main_sel": self._menu_act_sel}
+        if self._filters.get("child") or mode in ("filters", "places"):   # desde la pantalla de filtros: a ella
+            st = self._filters
+            if st.get("over_show"):
+                return None
+            return {"mode": "filters", "root": st.get("root"), "sel": 0, "picker": self._screen_picker()}
         state = {"trips": self._trips, "dates": self._dates, "search": self._search,
                  "photomap": self._pmap_info, "people": self._people}.get(mode)
         if state is not None:
@@ -896,7 +916,9 @@ class MenuMixin:
             if mode == "folders":
                 return await self._picker_show(desc["act"], desc["path"], desc["sel"])
             root = desc.get("root")
-            if mode == "trips":
+            if mode == "filters":
+                await self.filters_open(root, base=self._filters_played())
+            elif mode == "trips":
                 await self.trips_open(root)
             elif mode == "people":
                 await self.people_open(root)
@@ -989,6 +1011,12 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode in ("faces", "facename"):
             await self._faces_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "filters":
+            await self._filters_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "places":
+            await self._places_key(sub, rest)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
@@ -1209,19 +1237,10 @@ class MenuMixin:
                 items.append(today_item)
             if not act.command:
                 items.append(_favorites_item(act, path))
-                items.append(_dates_item(act, path))
-                search = _search_item(act, path)
-                if search:
-                    items.append(search)
-                pmap = _map_item(act, path)
-                if pmap:
-                    items.append(pmap)
+                items.append(_filter_item(act, path))   # (texto, personas, fechas y lugar: todo en una pantalla)
                 trip_item = _trips_item(act, path)
                 if trip_item:
                     items.append(trip_item)
-                people_item = _people_item(act, path)
-                if people_item:
-                    items.append(people_item)
         for d in subfolders:
             items.append({"kind": "dir", "path": str(d), "name": d.name, "icon": "folder", "sub": "",
                           "enabled": True, "current": False})
@@ -1398,6 +1417,9 @@ class MenuMixin:
 
     async def _picker_enter(self, index: int) -> None:
         item = self._menu_items[index]
+        if item.get("kind") == "filter":
+            await self.filters_open(Path(item["path"]))
+            return
         if item.get("kind") == "dates":
             await self.dates_open(Path(item["path"]))
             return
@@ -1435,6 +1457,9 @@ class MenuMixin:
         item = self._menu_items[index]
         if item.get("kind") == "dir":
             await self._picker_enter(index)
+            return
+        if item.get("kind") == "filter":
+            await self.filters_open(Path(item["path"]))
             return
         if item.get("kind") == "dates":
             await self.dates_open(Path(item["path"]))
@@ -1970,7 +1995,8 @@ class MenuMixin:
             self._menu_restart_timer()
 
     # ---------------------------------------------------------------- «Por fecha» (Fotos): desde y hasta
-    async def dates_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+    async def dates_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
+                         base: activities_mod.photos.Filter | None = None) -> None:
         """El selector de fechas: desde (mes y año) y, si se quiere, hasta. Desde Carpetas ▸ «Por fecha» o, con
         `fotos` (3 mientras se mira), sobre la presentación (que se pausa; Atrás la sigue)."""
         act = self.activities["fotos"]
@@ -1994,6 +2020,8 @@ class MenuMixin:
                 parts = photodates.date_parts(info["path"], full) if info else None
                 if parts and not parts[3]:
                     start, end = (parts[0], parts[1] or 1), (parts[0], parts[1] or 12)
+        if base is not None and base.dated:   # desde la pantalla de filtros: las fechas que ya tiene
+            start, end = base.start, base.end
         if start is None:
             start, end = (years[1], 1), (years[1], 12)
         st = {"root": root, "years": years, "field": 0, "typed": "", "resume": False, "over_show": fotos is not None,
@@ -2010,6 +2038,8 @@ class MenuMixin:
             if st["resume"]:
                 await fotos.toggle_pause()
             self._menu_from_ctx = self._ctx
+        if base is not None:  # desde la pantalla de filtros: con lo demás que tiene elegido
+            st.update(kind=base.kind, base=base, q=base.q, had_dates=bool(base.dated or base.days))
         self._dates = st
         self._menu_mode, self._menu_open = "dates", True
         await self._dates_render()
@@ -2146,6 +2176,8 @@ class MenuMixin:
         await self._dates_render(note)
 
     async def _dates_back(self) -> None:
+        if await self._filters_back():
+            return
         if self._dates.get("over_show"):
             await self.menu_close()  # sobre la presentación: sigue (si se había pausado)
             return
@@ -2170,12 +2202,16 @@ class MenuMixin:
         return flt.kind if flt.empty else flt.mode()
 
     async def _fotos_reopen(self, folder: str, mode: str, busy: str) -> None:
-        """Abre Fotos de nuevo con otro filtro (desde el selector de fechas o el de buscar)."""
+        """Abre Fotos de nuevo con otro filtro (desde el selector de fechas o el de buscar). Si se eligió desde la
+        pantalla de filtros (un elector abierto desde ella), no abre nada: vuelve a ella con eso cambiado."""
+        if self._filters.get("child") and self._menu_mode != "filters":
+            await self._filters_child_done(mode)
+            return
         act = self.activities["fotos"]
         if self._menu_timer:
             self._menu_timer.cancel()
             self._menu_timer = None
-        for st_ in (self._dates, self._search, self._pmap_info, self._trips, self._people, self._faces):
+        for st_ in (self._dates, self._search, self._pmap_info, self._trips, self._people, self._faces, self._filters):
             st_["resume"] = False  # otra presentación: no hay que seguir la de antes
         self._switching = True
         await self.overlay.busy(busy)
@@ -2183,7 +2219,8 @@ class MenuMixin:
             self._menu_switch({"id": "fotos", "name": act.name, "folder": folder, "mode": mode}))
 
     # ---------------------------------------------------------------- los viajes
-    async def trips_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+    async def trips_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
+                         base_flt: activities_mod.photos.Filter | None = None) -> None:
         """Los viajes armados solos (ver apps/trips.py), del más nuevo al más viejo: OK mira las fotos de esos días.
         Desde Carpetas ▸ «Viajes» o, con `fotos` (7 mientras se mira), sobre la presentación: lo buscado y qué se ve
         siguen igual (el viaje reemplaza las fechas y el lugar)."""
@@ -2199,6 +2236,8 @@ class MenuMixin:
             if st["resume"]:
                 await fotos.toggle_pause()
             self._menu_from_ctx = self._ctx
+        if base_flt is not None:  # desde la pantalla de filtros
+            base = base_flt
         st["base"] = base
         self._trips = st
         self._menu_mode, self._menu_open = "trips", True
@@ -2292,6 +2331,8 @@ class MenuMixin:
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "left", "", "next", "toggle"):
+            if await self._filters_back():
+                return
             if st.get("over_show"):
                 await self.menu_close()
             else:
@@ -2312,7 +2353,8 @@ class MenuMixin:
         await self.overlay.toast(msg, 3500)
 
     # ---------------------------------------------------------------- las personas
-    async def people_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+    async def people_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
+                          base_flt: activities_mod.photos.Filter | None = None) -> None:
         """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK mira las fotos
         de la resaltada; con el amarillo se marcan varias y OK mira las fotos donde están todas juntas. 2–9 buscan
         un nombre (T9) y el 0 borra la última letra. Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
@@ -2329,6 +2371,8 @@ class MenuMixin:
             if st["resume"]:
                 await fotos.toggle_pause()
             self._menu_from_ctx = self._ctx
+        if base_flt is not None:  # desde la pantalla de filtros
+            base = base_flt
         st["base"] = base
         st["marked"] = list(base.people)   # las del filtro, ya marcadas (para sumar o sacar alguna)
         self._people = st
@@ -2436,6 +2480,8 @@ class MenuMixin:
             if st["t9"] and sub == "back":
                 st["t9"] = ""
                 await self._people_render(keep_id=cur)
+            elif await self._filters_back():
+                return
             elif st.get("over_show"):
                 await self.menu_close()
             else:
@@ -2447,7 +2493,8 @@ class MenuMixin:
         return next((i for i, it in enumerate(self._picker_all) if it.get("kind") == kind), 0)
 
     # ---------------------------------------------------------------- el mapa de las fotos
-    async def photo_map_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+    async def photo_map_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
+                             base_flt: activities_mod.photos.Filter | None = None) -> None:
         """Dónde hay fotos, en un mapa: círculos con cuántas, una zona en el medio y los lugares con más. Desde
         Carpetas ▸ «Mapa» o, con `fotos` (6 mientras se mira), sobre la presentación: muestra lo que se estaba
         mirando (fechas, texto…) y arranca donde se sacó la foto que se ve, si se sabe."""
@@ -2469,6 +2516,10 @@ class MenuMixin:
             if info["resume"]:
                 await fotos.toggle_pause()
             self._menu_from_ctx = self._ctx
+        if base_flt is not None:  # desde la pantalla de filtros: con lo demás elegido, y donde está el lugar elegido
+            base = base_flt.replace(near=None, where="")
+            if base_flt.near:
+                here = base_flt.near[:2]
         self._pmap_info = info
         self._menu_mode, self._menu_open = "photomap", True
         old, self._pmap = self._pmap, None  # mientras se arma, las teclas no mueven el mapa de antes
@@ -2553,6 +2604,8 @@ class MenuMixin:
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "", "next", "toggle"):
+            if await self._filters_back():
+                return
             if self._pmap_info.get("over_show"):
                 await self.menu_close()  # sobre la presentación: sigue
             else:
@@ -2561,7 +2614,8 @@ class MenuMixin:
             self._menu_restart_timer()
 
     # ---------------------------------------------------------------- Buscar (Fotos): por texto
-    async def search_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None) -> None:
+    async def search_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
+                          base: activities_mod.photos.Filter | None = None) -> None:
         """Escribir qué buscar con los números (como en un celular viejo) y OK. Desde Carpetas ▸ «Buscar» o, con
         `fotos` (4 mientras se mira), sobre la presentación (que se pausa; Atrás la sigue). El buscador se empieza
         a cargar ya, mientras se escribe."""
@@ -2583,6 +2637,8 @@ class MenuMixin:
             if st["resume"]:
                 await fotos.toggle_pause()
             self._menu_from_ctx = self._ctx
+        if base is not None:  # desde la pantalla de filtros
+            st.update(kind=base.kind, base=base, had_q=base.q, text=base.q)
         self._search = st
         self._menu_mode, self._menu_open = "search", True
         await self._search_render()
@@ -2642,6 +2698,9 @@ class MenuMixin:
         """Una letra escrita con el teclado de la Pi en el buscador o en el nombre de una cara («\b» borra una)."""
         if self._menu_open and self._menu_mode == "facename" and self._faces:
             await self.faces_char(ch)
+            return
+        if self._menu_open and self._menu_mode == "filters":
+            await self.filters_char(ch)
             return
         st = self._search
         if not (self._menu_open and self._menu_mode == "search" and st):
@@ -2705,6 +2764,8 @@ class MenuMixin:
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "left", "", "next", "toggle"):
+            if await self._filters_back():
+                return
             if st.get("over_show"):
                 await self.menu_close()  # sobre la presentación: sigue (si se había pausado)
             else:

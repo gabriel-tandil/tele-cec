@@ -142,7 +142,7 @@ SUB_ACTIONS = {
               "favorite": "Guardar la foto en Favoritas (otra vez: sacarla)",
               "order": "Orden: al azar → más vieja → más nueva → por carpeta",
               "dates": "Elegir por fecha: desde y hasta qué mes y año",
-              "search": "Buscar por texto («perro en la playa»)",
+              "search": "Buscar y filtrar: texto, personas, fechas y lugar, todo junto",
               "place": "Fotos de este lugar (otra vez: sin el lugar)",
               "photomap": "El mapa de las fotos: elegir una zona o un lugar",
               "trips": "Los viajes (armados solos con las fechas y los lugares)",

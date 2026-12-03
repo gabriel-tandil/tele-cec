@@ -1075,8 +1075,9 @@ async def main() -> int:
             ctl._picker_title = ty.MethodType(MM._picker_title, ctl)
             _, _, body = await http(port, "GET", "/api/folders?" + up.urlencode({"app": "fotos", "path": str(tmp_r)}))
             r = json.loads(body)
-            check(any(it["kind"] == "dates" and it["path"] == str(tmp_r) for it in r.get("items", [])),
-                  f"en la carpeta configurada está «Por fecha»: {r}")
+            check(any(it["kind"] == "filter" and it["path"] == str(tmp_r) for it in r.get("items", []))
+                  and not any(it["kind"] in ("dates", "search", "photomap", "people") for it in r.get("items", [])),
+                  f"en la carpeta configurada está «Buscar y filtrar» (con fechas, texto, lugar y personas): {r}")
             fl = "/api/fotos/filtro?"
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r)}))
             r = json.loads(body)
@@ -1085,10 +1086,17 @@ async def main() -> int:
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": "/etc"}))
             check("error" in json.loads(body), "una carpeta que no es de Fotos: no")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:kind=photos"}))
-            check(json.loads(body).get("error") == "Elegí personas, fechas o escribí qué buscar",
-                  "sin personas, fechas ni texto: lo pide")
+            check(json.loads(body).get("error") == "Elegí personas, fechas, un lugar o escribí qué buscar",
+                  "sin personas, fechas, lugar ni texto: lo pide")
             check(server.valid_mode("filter:people=1%2C2&who=Persona+A+y+Persona+B")
                   and not server.valid_mode("filter:people=x"), "abrir unas personas: el modo es válido")
+            check(server.valid_mode("filter:q=playa&people=1&who=Persona+A&date=2015..2020"
+                                    "&near=-41.13000%2C-71.30000%2C7.37&where=Bariloche"),
+                  "todo junto (texto, personas, fechas y un lugar elegido por nombre): el modo es válido")
+            _, _, body = await http(port, "GET", "/api/fotos/mapa?" + up.urlencode(
+                {"path": str(tmp_r), "base": "filter:people=1&who=Persona+A"}))
+            check("error" in json.loads(body) and "dónde se sacó" in json.loads(body)["error"],
+                  f"el mapa con el filtro elegido, sin ubicaciones: lo dice ({json.loads(body)})")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:q=perro"}))
             r = json.loads(body)
             check("Falta el buscador" in r.get("error", "") or "total" in r, f"con texto sin el buscador: lo dice: {r}")

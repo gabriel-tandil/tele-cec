@@ -224,20 +224,26 @@ class MenuWeb:
                 from ..controller.menu import people_rows  # noqa: PLC0415
                 people = [{"id": p["id"], "name": p["name"], "sub": p["sub"]}
                           for p in await asyncio.to_thread(people_rows, act)]
-            if years is None and not searching and not people:
+            places = []
+            if act.cfg.get("places", True):  # los lugares con fotos (para elegir uno por nombre)
+                ms = await mapview.load(act, root)
+                places = [{"name": n, "lat": round(la, 5), "lon": round(lo, 5), "km": mapview.place_km(la), "count": c}
+                          for n, la, lo, c in mapview.all_places(ms)]
+            if years is None and not searching and not people and not places:
                 buckets = await asyncio.to_thread(act.date_buckets, root)
                 return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
                         if buckets is None else "No se encontraron fechas en estas fotos"}
             return {"title": f"{act.name} · Buscar y filtrar", "path": str(root),
                     "years": list(years) if years else None, "months": list(photodates.MONTHS),
                     "search": searching, "status": act.searcher.status() if searching else "", "people": people,
+                    "places": places, "map": bool(places) and photomap.available(),
                     "n": act.search_results(), "counts": list(photos.SEARCH_COUNTS),
                     "history": await asyncio.to_thread(photosearch_mod.history) if searching else []}
         if query.get("n", "").isdigit() and int(query["n"]) in photos.SEARCH_COUNTS:
             await asyncio.to_thread(act.set_search_results, int(query["n"]))  # (queda para las próximas, también en la TV)
         flt = photos.parse_filter(query.get("mode"))
         if flt is None:
-            return {"error": "Elegí personas, fechas o escribí qué buscar"}
+            return {"error": "Elegí personas, fechas, un lugar o escribí qué buscar"}
         if flt.q and not act.searcher.installed():
             return {"error": act.searcher.missing_text()}
         files = await act.filter_files(root, flt)
@@ -267,14 +273,24 @@ class MenuWeb:
             return {"error": "Esa carpeta no está entre las configuradas"}
         self.ctl.power.last_activity = time.monotonic()  # alguien la usa desde el celular: el indexado espera
         getattr(self.ctl, "index_stop_now", lambda: None)()
-        key = str(root)
+        # Con `base` (el filtro de «Buscar y filtrar», sin el lugar): solo esas fotos, para elegir dónde.
+        base = activities_mod.photos.parse_filter(query.get("base") or "")
+        if base is not None:
+            base = base.replace(near=None, where="")
+            if base.empty:
+                base = None if base.kind == "mixed" else base
+        key = str(root) + "|" + (base.mode() if base is not None else "")
         cached = self._map_states.get(key)
         if cached is None or time.monotonic() - cached[0] > MAP_STATE_S:
-            st = await mapview.load(act, root)
+            if len(self._map_states) > 8:
+                self._map_states.clear()
+            st = await mapview.load(act, root, base)
             self._map_states[key] = (time.monotonic(), st)
         else:
             st = cached[1]
         if not st.points:
+            if base is not None:
+                return {"error": f"Ninguna de «{base.name()}» dice dónde se sacó"}
             return {"error": "Todavía no se sabe dónde se sacó ninguna foto" + (f" ({st.reading})" if st.reading else "")}
         try:
             if query.get("lat") and query.get("lon"):
@@ -299,6 +315,7 @@ class MenuWeb:
         self._map_png = out
         return {"img": f"/api/fotos/mapa.png?v={st.n}", "lat": round(st.lat, 6), "lon": round(st.lon, 6),
                 "z": st.zoom, "where": name, "count": n, "km": mapview.km_text(mapview.radius_km(st)),
+                "km_n": round(mapview.radius_km(st), 2),
                 "count_text": _count_n(n, act.unit), "mode": mapview.view_filter(st).mode() if n else "",
                 "places": [{"name": p, "count": c} for p, _la, _lo, c in st.places],
                 "status": "Sin conexión: faltan partes del mapa" if failed else st.reading}

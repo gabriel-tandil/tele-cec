@@ -377,12 +377,13 @@ class MediaMixin:
         await self.dates_open(root, fotos=f)
 
     async def _fotos_search(self, f: activities_mod.PhotosActivity) -> None:
-        """4 en Fotos: buscar por texto sobre la presentación, en toda la carpeta configurada en la que se mira."""
+        """4 en Fotos: la pantalla de filtros (texto, personas, fechas, lugar…, todo junto) sobre la presentación, en
+        toda la carpeta configurada en la que se mira (ver controller/filters.py)."""
         if f.command or f.current_folder is None:
-            await self.toast("Con el visor de fotos configurado no se puede buscar", 3000)
+            await self.toast("Con el visor de fotos configurado no se puede buscar ni filtrar", 3000)
             return
         root = self._fotos_root(f)
-        await self.search_open(root, fotos=f)
+        await self.filters_open(root, fotos=f)
 
     def _fotos_root(self, f: activities_mod.PhotosActivity) -> Path:
         """La carpeta configurada en la que se está mirando (con su lista guardada): los filtros buscan en toda."""

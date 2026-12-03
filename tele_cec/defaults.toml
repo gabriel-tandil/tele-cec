@@ -537,7 +537,7 @@ SUB_PICTURE = "fotos:date"    # CC = la fecha de cada foto en una esquina (el d�
 NUMBER1 = "fotos:favorite"    # 1 = ★ guardar la foto en Favoritas (otra vez: sacarla); se ven desde Carpetas ▸
 NUMBER2 = "fotos:order"       # 2 = el orden: al azar → de la más vieja → de la más nueva → carpeta por carpeta (queda elegido)
 NUMBER3 = "fotos:dates"       # 3 = elegir por fecha: desde qué mes y año (y hasta cuál, si se quiere)
-NUMBER4 = "fotos:search"      # 4 = buscar por texto («perro en la playa»), si está el buscador
+NUMBER4 = "fotos:search"      # 4 = buscar y filtrar: texto, personas, fechas, lugar y qué se ve, todo junto (una lista)
 NUMBER5 = "fotos:place"       # 5 = las fotos de este lugar (las sacadas cerca de esta, si tiene GPS); otra vez: sin el lugar
 NUMBER6 = "fotos:photomap"    # 6 = el mapa de las fotos: dónde hay, elegir una zona o un lugar
 NUMBER7 = "fotos:trips"       # 7 = los viajes (armados solos con las fechas y los lugares)
@@ -759,7 +759,7 @@ map = true                           # verde = dónde se sacó la foto (con GPS)
 map_tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"   # de dónde salen los mosaicos del mapa
 scroll_step = 150                    # píxeles que se mueve la foto con zoom por cada flecha
 zoom_step = 25                       # % que acerca o aleja cada paso de zoom
-search_dir = ""                      # buscar por texto (4, o «Buscar» en Carpetas): el índice de rclip y los
+search_dir = ""                      # buscar por texto (4, o «Buscar y filtrar» en Carpetas): el índice de rclip y los
                                      # modelos ("" = ~/.local/share/tele-cec/buscador; ver apps/photosearch.py)
 search_results = 80                  # cuántas fotos muestra una búsqueda (de la más parecida a la menos)
 search_index = true                  # agregar al índice las fotos y videos nuevos, de fondo, solo con la TV sin usar

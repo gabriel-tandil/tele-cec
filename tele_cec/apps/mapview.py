@@ -97,6 +97,16 @@ def visible_places(st: MapState, n: int = 9) -> list[tuple[str, float, float, in
     return photoplaces.group_places(seen, n)
 
 
+def all_places(st: MapState, n: int = 400) -> list[tuple[str, float, float, int]]:
+    """Todos los lugares con fotos (de lo que se ve), de más a menos: para buscar uno por nombre."""
+    return photoplaces.group_places(st.cells, n)
+
+
+def place_km(lat: float) -> float:
+    """El radio de un lugar elegido por nombre: el mismo círculo que el mapa al ir a un lugar de la lista."""
+    return round(min(SIZE) * CIRCLE * photomap.meters_per_pixel(lat, START_ZOOM) / 1000, 2)
+
+
 def radius_km(st: MapState) -> float:
     px = min(SIZE) * CIRCLE
     return px * photomap.meters_per_pixel(st.lat, st.zoom) / 1000

@@ -3733,7 +3733,7 @@ echo '</mame>'
         row = next((i for i in its if i.get("mode") == "today"), None)
         check(row is not None and row["name"] == "▶ Un día como hoy" and row["enabled"]
               and row["sub"] == "15 de noviembre: 4 fotos y 1 video de 2009, 2014 y 2017"
-              and its.index(row) == 1 and its[2].get("mode") == "favorites" and its[3]["kind"] == "dates",
+              and its.index(row) == 1 and its[2].get("mode") == "favorites" and its[3]["kind"] == "filter",
               f"en la carpeta de Fotos, después de los modos: «Un día como hoy» (y «Favoritas») con cuántas y de qué "
               f"años: {row}")
         _, its = ctl._picker_entries("fotos", hoy / "2014")
@@ -4207,9 +4207,12 @@ echo '</mame>'
     try:
         root = pd.roots()[0]
         rows = ctl._picker_entries("fotos", root)[1]
-        row = next((r for r in rows if r["name"] == photos_mod.DATES_DIR), None)
-        check(row is not None and row["kind"] == "dates" and row["path"] == str(root),
-              f"en la carpeta configurada está «Por fecha»: {row}")
+        frow = next((r for r in rows if r["kind"] == "filter"), None)
+        check(frow is not None and frow["name"] == "Buscar y filtrar" and frow["path"] == str(root)
+              and not any(r["kind"] in ("dates", "search", "photomap", "people") for r in rows),
+              f"en la carpeta configurada está «Buscar y filtrar» (en lugar de Por fecha, Buscar, Mapa y Personas): {frow}")
+        rows = rows + [menu_mod._dates_item(pd, root)]   # (el selector de fechas, como se abre desde la pantalla de filtros)
+        row = rows[-1]
         # El selector en la TV: desde Carpetas ▸ «Por fecha»
         ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_path = True, "folders", "fotos", root
         ctl._menu_items, ctl._menu_sel = rows, rows.index(row)
@@ -4241,6 +4244,7 @@ echo '</mame>'
         check(ctl._dates["y2"] is None and ov.dates_shown["fields"][3]["value"] == "—", "más atrás que «desde»: sin «hasta»")
         await ctl.a_menu("back")
         check(ctl._menu_mode == "folders", "Atrás: a Carpetas")
+        ctl._menu_items, ctl._menu_sel = rows, rows.index(row)   # (la fila de fechas agregada arriba)
         await ctl.a_menu("ok")
         check(ctl._menu_mode == "dates" and ctl._dates["y1"] == 2018 and ctl._dates["m1"] == 11,
               "al volver a entrar, lo último elegido")
@@ -4845,7 +4849,7 @@ echo '</mame>'
                           and ctl.cfg.action_for("menu", parse_key("CHANNEL_UP"))[0] == "menu:zoom_in",
                           "el 6 abre el mapa; en el menú, Canal ± acercan y alejan")
                     rows6 = ctl._picker_entries("fotos", pd.roots()[0])[1]
-                    check(any(r_["kind"] == "photomap" for r_ in rows6), "en Carpetas está «Mapa»")
+                    check(not any(r_["kind"] == "photomap" for r_ in rows6), "en Carpetas ya no está «Mapa» (va en filtros)")
                 finally:
                     mapview_mod.render = real_render
                     pd.photo_info, pd.running, pd.toggle_pause = real6  # type: ignore[method-assign]
@@ -4868,9 +4872,9 @@ echo '</mame>'
         ctl.activities["fotos"] = pd
         try:
             root = pd.roots()[0]
-            rows = ctl._picker_entries("fotos", root)[1]
-            row = next((r_ for r_ in rows if r_["kind"] == "search"), None)
-            check(row is not None and row["name"] == "Buscar", f"en la carpeta configurada está «Buscar»: {rows[-3:]}")
+            rows = ctl._picker_entries("fotos", root)[1] + [menu_mod._search_item(pd, root)]
+            row = rows[-1]
+            check(row is not None and row["name"] == "Buscar", f"la pantalla de buscar: {rows[-3:]}")
             ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_path = True, "folders", "fotos", root
             ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(row), rows
             await ctl.a_menu("ok")
@@ -5141,9 +5145,9 @@ echo '</mame>'
     real_tp_p = pd.toggle_pause
     try:
         root = pd.roots()[0]
-        rows = ctl._picker_entries("fotos", root)[1]
-        prow = next((r_ for r_ in rows if r_["kind"] == "people"), None)
-        check(prow is not None and prow["name"] == "Personas", "en Carpetas están «Personas»")
+        rows = ctl._picker_entries("fotos", root)[1] + [menu_mod._people_item(pd, root)]
+        prow = rows[-1]
+        check(prow is not None and prow["name"] == "Personas", "la lista de «Personas»")
         ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_path = True, "folders", "fotos", root
         ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(prow), rows
         await ctl.a_menu("ok")
@@ -5192,6 +5196,82 @@ echo '</mame>'
                              "filter:kind=photos&q=perro"],
               f"OK abre las personas; sobre otro filtro lo deja; ✕ las saca: {switched_p}")
         check(ctl.cfg.action_for("fotos", parse_key("NUMBER0"))[0] == "fotos:people", "el 0 elige por personas")
+
+        print("Fotos: la pantalla de filtros (4)")
+        n_sw = len(switched_p)
+        pd.mode, pd.paused = "filter:kind=photos&date=2019&q=perro", False  # type: ignore[misc]
+        ctl._menu_open, ctl._menu_mode = False, "activities"
+        await ctl.filters_open(root, fotos=pd)   # (lo que hace 4 sobre la presentación)
+        names_f = [it["name"] for it in ov.items]
+        check(ctl._menu_mode == "filters" and pd.paused and names_f[0].startswith("▶ Ver las más parecidas a «perro»")
+              and "Texto: «perro»" in names_f and "Fechas: 2019" in names_f and "Personas: —" in names_f
+              and "Qué se ve: solo fotos" in names_f and names_f[-1] == "✕ Sacar todos los filtros",
+              f"4 sobre la presentación: todo lo elegido, en una lista: {names_f}")
+
+        def row_f(field):
+            return next(i for i, it in enumerate(ov.items) if it.get("field") == field)
+
+        async def go_row(field):
+            ctl._menu_sel = ctl._filters["sel"] = row_f(field)
+        await go_row("people")
+        await ctl.a_menu("ok")
+        check(ctl._menu_mode == "people" and "con «perro» · 2019 · solo fotos" in ov.title,
+              f"OK en Personas: la lista, con lo demás elegido: {ov.title}")
+        await ctl.a_menu("options")
+        await ctl.a_menu("ok")
+        check(ctl._menu_mode == "filters" and ctl._filters["base"].people == (1,) and len(switched_p) == n_sw
+              and any(it["name"] == "Personas: Persona A" for it in ov.items),
+              f"lo elegido vuelve a la pantalla de filtros (sin abrir nada): {[it['name'] for it in ov.items]}")
+        await go_row("people")
+        await ctl.a_menu("ok")
+        await ctl.a_menu("back")
+        check(ctl._menu_mode == "filters" and ctl._filters["base"].people == (1,), "Atrás en un elector: vuelve sin cambiar")
+        await go_row("q")
+        await ctl.a_menu("delete")
+        await go_row("dates")
+        await ctl.a_menu("delete")
+        flt_f = ctl._filters["base"]
+        check(not flt_f.q and not flt_f.dated and flt_f.people == (1,) and ov.items[0]["name"].startswith("▶ Ver: "),
+              f"Rojo saca el de la fila (el texto y las fechas): {flt_f} {ov.items[0]['name']}")
+        await go_row("kind")
+        await ctl.a_menu("ok")
+        check(ctl._filters["base"].kind == "mixed", "OK en «Qué se ve» lo cambia")
+        await go_row("place")
+        await ctl.a_menu("ok")
+        check(ctl._menu_mode == "places" and ov.items[0].get("map"), f"OK en Lugar: el mapa y los lugares: {ov.items[:2]}")
+        prow_f = next((i for i, it in enumerate(ov.items) if it.get("place")), None)
+        if prow_f is not None:
+            ctl._menu_sel = prow_f
+            pname = ov.items[prow_f]["place"][0]
+            await ctl.a_menu("ok")
+            check(ctl._menu_mode == "filters" and ctl._filters["base"].where == pname and ctl._filters["base"].near
+                  and ctl._filters["base"].people == (1,), f"elegir un lugar por nombre: {ctl._filters['base']}")
+        else:
+            await ctl.a_menu("back")
+        real_inst_f = pd.searcher.installed
+        pd.searcher.installed = lambda: True  # type: ignore[method-assign]
+        try:
+            await ctl.a_menu("pick:7")
+            check(ctl._menu_mode == "search" and ctl._search["text"] == "p" and ctl._filters.get("child"),
+                  f"un número sobre la pantalla de filtros empieza a escribir qué buscar: {ctl._search.get('text')}")
+            await ctl.a_menu("back")
+        finally:
+            pd.searcher.installed = real_inst_f  # type: ignore[method-assign]
+        await ctl.a_menu("back")
+        check(ctl._menu_mode == "activities" and not pd.paused and len(switched_p) == n_sw,
+              "Atrás: sigue la presentación como estaba")
+        await ctl.filters_open(root, fotos=pd)
+        await go_row("people")
+        await ctl.a_menu("ok")
+        await ctl.a_menu("options")
+        await ctl.a_menu("ok")
+        ctl._menu_sel = ctl._filters["sel"] = 0
+        await ctl.a_menu("ok")
+        await asyncio.sleep(0)
+        await ov.hide()
+        check(switched_p[n_sw:] == ["filter:kind=photos&date=2019&q=perro&people=1&who=Persona+A"],
+              f"▶ Ver: abre todo lo elegido junto: {switched_p[n_sw:]}")
+        check(ctl.cfg.action_for("fotos", parse_key("NUMBER4"))[0] == "fotos:search", "el 4 abre la pantalla de filtros")
 
         print("Fotos: las caras de esta foto (9)")
         from tele_cec.apps import facesview as fv_mod
@@ -5393,8 +5473,8 @@ echo '</mame>'
         st_, body_, _c, _h = await fw.post({"que": "rara"})
         check(st_ == 400 and "desconocida" in json.loads(body_)["error"], "una acción desconocida: error 400")
         pd.faces = faces_mod.FaceDB(tmp / "sin-caras", str(pf_root))
-        rows = ctl._picker_entries("fotos", root)[1]
-        check(not any(r_["kind"] == "people" for r_ in rows), "sin la base de caras no aparece «Personas»")
+        check(menu_mod._people_item(pd, root) is None and "personas" not in menu_mod._filter_item(pd, root)["sub"],
+              "sin la base de caras no aparece «Personas» (ni en la pantalla de filtros)")
     finally:
         pd.faces = fdb
         pd.toggle_pause = real_tp_p  # type: ignore[method-assign]

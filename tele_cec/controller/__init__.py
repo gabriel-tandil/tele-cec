@@ -29,6 +29,7 @@ from .android import AndroidMenuMixin
 from .browser import BrowserMixin
 from .core import CoreMixin
 from .faces import FacesMenuMixin
+from .filters import FiltersMenuMixin
 from .games import GamesMenuMixin
 from .media import MediaMixin
 from .menu import MenuMixin
@@ -37,7 +38,7 @@ from .sleep import SleepMixin
 from .web import WebMixin
 
 
-class Controller(CoreMixin, BrowserMixin, NetflixMixin, ActivitiesMixin, MenuMixin, AndroidMenuMixin, GamesMenuMixin, FacesMenuMixin,
+class Controller(CoreMixin, BrowserMixin, NetflixMixin, ActivitiesMixin, MenuMixin, AndroidMenuMixin, GamesMenuMixin, FacesMenuMixin, FiltersMenuMixin,
                  MediaMixin, WebMixin, SleepMixin):
     def __init__(self, cfg: Config, browser: Browser):
         self.cfg = cfg

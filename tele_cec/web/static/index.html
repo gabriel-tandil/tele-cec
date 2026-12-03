@@ -817,8 +817,10 @@ function sitesPage(app) {
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
 // fechas y qué se ve (fotos y videos, solo fotos, solo videos). Lo encontrado en miniatura y «▶ Ver en la TV».
 function filterPage(app, root, focus) {
-  const st = {q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], pq: "", res: null, init: false};  // queda al volver
-  return {
+  // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
+  const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], pq: "", near: null, lq: "", res: null, init: false});
+  let st = fresh();
+  const self = {
     title: app.name,
     async render(body, page) {
       body.replaceChildren(note("Cargando…"));
@@ -907,6 +909,52 @@ function filterPage(app, root, focus) {
         label.href = "/caras";
         parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips, label);
       }
+      // El lugar: uno de la lista (los que tienen fotos, buscando por nombre) o una zona del mapa
+      const places = r0.places || [];
+      if (places.length) {
+        const lchips = el("div", "seg");
+        const lin = el("input");
+        lin.type = "search";
+        lin.placeholder = "Buscar un lugar";
+        lin.autocomplete = "off";
+        lin.value = st.lq;
+        const showPlaces = () => {
+          const t = foldText(st.lq.trim());
+          const chips = [];
+          if (st.near) {
+            const b = el("button", "on", `✓ Cerca de ${st.near.where || "la zona elegida"} ✕`);
+            b.title = `a menos de ${String(st.near.km).replace(".", ",")} km`;
+            b.addEventListener("click", () => { buzz(); st.near = null; showPlaces(); sync(); });
+            chips.push(b);
+          }
+          places.filter((pl) => !(st.near && pl.name === st.near.where) && (!t || foldText(pl.name).includes(t)))
+            .slice(0, t ? 40 : 12).forEach((pl) => {
+              const b = el("button", "", `${pl.name} (${pl.count.toLocaleString("es-AR")})`);
+              b.addEventListener("click", () => {
+                buzz();
+                st.near = {lat: pl.lat, lon: pl.lon, km: pl.km, where: pl.name};
+                st.lq = lin.value = "";
+                showPlaces();
+                sync();
+              });
+              chips.push(b);
+            });
+          lchips.replaceChildren(...chips);
+        };
+        lin.addEventListener("input", () => { st.lq = lin.value; showPlaces(); });
+        showPlaces();
+        parts.push(el("div", "sect", "Lugar"), lin, lchips);
+        if (r0.map) {
+          const mb = el("button", "", "🗺 Elegir en el mapa");
+          mb.style.cssText = "width:100%;margin-top:6px";
+          mb.addEventListener("click", () => {
+            buzz();
+            show(mapPage(app, root, {base: mode(true), near: st.near,
+                                     pick: (nr) => { st.near = nr; st.res = null; back(); }}));
+          });
+          parts.push(mb);
+        }
+      }
       // Las fechas
       const sel = (opts, value, onChange) => {
         const e = el("select");
@@ -940,14 +988,18 @@ function filterPage(app, root, focus) {
       });
       parts.push(el("div", "sect", "Qué"), kinds);
       const go = el("button", "go", "Ver qué hay");
-      go.style.width = "100%";
-      go.style.marginTop = "14px";
+      go.style.flex = "1";
       go.addEventListener("click", () => { if (q) q.blur(); run(); });
+      const clear = el("button", "", "Limpiar todo");
+      clear.addEventListener("click", () => { buzz(); st = fresh(); st.init = true; self.render(body, page); });
+      const gobox = el("div");
+      gobox.style.cssText = "display:flex;gap:8px;margin-top:14px";
+      gobox.append(go, clear);
       const info = note(""), out = el("div");
-      parts.push(go, info, out);
+      parts.push(gobox, info, out);
       body.replaceChildren(...parts);
 
-      const mode = () => {
+      const mode = (noPlace) => {  // (noPlace: sin el lugar, para el mapa)
         const p = new URLSearchParams();
         if (st.kind !== "mixed") p.set("kind", st.kind);
         if (st.y1) {
@@ -960,11 +1012,15 @@ function filterPage(app, root, focus) {
           p.set("people", st.people.join(","));
           p.set("who", names.length > 1 ? names.slice(0, -1).join(", ") + " y " + names[names.length - 1] : names.join(""));
         }
+        if (st.near && !noPlace) {
+          p.set("near", `${(+st.near.lat).toFixed(5)},${(+st.near.lon).toFixed(5)},${st.near.km}`);
+          if (st.near.where) p.set("where", st.near.where);
+        }
         return "filter:" + p.toString();
       };
       let asked = 0;
       async function run() {
-        if (!st.y1 && !st.q.trim() && !st.people.length) { say(info, "Elegí personas, fechas o escribí qué buscar"); out.replaceChildren(); return; }
+        if (!st.y1 && !st.q.trim() && !st.people.length && !st.near) { say(info, "Elegí personas, fechas, un lugar o escribí qué buscar"); out.replaceChildren(); return; }
         buzz();
         const n = ++asked;
         info.style.display = "";
@@ -982,7 +1038,7 @@ function filterPage(app, root, focus) {
           if (st.y2 === st.y1 && st.m1 && st.m2 && st.m2 < st.m1) { st.m2 = st.m1; m2.value = String(st.m2); }
           m1.disabled = !st.y1; y2.disabled = !st.y1; m2.disabled = !st.y1 || !st.y2;
         }
-        if (!st.q.trim() && (st.y1 || st.people.length)) run();
+        if (!st.q.trim() && (st.y1 || st.people.length || st.near)) run();
       }
       function showResults(r) {
         info.style.display = "none";
@@ -1021,17 +1077,22 @@ function filterPage(app, root, focus) {
       }
       sync();
       if (st.res) showResults(st.res);
+      else if (st.near || st.people.length) run();
       else if (!st.y1) say(info, r0.search ? (r0.status === "listo" ? "Escribí qué buscar y/o elegí fechas"
         : "Preparando el buscador (tarda hasta un minuto). Ya podés escribir.") : "Elegí desde qué fecha",
         r0.search && r0.status !== "listo");
     },
   };
+  return self;
 }
 
 // Fotos «Mapa»: dónde hay fotos. Arrastrar con el dedo lo mueve, tocarlo lo centra ahí; + y − (o pellizcar)
 // acercan y alejan; los lugares con más fotos van directo. «▶ Ver en la TV» muestra las de la zona del medio (el círculo azul).
-function mapPage(app, root) {
-  const st = {lat: null, lon: null, z: null};  // dónde quedó (al volver a esta página)
+function mapPage(app, root, opts) {
+  // opts (desde «Buscar y filtrar»): base = el filtro sin el lugar (solo esas fotos), near = el lugar ya elegido,
+  // pick(lugar) = «Usar esta zona» (en lugar de verla en la TV).
+  opts = opts || {};
+  const st = {lat: opts.near ? opts.near.lat : null, lon: opts.near ? opts.near.lon : null, z: opts.near ? 12 : null};
   return {
     title: app.name,
     async render(body, page) {
@@ -1054,6 +1115,7 @@ function mapPage(app, root) {
         const n = ++asked;
         const p = new URLSearchParams({path: root});
         if (st.lat != null) { p.set("lat", st.lat); p.set("lon", st.lon); p.set("z", st.z); }
+        if (opts.base) p.set("base", opts.base);
         Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
         status.style.display = "";
         say(status, "Armando el mapa…", true);
@@ -1126,9 +1188,11 @@ function mapPage(app, root) {
       img.addEventListener("pointercancel", (ev) => { fingers.delete(ev.pointerId); if (!fingers.size) { drag = null; moveImg(); } });
       plus.addEventListener("click", () => { buzz(); ask({zoom: 1}); });
       minus.addEventListener("click", () => { buzz(); ask({zoom: -1}); });
+      if (opts.pick) tv.textContent = "✓ Usar esta zona";
       tv.addEventListener("click", async () => {
         if (!cur || !cur.mode) return;
         buzz();
+        if (opts.pick) { opts.pick({lat: cur.lat, lon: cur.lon, km: cur.km_n, where: cur.where}); return; }
         const x = await openApp(app, {folder: root, mode: cur.mode});
         if (x.ok) back();
       });
@@ -1218,9 +1282,10 @@ function folderPage(app, path, atDefault) {
       const shown = [];  // [fila, texto para filtrar]
       r.items.forEach((f) => {
         const it = {name: f.fav ? f.name.replace(/^★ /, "") : f.name, sub: f.sub, enabled: f.enabled, icon: f.icon,
-                    glyph: f.kind === "dates" ? "cal" : f.kind === "search" ? "search" : f.kind === "photomap" ? "map" : f.kind === "trips" ? "plane" : f.kind === "people" ? "play" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
+                    glyph: f.kind === "dates" ? "cal" : f.kind === "search" || f.kind === "filter" ? "search" : f.kind === "photomap" ? "map" : f.kind === "trips" ? "plane" : f.kind === "people" ? "play" : f.kind === "dir" || f.kind === "empty" ? "folder" : "play"};
         rows.appendChild(row(it, () => {
           if (f.kind === "dir") show(folderPage(app, f.path));
+          else if (f.kind === "filter") show(filterPage(app, f.path));
           else if (f.kind === "dates") show(filterPage(app, f.path, "dates"));
           else if (f.kind === "search") show(filterPage(app, f.path, "search"));
           else if (f.kind === "photomap") show(mapPage(app, f.path));
