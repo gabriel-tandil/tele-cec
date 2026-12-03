@@ -283,9 +283,10 @@ def _people_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
 
 
 def people_rows(act: activities_mod.PhotosActivity) -> list[dict]:
-    """Las personas con caras, de la que está en más fotos a la que está en menos: [{"id", "name", "files",
-    "sub"}]."""
-    return [dict(p, sub=_plural(p["files"], ("foto o video", "fotos y videos"))) for p in act.faces.people()]
+    """Las personas con caras, de la que está en más fotos a la que está en menos: [{"id", "name", "files", "face",
+    "sub", "icon"}] (icon: el recorte de su cara, para el panel)."""
+    return [dict(p, sub=_plural(p["files"], ("foto o video", "fotos y videos")),
+                 icon=act.faces.portrait_file(p.get("face")) or "personas.svg") for p in act.faces.people()]
 
 
 def trip_rows(act: activities_mod.PhotosActivity, entries: list[dict]) -> list[dict]:
@@ -2399,7 +2400,8 @@ class MenuMixin:
         for r in shown:
             on = r["id"] in marked
             items.append({"kind": "play", "path": str(root), "name": ("✓ " if on else "") + r["name"],
-                          "sub": r["sub"], "icon": "personas.svg", "enabled": True, "current": on, "person": r})
+                          "sub": r["sub"], "icon": r.get("icon") or "personas.svg", "enabled": True, "current": on,
+                          "person": r})
         if not rows:
             items.append({"kind": "empty", "path": str(root), "name": "Todavía no hay personas con nombre",
                           "icon": "personas.svg", "enabled": False, "current": False,

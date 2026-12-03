@@ -116,6 +116,8 @@
   .seg button { flex: none; padding: 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 600;
     border: 2px solid var(--chip-line); color: var(--muted); }
   .seg button.on { background: var(--sel-bg); color: var(--sel-text); border-color: var(--sel-bg); }
+  .seg button.pic { display: inline-flex; align-items: center; gap: 7px; padding: 3px 12px 3px 3px; }
+  .seg button.pic img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--chip-line); }
   .detail { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; align-items: center; margin: 4px 6px 8px; }
   .detail .ic { width: 92px; height: 92px; }
   .detail .name { font-size: 18px; }
@@ -892,7 +894,15 @@ function filterPage(app, root, focus) {
           const on = people.filter((p) => st.people.includes(p.id));
           const rest = people.filter((p) => !st.people.includes(p.id) && (!t || foldText(p.name).includes(t)));
           pchips.replaceChildren(...on.concat(rest.slice(0, t ? 40 : 16)).map((p) => {
-            const b = el("button", st.people.includes(p.id) ? "on" : "", p.name);
+            const b = el("button", (st.people.includes(p.id) ? "on" : "") + (p.face ? " pic" : ""));
+            if (p.face) {   // su cara (la elegida en /caras o en la TV, o una que se ve bien)
+              const im = el("img");
+              im.src = `/api/caras/cara/${p.face}`;
+              im.alt = "";
+              im.loading = "lazy";
+              b.append(im);
+            }
+            b.append(p.name);
             b.title = p.sub;
             b.addEventListener("click", () => {
               buzz();
@@ -905,7 +915,7 @@ function filterPage(app, root, focus) {
         };
         pin.addEventListener("input", () => { st.pq = pin.value; showPeople(); });
         showPeople();
-        const label = el("a", "facelink", "Ponerles nombre a las caras →");
+        const label = el("a", "facelink", "Ponerles nombre a las caras o cambiar con qué cara se ve cada una →");
         label.href = "/caras";
         parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips, label);
       }

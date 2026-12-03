@@ -51,8 +51,10 @@ class FaceLabeler:
         return np.frombuffer(b, np.float32)
 
     def people(self) -> list[list]:
-        """[[id, nombre, caras]] de las personas con caras, de la que tiene más a la que tiene menos."""
-        return [list(r) for r in self._c().execute(
+        """[[id, nombre, caras, la cara que la muestra]] de las personas con caras, de la que tiene más a la que tiene
+        menos (la cara: la elegida o una que se ve bien, ver FaceDB.portraits; None en «(ignorar)»)."""
+        faces = self.db.portraits()
+        return [list(r) + [faces.get(r[0])] for r in self._c().execute(
             "SELECT p.id, p.nombre, count(c.id) n FROM personas p LEFT JOIN caras c ON c.persona = p.id "
             "GROUP BY p.id HAVING n > 0 ORDER BY n DESC").fetchall()]
 
@@ -406,6 +408,12 @@ class FaceLabeler:
             self.db.push_undo(self.db.snapshot(ids))
             c.execute("UPDATE caras SET persona = ? WHERE persona = ?", (self._pid(name), int(d["p"])))
             return f"Ahora es {name}"
+        if q == "retrato":  # la cara que muestra a esa persona
+            p, i = int(d["p"]), int(d["cara"])
+            if not c.execute("SELECT 1 FROM caras WHERE id = ? AND persona = ?", (i, p)).fetchone():
+                raise ValueError("esa cara no es de esa persona")
+            c.execute("INSERT OR REPLACE INTO retratos VALUES (?, ?)", (p, i))
+            return "Listo: se muestra con esa cara"
         if q == "bien":  # un caso entero, o caras sueltas de un par
             keys = [f"c{int(i)}-{d['nombre']}" for i in d["ids"]] if d.get("ids") else [str(d["clave"])]
             c.executemany("INSERT OR IGNORE INTO revisados VALUES (?)", [(x,) for x in keys])

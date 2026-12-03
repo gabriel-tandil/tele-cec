@@ -11,6 +11,7 @@ Tablas:
       (EXIF) y achicada a 1600 de lado; vector: 128 float32 normalizados; recorte: JPEG de 112×112.
   personas(id, nombre): «(ignorar)» es la de las caras que no son de nadie (desconocidos, errores).
   grupos(cara, grupo), noes(cara, persona), revisados(clave): los usa el etiquetado del celular.
+  retratos(persona, cara): la cara elegida para mostrar a esa persona (si no hay, se elige sola una que se vea bien).
 
 Para buscar caras en las fotos nuevas (faceindex.py) hace falta, en esa carpeta:
   modelos/yunet.onnx y modelos/sface.onnx (OpenCV Zoo: face_detection_yunet y face_recognition_sface)
@@ -39,6 +40,11 @@ TOP_K = 10             # el parecido con una persona: el promedio de sus caras m
 MAX_PEOPLE = 10        # en un filtro, como mucho
 UNDO_MAX = 200
 BACKUPS_KEPT = 14      # respaldos diarios de los nombres que se guardan
+# Quién parece ser una cara sin nombre, según el parecido con la persona más parecida (medido con las caras ya
+# nombradas: 9 de cada 10 dan 0,62 o más; de las marcadas «no es nadie», solo 1 de cada 7):
+SURE = 0.62            # desde acá: solo el nombre
+MAYBE = 0.52           # desde acá: «Fulano ?»
+FLOOR = 0.42           # desde acá: «Fulano ??»; menos, no se dice
 
 
 def fold(text: str) -> str:
@@ -53,6 +59,25 @@ def people_text(names: list[str]) -> str:
     return ", ".join(names[:-1]) + " y " + names[-1]
 
 
+def guess_text(name: str, score: float) -> str:
+    """«Fulano», «Fulano ?» o «Fulano ??» según cuánto se parece; «» si se parece poco."""
+    if score >= SURE:
+        return name
+    if score >= MAYBE:
+        return f"{name} ?"
+    return f"{name} ??" if score >= FLOOR else ""
+
+
+def face_text(name: str, sug: tuple | None = None) -> str:
+    """Quién es una cara: «Fulano ✓» si tiene ese nombre puesto; si no, a quién se parece (guess_text); «» si nada.
+    sug: (persona, nombre, parecido) de suggest()."""
+    if name == IGNORE:
+        return ""
+    if name:
+        return f"{name} ✓"
+    return guess_text(sug[1], sug[2]) if sug else ""
+
+
 class FaceDB:
     """La base de caras, compartida por la TV y el celular (una conexión, con un candado: se usa desde hilos)."""
 
@@ -63,6 +88,7 @@ class FaceDB:
         self._conn: sqlite3.Connection | None = None
         self._people: tuple | None = None      # (sello, lista) de people()
         self._named: tuple | None = None       # (sello, ids, archivos, personas, vectores, cortes) para suggest
+        self._portraits: tuple | None = None   # (sello, {persona: cara}) de portraits()
         self._gen = 0                          # sube con cada cambio hecho desde acá
         # Deshacer (compartido por la TV y el celular): por acción, {"prev": [(cara, persona, grupo) de antes],
         # "noes": [(cara, persona) agregados]}
@@ -82,6 +108,7 @@ class FaceDB:
             c.execute("PRAGMA journal_mode=WAL")
             c.execute("PRAGMA foreign_keys=ON")
             c.execute("CREATE TABLE IF NOT EXISTS personas(id INTEGER PRIMARY KEY, nombre TEXT UNIQUE)")
+            c.execute("CREATE TABLE IF NOT EXISTS retratos(persona INTEGER PRIMARY KEY, cara INTEGER)")
             self._conn = c
         return self._conn
 
@@ -133,9 +160,84 @@ class FaceDB:
             per.setdefault(pid, set()).add(rel.rsplit("__", 1)[0] if tipo == "video" else rel)
         out = sorted(({"id": pid, "name": names[pid], "files": len(fs)} for pid, fs in per.items()),
                      key=lambda p: (-p["files"], fold(p["name"])))
+        faces = self.portraits()
+        for p in out:
+            p["face"] = faces.get(p["id"])
         with self._lock:
             self._people = (st, out)
         return out
+
+    # ------------------------------------------------------------ la cara de cada persona
+    def portraits(self) -> dict[int, int]:
+        """{persona: cara}: la que la muestra. La elegida (set_portrait) o, si no, una que se vea bien: de las más
+        grandes y de foto (no de video), la más parecida al promedio de sus caras (de frente, nítida, típica)."""
+        if not self.available():
+            return {}
+        try:
+            import numpy as np  # noqa: PLC0415
+        except ImportError:
+            return {}
+        with self._lock:
+            st = self._stamp()
+            if self._portraits is not None and self._portraits[0] == st:
+                return self._portraits[1]
+            c = self._c()
+            chosen = dict(c.execute("SELECT r.persona, r.cara FROM retratos r JOIN caras c ON c.id = r.cara "
+                                    "AND c.persona = r.persona").fetchall())
+            ids, _arch, _per, vec, cuts = self._named_vectors()
+            info = {i: (side if crop else -1, tipo == "foto") for i, side, tipo, crop in c.execute(
+                "SELECT c.id, min(c.x2 - c.x1, c.y2 - c.y1), a.tipo, c.recorte IS NOT NULL FROM caras c "
+                "JOIN archivos a ON a.id = c.archivo WHERE c.persona IS NOT NULL")}
+        out: dict[int, int] = {}
+        for pid, a, b in cuts:
+            if pid in chosen:
+                out[pid] = chosen[pid]
+                continue
+            v = vec[a:b]
+            m = v.mean(0)
+            m /= np.linalg.norm(m) or 1.0
+            sim = v @ m
+            side = np.array([info.get(int(i), (-1, False))[0] for i in ids[a:b]], np.float32)  # -1: sin recorte
+            photo = np.array([info.get(int(i), (-1, False))[1] for i in ids[a:b]], bool) & (side >= 0)
+            ok = photo if photo.any() else side >= 0
+            if ok.any():
+                ok &= side >= np.median(side[ok])   # de las más grandes (la mitad)
+            else:
+                ok = np.ones(len(v), bool)
+            out[pid] = int(ids[a + int(np.argmax(np.where(ok, sim, -np.inf)))])
+        with self._lock:
+            self._portraits = (st, out)
+        return out
+
+    def set_portrait(self, person: int, face: int) -> bool:
+        """Esa cara (que tiene que ser de esa persona) pasa a mostrarla."""
+        with self._lock:
+            c = self._c()
+            if not c.execute("SELECT 1 FROM caras WHERE id = ? AND persona = ?", (int(face), int(person))).fetchone():
+                return False
+            c.execute("INSERT OR REPLACE INTO retratos VALUES (?, ?)", (int(person), int(face)))
+            c.commit()
+            self.changed()
+            return True
+
+    def portrait_file(self, face: int | None) -> str:
+        """El recorte de esa cara en un archivo (para el panel de la TV); «» si no hay."""
+        if not face:
+            return ""
+        out = self.dir / "retratos" / f"{int(face)}.jpg"
+        if not out.is_file():
+            data = self.crop(int(face))
+            if not data:
+                return ""
+            try:
+                out.parent.mkdir(exist_ok=True)
+                tmp = out.with_suffix(".tmp")
+                tmp.write_bytes(data)
+                tmp.replace(out)
+            except OSError as exc:
+                log.warning("Caras: no pude guardar el recorte %s (%s)", face, exc)
+                return ""
+        return str(out)
 
     def names_of(self, ids: list[int] | tuple[int, ...]) -> list[str]:
         """Los nombres de esas personas, en ese orden (las que ya no están, se saltean)."""
@@ -207,6 +309,24 @@ class FaceDB:
         names = [f["name"] for f in self.faces_of(path) if f["name"] and f["name"] != IGNORE]
         return list(dict.fromkeys(names))
 
+    def people_seen(self, path: str, quick: bool = True) -> list[str]:
+        """Quiénes están en esa foto o video, de izquierda a derecha y sin repetir: «Fulano ✓» los que tienen el
+        nombre puesto y, de las caras sin nombre, a quién se parecen («Fulano», «Fulano ?», «Fulano ??»)."""
+        out: dict[str, str] = {}
+        for f in self.faces_of(path):
+            if f["name"]:
+                if f["name"] != IGNORE:
+                    out[f["name"]] = face_text(f["name"])
+                continue
+            try:
+                sug = self.suggest(f["id"], 1, quick=quick)
+            except ImportError:
+                sug = []
+            text = face_text("", sug[0]) if sug else ""
+            if text and sug[0][1] not in out:
+                out[sug[0][1]] = text
+        return list(out.values())
+
     def crop(self, face_id: int) -> bytes | None:
         """El recorte (JPEG de 112×112) de una cara."""
         if not self.available():
@@ -250,18 +370,28 @@ class FaceDB:
         except Exception as exc:  # noqa: BLE001
             log.warning("Caras: no pude leer la base (%s)", exc)
 
-    def suggest(self, face_id: int, n: int = 6) -> list[tuple[int, str, float]]:
+    def suggest(self, face_id: int, n: int = 6, quick: bool = False) -> list[tuple[int, str, float]]:
         """[(persona, nombre, parecido)] de la más parecida a la menos: el promedio de las TOP_K caras más
-        parecidas de cada persona, sin contar las del mismo archivo ni esa misma cara."""
+        parecidas de cada persona, sin contar las del mismo archivo, esa misma cara ni las personas que se dijo que
+        no es («no es» del celular). quick: con las caras con nombre ya leídas aunque la base haya cambiado (y nada
+        si todavía no se leyeron), para no demorar un aviso."""
         import numpy as np  # noqa: PLC0415
         if not self.available():
             return []
         with self._lock:
-            row = self._c().execute("SELECT archivo, vector FROM caras WHERE id = ?", (int(face_id),)).fetchone()
+            c = self._c()
+            row = c.execute("SELECT archivo, vector FROM caras WHERE id = ?", (int(face_id),)).fetchone()
             if not row:
                 return []
-            ids, arch, _per, vec, cuts = self._named_vectors()
-            names = dict(self._c().execute("SELECT id, nombre FROM personas").fetchall())
+            if quick:
+                if self._named is None:
+                    return []
+                ids, arch, _per, vec, cuts = self._named[1:]
+            else:
+                ids, arch, _per, vec, cuts = self._named_vectors()
+            names = dict(c.execute("SELECT id, nombre FROM personas").fetchall())
+            no = ({p for (p,) in c.execute("SELECT persona FROM noes WHERE cara = ?", (int(face_id),))}
+                  if self._has_table("noes") else set())
         if not len(ids):
             return []
         v = np.frombuffer(row[1], np.float32)
@@ -269,6 +399,8 @@ class FaceDB:
         s[(arch == row[0]) | (ids == int(face_id))] = -np.inf
         out = []
         for pid, a, b in cuts:
+            if pid in no or pid not in names:
+                continue
             part = s[a:b]
             part = part[np.isfinite(part)]
             if not len(part):
@@ -376,7 +508,8 @@ class FaceDB:
     # ------------------------------------------------------------ respaldo
     def backup(self, keep: int = BACKUPS_KEPT) -> Path | None:
         """Copia liviana de los nombres en respaldos/nombres-AAAAMMDD-HHMM.json.gz (como respaldar.py, formato 2:
-        {"formato": 2, "nombres": [[tipo, archivo, x1, y1, x2, y2, persona]…], "noes": [...], "revisados": [...]}),
+        {"formato": 2, "nombres": [[tipo, archivo, x1, y1, x2, y2, persona]…], "noes": [...], "revisados": [...],
+        "retratos": [...] (como «nombres»)}),
         verificada; quedan las últimas `keep`. None si no se pudo."""
         import gzip  # noqa: PLC0415
         import json  # noqa: PLC0415
@@ -392,7 +525,10 @@ class FaceDB:
                     "noes": [list(r) for r in c.execute(
                         f"SELECT {face} JOIN noes n ON n.cara = c.id JOIN personas p ON p.id = n.persona")]
                     if "noes" in tables else [],
-                    "revisados": [r[0] for r in c.execute("SELECT clave FROM revisados")] if "revisados" in tables else []}
+                    "revisados": [r[0] for r in c.execute("SELECT clave FROM revisados")] if "revisados" in tables else [],
+                    "retratos": [list(r) for r in c.execute(
+                        f"SELECT {face} JOIN retratos r ON r.cara = c.id JOIN personas p ON p.id = r.persona")]
+                    if "retratos" in tables else []}
         out_dir = self.dir / "respaldos"
         try:
             out_dir.mkdir(mode=0o700, exist_ok=True)

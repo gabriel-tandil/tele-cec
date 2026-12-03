@@ -4484,6 +4484,36 @@ echo '</mame>'
           "ponerle nombre (una persona nueva o una que ya está, sin importar mayúsculas) y deshacer")
     check(fdb.name([unk["id"]], "PERSONA C") == 1 and fdb.faces_of(str(pf_root / "1900-1980" / "abuela.jpg"))[0]["name"] == "persona c"
           and fdb.unname([unk["id"]]) == 1, "el mismo nombre con otras mayúsculas es la misma persona")
+    check([faces_mod.guess_text("Persona A", x_) for x_ in (0.7, 0.62, 0.55, 0.45, 0.3)]
+          == ["Persona A", "Persona A", "Persona A ?", "Persona A ??", ""]
+          and faces_mod.face_text("Persona B") == "Persona B ✓" and faces_mod.face_text("(ignorar)") == ""
+          and faces_mod.face_text("", (1, "Persona A", 0.5)) == "Persona A ??" and faces_mod.face_text("") == "",
+          "quién es una cara: «✓» con el nombre puesto; sin nombre, el más parecido con «?» o «??» según el parecido")
+    check(fdb.people_seen(playa_f) == ["Persona A ✓", "Persona B ✓"], f"con nombre: {fdb.people_seen(playa_f)}")
+    check(fdb.unname([fa["id"]]) == 1 and fdb.people_seen(playa_f, quick=False) == ["Persona A", "Persona B ✓"]
+          and fdb.undo() == 1, "una cara sin nombre muy parecida a Persona A: «Persona A», sin el ✓")
+    fcon = sqlite3_f.connect(str(fdir / "caras.sqlite"))
+    fcon.execute("CREATE TABLE noes(cara INTEGER, persona INTEGER, PRIMARY KEY(cara, persona))")
+    fcon.execute("INSERT INTO noes VALUES (?, 1)", (fa["id"],))
+    fcon.commit()
+    check(fdb.suggest(fa["id"])[0][1] == "Persona B", "si se dijo que no es Persona A, no se sugiere Persona A")
+    fcon.execute("DELETE FROM noes")
+    fcon.commit()
+    fcon.close()
+    by_f = {f_["id"]: f_ for f_ in fdb.faces_of(playa_f) + fdb.faces_of(vid_f)
+            + fdb.faces_of(str(pf_root / "2020" / "11" / "IMG_20201101_090000.jpg"))}
+    port_ = {p_["name"]: p_["face"] for p_ in fdb.people()}
+    check(by_f.get(port_["Persona A"], {}).get("frame") == "" and by_f.get(port_["Persona B"], {}).get("frame") == "",
+          f"la cara de cada persona: una de foto (no de video), grande y con recorte: {port_}")
+    vid_a = [f_ for f_ in fdb.faces_of(vid_f) if f_["person"] == 1][0]["id"]
+    vid_b = [f_ for f_ in fdb.faces_of(vid_f) if f_["person"] == 2][0]["id"]
+    check(not fdb.set_portrait(1, vid_b) and fdb.set_portrait(1, vid_a)
+          and {p_["name"]: p_["face"] for p_ in fdb.people()}["Persona A"] == vid_a
+          and fdb.portraits()[2] == port_["Persona B"],
+          "se puede elegir otra cara (solo una de esa persona)")
+    pf_file = fdb.portrait_file(vid_a)
+    check(pf_file.endswith(f"retratos/{vid_a}.jpg") and Path(pf_file).read_bytes() == b"\xff\xd8"
+          and fdb.portrait_file(None) == "", f"el recorte en un archivo, para el panel de la TV: {pf_file}")
     pf_ = photos_mod.Filter(people=(1, 2), who="Persona A y Persona B")
     check(pf_.mode() == "filter:people=1%2C2&who=Persona+A+y+Persona+B" and photos_mod.parse_filter(pf_.mode()) == pf_
           and pf_.name() == "Persona A y Persona B" and not pf_.empty
@@ -4569,7 +4599,7 @@ echo '</mame>'
                                                            start=None, end=None).mode())
             check(ok and names(opened_s) == ["playa.jpg", "VID-20201120-WA0001.mp4"],
                   f"…dos personas juntas y texto, sin fechas: {names(opened_s)}")
-            check("Personas: Persona A y Persona B" in pd.describe_photo({"path": playa_f}),
+            check("Personas: Persona A ✓ y Persona B ✓" in pd.describe_photo({"path": playa_f}),
                   "con azul: quiénes están en la foto")
             ok = await pd.open(pf_root, mode=photos_mod.with_kind(both, "photos"))
             check(ok and names(opened_s) == ["playa.jpg"], f"…solo fotos: {names(opened_s)}")
@@ -5162,6 +5192,7 @@ echo '</mame>'
         await ctl.a_menu("options")
         await ctl.a_menu("down")
         await ctl.a_menu("options")
+        check(all("retratos/" in it["icon"] for it in ov.items), f"cada persona con su cara: {[it['icon'] for it in ov.items]}")
         check([it["name"] for it in ov.items] == ["✓ Persona A", "✓ Persona B"] and "marcadas: Persona A y Persona B" in ov.title
               and "donde están juntas" in ov.hint, f"el amarillo marca varias: {ov.title}")
         await ctl.a_menu("pick:9")
@@ -5289,7 +5320,7 @@ echo '</mame>'
             pd.mode, pd.paused = photos_mod.Filter("photos", q="perro").mode(), False  # type: ignore[misc]
             await ctl.a_menu("close")
             await ctl.faces_open(pd)
-            check(ctl._menu_mode == "faces" and pd.paused and ov.image_lines == ["▸ 1 · Persona A", "2 · Persona B"]
+            check(ctl._menu_mode == "faces" and pd.paused and ov.image_lines == ["▸ 1 · Persona A ✓", "2 · Persona B ✓"]
                   and drawn[-1] == ("foto", 2, 0) and "Caras de esta foto (2)" == ov.title,
                   f"9: la foto con las caras numeradas y sus nombres: {ov.image_lines}")
             await ctl.a_menu("right")
@@ -5321,6 +5352,23 @@ echo '</mame>'
             check(fdb.people_in(playa_f) == ["Persona A", "Xy"], f"…creada y puesta: {fdb.people_in(playa_f)}")
             check(fdb.undo() == 1 and fdb.people_in(playa_f) == ["Persona A", "Persona B"], "(deshecho)")
             ctl._faces["faces"] = cfaces_mod.FacesMenuMixin._faces_load(pd, playa_f, False)
+            ctl._faces["sel"] = 0   # Persona A (se muestra con la cara del video): mostrarla con esta
+            ctl._menu_mode = "faces"
+            await ctl.a_menu("ok")
+            names_n = [it["name"] for it in ov.items]
+            port_at = next((i for i, it in enumerate(ov.items) if it.get("portrait")), None)
+            check(port_at is not None and names_n[port_at] == "Mostrar a Persona A con esta cara"
+                  and any("retratos/" in str(it.get("icon")) for it in ov.items if it.get("person")),
+                  f"«Mostrar a … con esta cara», y las personas parecidas con su cara: {names_n}")
+            for _ in range(port_at or 0):
+                await ctl.a_menu("down")
+            await ctl.a_menu("ok")
+            check(fdb.portraits()[1] == ctl._faces["faces"][0]["id"] and "con esta cara" in ov.status_text,
+                  f"…y queda esa: {ov.status_text}")
+            await ctl.a_menu("ok")
+            check(not any(it.get("portrait") for it in ov.items), "(ya es esa: no se ofrece)")
+            await ctl.a_menu("back")
+            ctl._faces["sel"] = 1
             await ctl.a_menu("ok")
             await ctl.a_menu("ok")  # ▶ Ver las fotos de Persona B (con lo que se estaba mirando)
             await asyncio.sleep(0)
@@ -5331,7 +5379,7 @@ echo '</mame>'
             pd.paused = False  # type: ignore[misc]
             await ctl.faces_open(pd)
             check(drawn[-1] == ("video", 2, 0) and ov.title == "Caras de este video (2)"
-                  and ov.image_lines == ["▸ 1 · Persona B", "2 · Persona A"],
+                  and ov.image_lines == ["▸ 1 · Persona B ✓", "2 · Persona A ✓"],
                   f"en un video: los recortes de sus cuadros, sin repetir persona: {ov.image_lines}")
             await ctl.a_menu("back")
             check(ctl._menu_mode == "activities" and not pd.paused, "Atrás cierra y sigue la presentación")
@@ -5407,6 +5455,17 @@ echo '</mame>'
         inf_ = lab.info(free_[0], True)
         check(inf_["nombre"] is None and "rel" in inf_ and isinstance(inf_["quienes"], list),
               f"info de una cara sin nombre: {inf_}")
+        pl_ = lab.people()
+        check(all(len(x_) == 4 for x_ in pl_) and pl_[0][3] == fdb.portraits()[pl_[0][0]],
+              f"las personas, con la cara que las muestra: {pl_}")
+        some_b = [f_["id"] for f_ in fdb.faces_of(playa_f) if f_["person"] == 2][0]
+        bad_ = False
+        try:
+            lab.action({"que": "retrato", "p": 1, "cara": some_b})
+        except ValueError:
+            bad_ = True
+        check(bad_ and lab.action({"que": "retrato", "p": 2, "cara": some_b}).startswith("Listo")
+              and fdb.portraits()[2] == some_b, "«Mostrar con la marcada»: solo con una cara de esa persona")
         check(len(lab.together([1, 2])) == 3,
               f"juntas: la playa, el video (los cuadros, como uno) y la otra carpeta: {lab.together([1, 2])}")
         n_undo = len(fdb._undo)

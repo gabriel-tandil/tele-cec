@@ -257,7 +257,7 @@ class MediaMixin:
                     self._fotos_info = ("", 0.0)
                     await self._fotos_map(f)  # azul otra vez, con el cartel a la vista: dónde se sacó
                     return
-                text = f.describe_photo(info)
+                text = await asyncio.to_thread(f.describe_photo, info)   # las caras: lee la base
                 log.info("Fotos: %s", text.replace("\n", " · "))
                 if has_map:
                     text += "\nAzul otra vez: dónde se sacó (mapa)"

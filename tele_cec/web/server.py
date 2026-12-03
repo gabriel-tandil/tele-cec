@@ -609,7 +609,8 @@ class WebRemote:
                                           f"el límite es {_size_text(self.share_max)})"}
         lines = act.describe_photo(info).split("\n")
         log.info("Celular: muestro para bajar %s", path.name)
-        return {"ok": True, "name": path.name, "where": lines[0], "pos": lines[2] if len(lines) > 2 else "",
+        pos = next((x for x in lines[2:] if x.startswith("Foto ")), "")   # (antes puede ir «Personas: …»)
+        return {"ok": True, "name": path.name, "where": lines[0], "pos": pos,
                 "size": size, "video": path.suffix.lower() in activities_mod.VIDEO_EXT,
                 "url": "/api/fotos/archivo?" + urllib.parse.urlencode({"p": str(path)})}
 

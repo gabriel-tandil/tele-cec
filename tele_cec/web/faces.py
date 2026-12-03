@@ -12,7 +12,8 @@ GET /api/caras/porpersona[?p=&tipo=]   «Por persona»
 GET /api/caras/revisar           los casos para revisar
 GET /api/caras/cara/ID           el recorte (JPEG)
 GET /api/caras/foto/ID?rec=1     la foto (o el cuadro del video) con la cara recuadrada
-POST /api/caras/accion           {"que": nombrar|nombrar_ids|soltar|quitar|renombrar|bien|tanda|deshacer|recalcular}
+POST /api/caras/accion           {"que": nombrar|nombrar_ids|soltar|quitar|renombrar|retrato|bien|tanda|deshacer|
+                                 recalcular} (retrato: {p, cara}, la cara que muestra a esa persona)
 """
 
 from __future__ import annotations

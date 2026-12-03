@@ -1297,11 +1297,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 "total": int(total) if total.isdigit() else 0}
 
     def people_line(self, path: str) -> str:
-        """«Personas: Persona A y Persona B» (las de esa foto que tienen nombre); «» si no hay o no se sabe."""
+        """«Personas: Persona A ✓ y Persona B ?»: las de esa foto con el nombre puesto (✓) y a quién se parecen las
+        caras sin nombre (ver faces.face_text); «» si no hay o no se sabe."""
         if not self.faces_on():
             return ""
         try:
-            names = self.faces.people_in(path)
+            names = self.faces.people_seen(path)
         except Exception as exc:  # noqa: BLE001  (la base ocupada o rota: el resto del aviso igual)
             log.warning("Fotos: no pude leer las caras de %s (%s)", path, exc)
             return ""

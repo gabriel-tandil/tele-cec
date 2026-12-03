@@ -222,7 +222,7 @@ class MenuWeb:
             people = []
             if act.faces_on():
                 from ..controller.menu import people_rows  # noqa: PLC0415
-                people = [{"id": p["id"], "name": p["name"], "sub": p["sub"]}
+                people = [{"id": p["id"], "name": p["name"], "sub": p["sub"], "face": p.get("face")}
                           for p in await asyncio.to_thread(people_rows, act)]
             places = []
             if act.cfg.get("places", True):  # los lugares con fotos (para elegir uno por nombre)

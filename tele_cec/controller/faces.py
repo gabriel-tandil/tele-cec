@@ -1,8 +1,10 @@
 """Las caras de la foto que se ve, en la TV (9 mientras se mira): quién es cada una y ponerle nombre.
 
 Primero la foto con un recuadro numerado en cada cara (en un video, los recortes de las caras de sus cuadros), con
-los nombres al costado: ◀ ▶ (o el número) eligen una y OK abre la lista de esa cara:
+los nombres al costado («Fulano ✓» si se lo puso; sin nombre, a quién se parece: «Fulano», «Fulano ?» o
+«Fulano ??»): ◀ ▶ (o el número) eligen una y OK abre la lista de esa cara:
   ▶ Ver las fotos de Fulano (si ya tiene nombre: «esta persona», con lo demás del filtro igual)
+  Mostrar a Fulano con esta cara (la que lo muestra en la lista de personas y en el celular)
   las personas más parecidas (con cuánto se parecen)
   escribir otro nombre con los números (como en un celular viejo) o el teclado: las personas con esas letras y
       «Nueva persona»
@@ -26,7 +28,6 @@ log = logging.getLogger("tele")
 
 FACES_SIZE = 30      # la foto en el panel, en tamaños de letra (como el mapa)
 SUGGEST_N = 6        # cuántas personas parecidas se ofrecen
-SUGGEST_MIN = 0.30   # por debajo de esto no se sugiere en la lista de caras (sí en la de nombrar, más abajo)
 MAX_FACES = 20       # en un video, como mucho tantas caras (sin repetir persona)
 
 
@@ -96,19 +97,14 @@ class FacesMenuMixin:
                 f["crop"] = fotos.faces.crop(f["id"])
         for f in faces:
             sug = fotos.faces.suggest(f["id"], 1) if not f["name"] else []
-            f["sug"] = sug[0] if sug and sug[0][2] >= SUGGEST_MIN else None
+            f["sug"] = sug[0] if sug and sug[0][2] >= faces_mod.FLOOR else None
         return faces
 
     # ---------------------------------------------------------------- la foto con las caras
     def _faces_line(self, i: int, f: dict) -> str:
-        if f["name"] == faces_mod.IGNORE:
-            who = "no es nadie"
-        elif f["name"]:
-            who = f["name"]
-        elif f.get("sug"):
-            who = f"¿{f['sug'][1]}? ({_score(f['sug'][2])})"
-        else:
-            who = "sin nombre"
+        # «Fulano ✓» con el nombre puesto; sin nombre, a quién se parece: «Fulano», «Fulano ?» o «Fulano ??»
+        who = "no es nadie" if f["name"] == faces_mod.IGNORE else (
+            faces_mod.face_text(f["name"], f.get("sug")) or "sin nombre")
         return f"{'▸ ' if i == self._faces['sel'] else ''}{i + 1} · {who}"
 
     async def _faces_render(self, note: str = "") -> None:
@@ -177,22 +173,29 @@ class FacesMenuMixin:
             items.append({"kind": "play", "path": "", "name": name, "sub": sub, "icon": icon, "enabled": True,
                           "current": False, **kw})
         named = face["name"] and face["name"] != faces_mod.IGNORE
+        faces_of = {p["id"]: p.get("face") for p in st["people"]}
+
+        def pic(pid: int) -> str:   # la cara de esa persona, de icono
+            return fotos.faces.portrait_file(faces_of.get(pid)) or icon
         if text:
             want = faces_mod.fold(text)
             hits = [p for p in st["people"] if want in faces_mod.fold(p["name"])]
             hits.sort(key=lambda p: (not faces_mod.fold(p["name"]).startswith(want), -p["files"]))
             for p in hits[:8]:
                 row(p["name"], f"Está en {p['files']:,} fotos y videos".replace(",", "."), person=p["id"],
-                    pname=p["name"])
+                    pname=p["name"], icon=pic(p["id"]))
             if not any(faces_mod.fold(p["name"]) == want for p in hits):
                 row(f"＋ Nueva persona: {_nice_name(text)}", "Crear esta persona y ponérselo a la cara", new=_nice_name(text))
         else:
             if named:
                 row(f"▶ Ver las fotos de {face['name']}", "Con lo demás que se estaba mirando", see=True)
+                if fotos.faces.portraits().get(face["person"]) != face["id"]:
+                    row(f"Mostrar a {face['name']} con esta cara", "En la lista de personas y en el celular",
+                        portrait=True)
             for pid, name, score in st.get("sugs") or []:
                 if pid == face["person"]:
                     continue
-                row(name, f"Se parece {_score(score)}", person=pid, pname=name)
+                row(name, f"Se parece {_score(score)}", person=pid, pname=name, icon=pic(pid))
                 if sum(1 for it in items if it.get("person")) >= SUGGEST_N:
                     break
             row("Otra persona…", "Escribí el nombre con los números (2 = a b c…) o el teclado", typing_hint=True)
@@ -274,7 +277,10 @@ class FacesMenuMixin:
             log.info("Caras: las fotos de esta persona")
             await self._fotos_reopen(str(st["root"]), flt.mode(), f"Abriendo las fotos de {face['name']}…")
             return
-        if item.get("person"):
+        if item.get("portrait"):
+            ok = await asyncio.to_thread(db.set_portrait, face["person"], face["id"])
+            note = f"{face['name']} se muestra con esta cara" if ok else "No se pudo cambiar la cara"
+        elif item.get("person"):
             await asyncio.to_thread(db.name_id, [face["id"]], item["person"])
             note = f"Cara {st['sel'] + 1}: {item['pname']}"
         elif item.get("new"):

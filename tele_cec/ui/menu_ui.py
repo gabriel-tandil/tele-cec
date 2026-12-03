@@ -674,6 +674,7 @@ class Panel:
             lbl = Gtk.Label(label=str(line), xalign=0)
             lbl.get_style_context().add_class("help-desc")
             lbl.set_line_wrap(True)  # pocas líneas al lado de una imagen de alto fijo: el alto no se dispara
+            lbl.set_width_chars(min(len(str(line)), 22))   # las cortas («2 · Fulano ?»), en un renglón
             lbl.set_max_width_chars(34)
             self.img_lines.pack_start(lbl, False, False, 0)
         self.img_status.set_text(str(msg.get("status") or ""))
