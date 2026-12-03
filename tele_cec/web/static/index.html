@@ -945,7 +945,7 @@ function filterPage(app, root, focus) {
         showPlaces();
         parts.push(el("div", "sect", "Lugar"), lin, lchips);
         if (r0.map) {
-          const mb = el("button", "", "🗺 Elegir en el mapa");
+          const mb = el("button", "ghost", "🗺 Elegir en el mapa");
           mb.style.cssText = "width:100%;margin-top:6px";
           mb.addEventListener("click", () => {
             buzz();
@@ -990,7 +990,7 @@ function filterPage(app, root, focus) {
       const go = el("button", "go", "Ver qué hay");
       go.style.flex = "1";
       go.addEventListener("click", () => { if (q) q.blur(); run(); });
-      const clear = el("button", "", "Limpiar todo");
+      const clear = el("button", "ghost", "Limpiar todo");
       clear.addEventListener("click", () => { buzz(); st = fresh(); st.init = true; self.render(body, page); });
       const gobox = el("div");
       gobox.style.cssText = "display:flex;gap:8px;margin-top:14px";

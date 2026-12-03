@@ -106,7 +106,7 @@ class FiltersMenuMixin:
         items = [row("go", go[0], go[1] if n else "Sacá algún filtro (Rojo sobre su fila)", "fotos.svg", bool(n))]
         if act.searcher.installed() or flt.q:   # (con texto, aunque falte el buscador: para poder sacarlo)
             items.append(row("q", f"Texto: «{flt.q}»" if flt.q else "Texto: —",
-                             "Qué se ve en las fotos: «perro en la playa» · números o teclado", "buscar.svg"))
+                             "Escribir qué se ve: «perro en la playa»", "buscar.svg"))
         if act.faces_on():
             items.append(row("people", "Personas: " + (flt.who or f"{len(flt.people)}") if flt.people else "Personas: —",
                              "Varias: donde están juntas", "personas.svg"))
@@ -280,7 +280,7 @@ class FiltersMenuMixin:
         shown = [r for r in pl["rows"] if not seq or seq in t9_digits(r[0])]
         items: list[dict] = []
         if not seq:
-            items.append({"kind": "play", "path": root, "name": "🗺  Elegir en el mapa", "icon": "mapa.svg",
+            items.append({"kind": "play", "path": root, "name": "Elegir en el mapa", "icon": "mapa.svg",
                           "enabled": True, "current": False, "map": True,
                           "sub": "Mover y acercar el mapa: el círculo del medio es el lugar"})
             if flt.near:
