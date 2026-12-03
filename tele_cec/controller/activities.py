@@ -23,6 +23,7 @@ FOTOS_REMINDER_MS = 9000  # cuánto se ve el cartel en total (sigue encima mient
 PHOTO_DATES_AFTER_S = 120  # al arrancar el servicio, a los 2 min sigue leyendo las fechas de las fotos que falten
 PHOTO_INDEX_AFTER_S = 300  # el índice de la búsqueda por texto: se empieza a mirar a los 5 min de arrancar
 PHOTO_INDEX_IDLE_S = 600   # …y trabaja solo con nada abierto y 10 min sin tocar el control (o en reposo)
+FACES_BACKUP_S = 24 * 3600   # los nombres de las caras se respaldan una vez por día (con la TV sin usar)
 PHOTO_INDEX_REPLAN_S = 6 * 3600   # cada tanto vuelve a comparar la lista de fotos con el índice
 CLOSED_TEXT = {"android": "Se desconectó el celular", "videos": "Terminó el video", "juegos": "Terminó el juego"}
 
@@ -297,10 +298,10 @@ class ActivitiesMixin:
     def index_stop_now(self) -> None:
         """Alguien tocó el control (o el celular): si el indexado de fondo está trabajando, cortarlo ya."""
         f = self.activities.get("fotos")
-        ix = getattr(f, "indexer", None)
-        if ix is not None and ix.running():
-            log.info("Índice de fotos: alguien usa la TV, lo corto")
-            ix.kill()
+        for ix in (getattr(f, "indexer", None), getattr(f, "faceindexer", None)):
+            if ix is not None and ix.running():
+                log.info("Índice de fotos: alguien usa la TV, lo corto")
+                ix.kill()
 
     def _index_idle(self, check_open: bool = True) -> bool:
         """¿Se puede trabajar en el índice de fotos? Solo si nadie usa la TV: en reposo, o con el menú y ninguna
@@ -319,27 +320,39 @@ class ActivitiesMixin:
         f = self.activities.get("fotos")
         if not isinstance(f, activities_mod.PhotosActivity) or f.command or not f.cfg.get("search_index", True):
             return
-        ix = f.indexer
-        ix.on_change = getattr(self, "index_badge_changed", None)  # el cartelito «indexando 35 %» del menú
-        if not (f.searcher.installed() and ix.worker_ready()):
+        ix, fx = f.indexer, f.faceindexer
+        ix.on_change = fx.on_change = getattr(self, "index_badge_changed", None)  # «indexando 35 %» en el menú
+        text_ok = f.searcher.installed() and ix.worker_ready()
+        faces_ok = f.faces_on() and fx.worker_ready()
+        if not text_ok:
             log.info("Índice de fotos: no está el buscador (%s): no indexo", f.searcher.dir)
+        if not faces_ok:
+            log.info("Caras: no está la base o el indexador de caras (%s): no las busco", fx.dir)
+        if not (text_ok or faces_ok):
             return
         n = 0
         while True:
             try:
-                if ix.running():
+                busy = ix if ix.running() else fx if fx.running() else None
+                if busy is not None:
                     n += 1
                     # Las teclas lo cortan en el acto (index_stop_now); acá, por si se abrió algo de otra forma.
                     if not self._index_idle(check_open=n % 5 == 0):
                         log.info("Índice de fotos: alguien usa la TV, lo corto")
-                        ix.kill()
+                        busy.kill()
                     await asyncio.sleep(2)
                     continue
                 if self._index_idle():
-                    if not ix.planned_at or time.monotonic() - ix.planned_at > PHOTO_INDEX_REPLAN_S:
+                    if faces_ok and time.time() - f.faces.last_backup() > FACES_BACKUP_S:  # una vez por día
+                        await asyncio.to_thread(f.faces.backup)
+                    # Primero el de la búsqueda por texto; con ese al día, las caras (nunca los dos a la vez).
+                    if text_ok and (not ix.planned_at or time.monotonic() - ix.planned_at > PHOTO_INDEX_REPLAN_S):
                         await asyncio.to_thread(f.plan_index)
-                    if ix.add or ix.remove:
-                        await ix.start()
+                    if text_ok and (ix.add or ix.remove) and await ix.start():
+                        continue
+                    if faces_ok and (not fx.planned_at or time.monotonic() - fx.planned_at > PHOTO_INDEX_REPLAN_S):
+                        await asyncio.to_thread(f.plan_index, fx)
+                    if faces_ok and (fx.add or fx.remove) and await fx.start():
                         continue
             except Exception:  # noqa: BLE001
                 log.exception("Índice de fotos: error")

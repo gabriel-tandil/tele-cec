@@ -307,3 +307,4 @@ class FacesMenuMixin:
         st["sel"] = after[0] if after and not item.get("undo") else min(st["sel"], len(faces) - 1)
         self._menu_mode = "faces"
         await self._faces_render(note)
+

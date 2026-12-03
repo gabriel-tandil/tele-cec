@@ -507,7 +507,7 @@ class MenuMixin:
             item["badge"] = "sonando"  # p. ej. Tidal de fondo mientras pasan las fotos
             item["background"] = True  # _menu_playback la corrige si en realidad está en pausa
         elif isinstance(act, activities_mod.PhotosActivity) and not item.get("badge"):
-            indexing = act.indexer.badge_text()  # el índice de la búsqueda trabajando de fondo
+            indexing = act.indexer.badge_text() or act.faceindexer.badge_text()  # los índices trabajando de fondo
             if indexing:
                 item.update(badge=indexing, indexing=True)
         return item
@@ -537,7 +537,7 @@ class MenuMixin:
         fotos = self.activities.get("fotos")
         if not isinstance(fotos, activities_mod.PhotosActivity):
             return
-        text = fotos.indexer.badge_text()
+        text = fotos.indexer.badge_text() or fotos.faceindexer.badge_text()
         groups = self._menu_groups()
         for i, it in enumerate(self._menu_items):
             mine = it.get("id") == "fotos" or "fotos" in groups.get(it.get("group") or "", {}).get("items", [])

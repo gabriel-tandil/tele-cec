@@ -4444,7 +4444,7 @@ echo '</mame>'
                   ("video", "2020/11/VID-20201120-WA0001.mp4__2.jpg", [(1, 30)]),
                   ("foto", "1900-1980/abuela.jpg", [(None, 40), (3, 80)])]
     for i_f, (tipo_f, rel_f, cs_f) in enumerate(face_files, 1):
-        fcon.execute("INSERT INTO archivos VALUES (?, ?, ?, 1, 1, NULL)", (i_f, tipo_f, rel_f))
+        fcon.execute("INSERT INTO archivos VALUES (?, ?, ?, 0, 1, NULL)", (i_f, tipo_f, rel_f))
         for who_f, x_f in cs_f:
             fcon.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona) "
                          "VALUES (?, ?, 10, ?, 60, 0.9, ?, X'FFD8', ?)", (i_f, x_f, x_f + 50, fvec(who_f), who_f))
@@ -5269,6 +5269,46 @@ echo '</mame>'
         PImage.new("RGB", (3200, 2000), (0, 90, 160)).save(timg)
         out_ = fv_mod.render_photo(str(timg), [(100, 100, 300, 300), (800, 200, 1000, 420)], 1, tmp / "caras.png")
         check(PImage.open(out_).size == (1100, 688), f"la foto con los recuadros, achicada para el panel: {PImage.open(out_).size}")
+
+        print("Fotos: el indexador de caras (qué falta) y los grupos")
+        from tele_cec.apps import faceindex as faceindex_mod, facegroups as fg_mod
+        (pf_root / ".fotos otros").mkdir(exist_ok=True)
+        (pf_root / ".fotos otros" / "oculta.jpg").write_bytes(b"")
+        fx_ = faceindex_mod.FaceIndexer(fdir, str(pf_root), [str(pf_root / "1900-1980")])
+        listed_ = pd.mode_files(pf_root, "mixed") + [str(pf_root / ".fotos otros" / "oculta.jpg")]
+        check(fx_.plan(listed_, [str(pf_root)]), "hay caras para buscar")
+        rel_add = sorted(os.path.relpath(x, pf_root) for x in fx_.add)
+        check(rel_add == ["2020/11/IMG_20201130_185306.jpg", "2020/11/VID_20201108_154412.3gp", "2020/11/sin_fecha.png"],
+              f"faltan las que no están (un video con algún cuadro ya está; sin ocultas ni search_skip): {rel_add}")
+        check(fx_.remove == [], f"«otra/carpeta.jpg» no está pero tiene caras con nombre: no se saca ({fx_.remove})")
+        fcon = sqlite3_f.connect(str(fdir / "caras.sqlite"))
+        fcon.execute("INSERT INTO archivos VALUES (7, 'foto', 'borrada.jpg', 1, 1, NULL)")
+        fcon.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector) VALUES (7, 0, 0, 1, 1, 0.9, ?)",
+                     (fvec(None),))
+        fcon.execute("UPDATE archivos SET tam = 999 WHERE rel = '2018/playa.jpg'")
+        fcon.commit()
+        fcon.close()
+        (fdir / faceindex_mod.STAMP_FILE).unlink(missing_ok=True)
+        fx_.plan(listed_, [str(pf_root)])
+        check(fx_.remove == [7] and str(pf_root / "2018" / "playa.jpg") in fx_.add,
+              f"una que ya no está (sin nombres) se saca; una de otro tamaño se vuelve a hacer: {fx_.remove}")
+        check(not fx_.worker_ready() and fx_.badge_text() == "" and "faltan revisar 4" in fx_.status_text(),
+              f"sin el Python con OpenCV no arranca; el estado: {fx_.status_text()}")
+        rng_g = np_f.random.default_rng(5)
+        cents = rng_g.normal(size=(2, 128))
+        Vg = np_f.concatenate([c + rng_g.normal(size=(6, 128)) * 0.25 for c in cents]).astype(np_f.float32)
+        Vg /= np_f.linalg.norm(Vg, axis=1, keepdims=True)
+        g_ = fg_mod.cluster(Vg)
+        check(len(set(g_[:6].tolist())) == 1 and len(set(g_[6:].tolist())) == 1 and g_[0] != g_[6],
+              f"agrupar: dos personas, dos grupos: {g_.tolist()}")
+        bk = fdb.backup(keep=1)
+        import gzip as gzip_f
+        with gzip_f.open(bk, "rt") as fh_:
+            bdata = json.load(fh_)
+        check(bk is not None and bdata["formato"] == 2 and len(bdata["nombres"]) == 30 and fdb.last_backup() > 0
+              and ["foto", "2018/playa.jpg", 10, 10, 60, 60, "Persona A"] in bdata["nombres"],
+              f"el respaldo de los nombres (formato de respaldar.py): {len(bdata['nombres'])}")
+        check(fg_mod.regroup(fdir) == 1, "en la base de prueba: las dos caras sin nombre de la misma persona, un grupo")
         pd.faces = faces_mod.FaceDB(tmp / "sin-caras", str(pf_root))
         rows = ctl._picker_entries("fotos", root)[1]
         check(not any(r_["kind"] == "people" for r_ in rows), "sin la base de caras no aparece «Personas»")

@@ -47,6 +47,7 @@ from ..system.procs import DATA_DIR, LOG_DIR, find_pids, run_cmd
 from . import photodates
 from .favorites import FavoritesMixin
 from . import faces, photoplaces, placenames, trips
+from .faceindex import FaceIndexer
 from .photoindex import PhotoIndexer
 from .photosearch import PhotoSearch
 from .folders import IMAGE_EXT, VIDEO_EXT, describe_folder, scan_media
@@ -374,6 +375,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         # Las caras (quién está en cada foto: ver faces.py), si está la base: [apps.fotos] faces, faces_dir y
         # faces_root (la carpeta a la que son relativas las rutas de la base).
         self.faces = faces.FaceDB(self.cfg.get("faces_dir") or None, str(self.cfg.get("faces_root") or "/mnt/fotosRemotas"))
+        # Las caras de las fotos nuevas, de fondo sin usar la TV (ver faceindex.py)
+        self.faceindexer = FaceIndexer(self.faces.dir, self.faces.root, [str(x) for x in self.cfg.get("search_skip") or []])
         self._filter_label = ""           # arriba a la izquierda: el filtro y el orden de lo que se mira
         self.show_filter = self._load_show_filter()   # mostrarlo o no (8 en el control)
         self._trips: tuple | None = None  # los viajes (ver trip_list)
@@ -623,8 +626,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         return files  # al azar (open la mezcla), carpeta por carpeta (mode_files ya viene así), como se guardaron
         #               o por parecido (la búsqueda ya viene así)
 
-    def plan_index(self) -> bool:
-        """Compara las listas guardadas de las carpetas de Fotos con el índice de la búsqueda (en un hilo)."""
+    def plan_index(self, ix: Any = None) -> bool:
+        """Compara las listas guardadas de las carpetas de Fotos con el índice de la búsqueda (o con la base de caras:
+        ix = self.faceindexer) (en un hilo)."""
         listed: list[str] = []
         roots: list[str] = []
         for root in self.roots():
@@ -633,7 +637,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             except OSError:
                 continue  # todavía no se recorrió: no se toca lo de esa carpeta
             roots.append(str(root))
-        return self.indexer.plan(listed, roots) if roots else False
+        return (ix or self.indexer).plan(listed, roots) if roots else False
 
     def only_kind(self, files: list[str], kind: str) -> list[str]:
         """Solo las fotos (photos), solo los videos (videos) o todo (mixed)."""

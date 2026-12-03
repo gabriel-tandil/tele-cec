@@ -11,6 +11,12 @@ Tablas:
       (EXIF) y achicada a 1600 de lado; vector: 128 float32 normalizados; recorte: JPEG de 112×112.
   personas(id, nombre): «(ignorar)» es la de las caras que no son de nadie (desconocidos, errores).
   grupos(cara, grupo), noes(cara, persona), revisados(clave): los usa el etiquetado del celular.
+
+Para buscar caras en las fotos nuevas (faceindex.py) hace falta, en esa carpeta:
+  modelos/yunet.onnx y modelos/sface.onnx (OpenCV Zoo: face_detection_yunet y face_recognition_sface)
+  venv/ con opencv-python-headless, numpy y Pillow:  python3 -m venv venv && venv/bin/pip install
+      opencv-python-headless numpy pillow pillow-heif
+Los nombres se respaldan una vez por día en respaldos/ (los últimos 14).
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -31,6 +38,7 @@ IGNORE = "(ignorar)"   # la persona de las caras que no son de nadie
 TOP_K = 10             # el parecido con una persona: el promedio de sus caras más parecidas (estas)
 MAX_PEOPLE = 10        # en un filtro, como mucho
 UNDO_MAX = 200
+BACKUPS_KEPT = 14      # respaldos diarios de los nombres que se guardan
 
 
 def fold(text: str) -> str:
@@ -326,3 +334,51 @@ class FaceDB:
 
     def can_undo(self) -> bool:
         return bool(self._undo)
+
+    # ------------------------------------------------------------ respaldo
+    def backup(self, keep: int = BACKUPS_KEPT) -> Path | None:
+        """Copia liviana de los nombres en respaldos/nombres-AAAAMMDD-HHMM.json.gz (como respaldar.py, formato 2:
+        {"formato": 2, "nombres": [[tipo, archivo, x1, y1, x2, y2, persona]…], "noes": [...], "revisados": [...]}),
+        verificada; quedan las últimas `keep`. None si no se pudo."""
+        import gzip  # noqa: PLC0415
+        import json  # noqa: PLC0415
+        if not self.available():
+            return None
+        face = ("a.tipo, a.rel, round(c.x1), round(c.y1), round(c.x2), round(c.y2), p.nombre FROM caras c "
+                "JOIN archivos a ON a.id = c.archivo")
+        with self._lock:
+            c = self._c()
+            tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            data = {"formato": 2,
+                    "nombres": [list(r) for r in c.execute(f"SELECT {face} JOIN personas p ON p.id = c.persona")],
+                    "noes": [list(r) for r in c.execute(
+                        f"SELECT {face} JOIN noes n ON n.cara = c.id JOIN personas p ON p.id = n.persona")]
+                    if "noes" in tables else [],
+                    "revisados": [r[0] for r in c.execute("SELECT clave FROM revisados")] if "revisados" in tables else []}
+        out_dir = self.dir / "respaldos"
+        try:
+            out_dir.mkdir(mode=0o700, exist_ok=True)
+            out = out_dir / time.strftime("nombres-%Y%m%d-%H%M.json.gz")
+            tmp = out.with_name(out.name + ".tmp")
+            with gzip.open(tmp, "wt", encoding="utf-8") as fh:
+                fh.write(json.dumps(data, ensure_ascii=False))
+            with gzip.open(tmp, "rt", encoding="utf-8") as fh:
+                if json.load(fh) != data:
+                    raise OSError("la copia no coincide")
+            os.chmod(tmp, 0o600)
+            tmp.replace(out)
+            for old in sorted(out_dir.glob("nombres-*.json.gz"))[:-keep]:
+                old.unlink()
+        except (OSError, ValueError) as exc:
+            log.warning("Caras: no pude respaldar los nombres (%s)", exc)
+            return None
+        log.info("Caras: nombres respaldados en %s (%d caras con nombre)", out.name, len(data["nombres"]))
+        return out
+
+    def last_backup(self) -> float:
+        """Cuándo fue el último respaldo (time.time; 0 si nunca)."""
+        found = sorted((self.dir / "respaldos").glob("nombres-*.json.gz"))
+        try:
+            return found[-1].stat().st_mtime if found else 0.0
+        except OSError:
+            return 0.0
