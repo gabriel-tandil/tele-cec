@@ -278,6 +278,11 @@ class MediaMixin:
                 await self.toast("Con el visor de fotos configurado no hay viajes", 3000)
             else:
                 await self.trips_open(self._fotos_root(f), fotos=f)
+        elif cmd in ("faces", "caras"):
+            if f.command or f.current_folder is None:
+                await self.toast("Con el visor de fotos configurado no se pueden ver las caras", 3000)
+            else:
+                await self.faces_open(f)
         elif cmd in ("people", "personas"):
             if f.command or f.current_folder is None:
                 await self.toast("Con el visor de fotos configurado no se puede elegir por personas", 3000)

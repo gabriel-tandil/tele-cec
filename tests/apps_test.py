@@ -259,6 +259,7 @@ class FakeOverlay:
 
     async def image(self, title, path, lines, status="", hint="", size=9) -> bool:
         self.title, self.image_path, self.status_text = title, path, status
+        self.image_lines, self.hint = list(lines), hint
         self.busy_on = False
         self.log.append(f"ov:image:{title}")
         return True
@@ -5191,6 +5192,83 @@ echo '</mame>'
                              "filter:kind=photos&q=perro"],
               f"OK abre las personas; sobre otro filtro lo deja; ✕ las saca: {switched_p}")
         check(ctl.cfg.action_for("fotos", parse_key("NUMBER0"))[0] == "fotos:people", "el 0 elige por personas")
+
+        print("Fotos: las caras de esta foto (9)")
+        from tele_cec.apps import facesview as fv_mod
+        from tele_cec.controller import faces as cfaces_mod
+        drawn: list = []
+        real_rp, real_rc, real_pi = fv_mod.render_photo, fv_mod.render_crops, pd.photo_info
+        fv_mod.render_photo = lambda path, boxes, sel, out: drawn.append(("foto", len(boxes), sel)) or out
+        fv_mod.render_crops = lambda crops, sel, out: drawn.append(("video", len(crops), sel)) or out
+        now_path = [playa_f]
+
+        async def fake_pi():
+            return {"path": now_path[0], "index": 1, "total": 3}
+        pd.photo_info = fake_pi  # type: ignore[method-assign]
+        try:
+            pd.mode, pd.paused = photos_mod.Filter("photos", q="perro").mode(), False  # type: ignore[misc]
+            await ctl.a_menu("close")
+            await ctl.faces_open(pd)
+            check(ctl._menu_mode == "faces" and pd.paused and ov.image_lines == ["▸ 1 · Persona A", "2 · Persona B"]
+                  and drawn[-1] == ("foto", 2, 0) and "Caras de esta foto (2)" == ov.title,
+                  f"9: la foto con las caras numeradas y sus nombres: {ov.image_lines}")
+            await ctl.a_menu("right")
+            check(ov.image_lines[1].startswith("▸ 2") and drawn[-1] == ("foto", 2, 1), "◀ ▶ eligen otra cara")
+            await ctl.a_menu("ok")
+            names_n = [it["name"] for it in ov.items]
+            check(ctl._menu_mode == "facename" and names_n[0] == "▶ Ver las fotos de Persona B" and "Persona A" in names_n
+                  and "Otra persona…" in names_n and "No es nadie" in names_n and "Sacar el nombre" in names_n
+                  and ov.typing, f"OK: la lista para nombrarla: {names_n}")
+            await ctl.a_menu("pick:7")  # «p»
+            names_n = [it["name"] for it in ov.items]
+            check(ctl._faces["text"] == "p" and names_n[:2] == ["Persona A", "Persona B"] and "▏" in ov.title,
+                  f"con los números se escribe y aparecen las que coinciden: {names_n}")
+            await ctl.a_menu("ok")  # Persona A
+            check(ctl._menu_mode == "faces" and fdb.people_in(playa_f) == ["Persona A"] and "Cara 2: Persona A" in ov.status_text,
+                  f"OK le pone ese nombre y vuelve a la foto: {fdb.people_in(playa_f)} · {ov.status_text}")
+            await ctl.a_menu("ok")
+            undo_at = next(i for i, it in enumerate(ov.items) if it.get("undo"))
+            for _ in range(undo_at):
+                await ctl.a_menu("down")
+            await ctl.a_menu("ok")
+            check(fdb.people_in(playa_f) == ["Persona A", "Persona B"] and "Se deshizo" in ov.status_text,
+                  "«Deshacer lo último» lo vuelve atrás")
+            await ctl.a_menu("ok")
+            for ch in "xy":
+                await ctl.menu_char(ch)
+            check(ov.items[0]["name"] == "＋ Nueva persona: Xy", f"con el teclado: una persona nueva: {ov.items[0]}")
+            await ctl.a_menu("ok")
+            check(fdb.people_in(playa_f) == ["Persona A", "Xy"], f"…creada y puesta: {fdb.people_in(playa_f)}")
+            check(fdb.undo() == 1 and fdb.people_in(playa_f) == ["Persona A", "Persona B"], "(deshecho)")
+            ctl._faces["faces"] = cfaces_mod.FacesMenuMixin._faces_load(pd, playa_f, False)
+            await ctl.a_menu("ok")
+            await ctl.a_menu("ok")  # ▶ Ver las fotos de Persona B (con lo que se estaba mirando)
+            await asyncio.sleep(0)
+            await ov.hide()
+            check(switched_p[-1] == "filter:kind=photos&q=perro&people=2&who=Persona+B",
+                  f"«Ver las fotos de» es «esta persona», con lo demás igual: {switched_p[-1]}")
+            now_path[0] = vid_f
+            pd.paused = False  # type: ignore[misc]
+            await ctl.faces_open(pd)
+            check(drawn[-1] == ("video", 2, 0) and ov.title == "Caras de este video (2)"
+                  and ov.image_lines == ["▸ 1 · Persona B", "2 · Persona A"],
+                  f"en un video: los recortes de sus cuadros, sin repetir persona: {ov.image_lines}")
+            await ctl.a_menu("back")
+            check(ctl._menu_mode == "activities" and not pd.paused, "Atrás cierra y sigue la presentación")
+            now_path[0] = str(pf_root / "2018" / "nueva.jpg")
+            ov.log.clear()
+            await ctl.faces_open(pd)
+            check(ctl._menu_mode == "activities" and any("Todavía no se buscaron caras" in x for x in ov.log),
+                  f"una foto todavía sin revisar: lo dice: {ov.log[-2:]}")
+            check(ctl.cfg.action_for("fotos", parse_key("NUMBER9"))[0] == "fotos:faces", "el 9 muestra las caras")
+        finally:
+            fv_mod.render_photo, fv_mod.render_crops = real_rp, real_rc
+            pd.photo_info = real_pi  # type: ignore[method-assign]
+        from PIL import Image as PImage
+        timg = tmp / "caras-prueba.jpg"
+        PImage.new("RGB", (3200, 2000), (0, 90, 160)).save(timg)
+        out_ = fv_mod.render_photo(str(timg), [(100, 100, 300, 300), (800, 200, 1000, 420)], 1, tmp / "caras.png")
+        check(PImage.open(out_).size == (1100, 688), f"la foto con los recuadros, achicada para el panel: {PImage.open(out_).size}")
         pd.faces = faces_mod.FaceDB(tmp / "sin-caras", str(pf_root))
         rows = ctl._picker_entries("fotos", root)[1]
         check(not any(r_["kind"] == "people" for r_ in rows), "sin la base de caras no aparece «Personas»")

@@ -430,6 +430,7 @@ class MenuMixin:
         self._pmap_info: dict = {}  # sobre la presentación: {"resume": …}
         self._trips: dict = {}  # la lista de viajes (ver trips_open)
         self._people: dict = {}  # la lista de personas (ver people_open)
+        self._faces: dict = {}   # las caras de la foto que se ve (ver controller/faces.py)
         self._return_to: tuple[str, dict] | None = None  # (actividad, la pantalla del menú desde la que se abrió)
         self._sound_volume: tuple[int | None, bool] = (None, False)  # (porcentaje, silencio) de la fila «Volumen»
         self._sound_on = bool(self.cfg.menu.get("sound", True))
@@ -592,7 +593,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people", "faces", "facename") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -669,7 +670,8 @@ class MenuMixin:
                          or (self._menu_mode == "search" and self._search.get("resume"))  # o el de buscar
                          or (self._menu_mode == "photomap" and self._pmap_info.get("resume"))  # o el mapa
                          or (self._menu_mode == "trips" and self._trips.get("resume"))  # o los viajes
-                         or (self._menu_mode == "people" and self._people.get("resume")))  # o las personas
+                         or (self._menu_mode == "people" and self._people.get("resume"))  # o las personas
+                         or (self._menu_mode in ("faces", "facename") and self._faces.get("resume")))  # o las caras
         self._sound_scan_stop()
         self._android_stop()
         self._menu_open = False
@@ -984,6 +986,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "people":
             await self._people_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode in ("faces", "facename"):
+            await self._faces_key(sub, rest)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
@@ -2170,7 +2175,7 @@ class MenuMixin:
         if self._menu_timer:
             self._menu_timer.cancel()
             self._menu_timer = None
-        for st_ in (self._dates, self._search, self._pmap_info, self._trips, self._people):
+        for st_ in (self._dates, self._search, self._pmap_info, self._trips, self._people, self._faces):
             st_["resume"] = False  # otra presentación: no hay que seguir la de antes
         self._switching = True
         await self.overlay.busy(busy)
@@ -2634,7 +2639,10 @@ class MenuMixin:
         self._menu_restart_timer()
 
     async def menu_char(self, ch: str) -> None:
-        """Una letra escrita con el teclado de la Pi en el buscador («\b» borra una)."""
+        """Una letra escrita con el teclado de la Pi en el buscador o en el nombre de una cara («\b» borra una)."""
+        if self._menu_open and self._menu_mode == "facename" and self._faces:
+            await self.faces_char(ch)
+            return
         st = self._search
         if not (self._menu_open and self._menu_mode == "search" and st):
             return

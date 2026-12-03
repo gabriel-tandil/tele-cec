@@ -542,6 +542,7 @@ NUMBER5 = "fotos:place"       # 5 = las fotos de este lugar (las sacadas cerca d
 NUMBER6 = "fotos:photomap"    # 6 = el mapa de las fotos: dónde hay, elegir una zona o un lugar
 NUMBER7 = "fotos:trips"       # 7 = los viajes (armados solos con las fechas y los lugares)
 NUMBER8 = "fotos:show_filter" # 8 = mostrar u ocultar arriba el filtro y el orden (queda elegido)
+NUMBER9 = "fotos:faces"       # 9 = las caras de esta foto: quién es cada una y ponerles nombre
 NUMBER0 = "fotos:people"      # 0 = elegir por personas (las fotos donde están juntas), si está la base de caras
 
 [keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, OK acerca y Atrás aleja

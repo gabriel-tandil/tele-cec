@@ -250,8 +250,8 @@ class ActivitiesMixin:
                 ("2", "Cambiar el orden"),
                 ("3  4", "Elegir por fecha · buscar por texto"),
                 ("5  6  7", "Fotos de este lugar · mapa · viajes"),
-                *([("0", "Elegir por personas")] if isinstance(fotos, activities_mod.PhotosActivity)
-                  and fotos.faces_on() else []),
+                *([("9  0", "Caras de esta foto (ponerles nombre) · elegir por personas")]
+                  if isinstance(fotos, activities_mod.PhotosActivity) and fotos.faces_on() else []),
                 ("1", "★ Guardar la foto en Favoritas"),
                 ("Azul", "Qué foto es (otra vez: dónde se sacó)"),
                 ("8", "Mostrar u ocultar arriba el filtro y el orden")]
