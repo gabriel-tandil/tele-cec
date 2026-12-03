@@ -184,6 +184,8 @@ class ActivitiesMixin:
                 await self.source.activate_source()  # a_launch lo hace para Netflix
             if isinstance(act, activities_mod.PhotosActivity) and not act.command:
                 act.on_video = self._fotos_video  # un video pausa la música de fondo
+                if act.faces_on():  # para que 9 (las caras) no tarde la primera vez
+                    asyncio.get_running_loop().run_in_executor(None, act.faces.warm)
                 await self._fotos_search_first(act, folder, mode)
                 await self._fotos_reminder(mode or "photos")
                 ok = await act.open(Path(folder) if folder is not None else None, mode=mode)

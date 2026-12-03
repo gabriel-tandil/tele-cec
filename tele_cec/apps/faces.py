@@ -229,6 +229,16 @@ class FaceDB:
         self._named = (st, ids, arch, per, vec, cuts)
         return self._named[1:]
 
+    def warm(self) -> None:
+        """Lee de antemano las caras con nombre (la primera sugerencia tarda unos segundos en una Pi)."""
+        if not self.available():
+            return
+        try:
+            with self._lock:
+                self._named_vectors()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Caras: no pude leer la base (%s)", exc)
+
     def suggest(self, face_id: int, n: int = 6) -> list[tuple[int, str, float]]:
         """[(persona, nombre, parecido)] de la más parecida a la menos: el promedio de las TOP_K caras más
         parecidas de cada persona, sin contar las del mismo archivo ni esa misma cara."""

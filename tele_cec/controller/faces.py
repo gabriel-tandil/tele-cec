@@ -55,8 +55,10 @@ class FacesMenuMixin:
             return
         path = str(info["path"])
         video = activities_mod.photos.is_video(path)
+        await self.overlay.busy("Buscando las caras…")
         faces = await asyncio.to_thread(self._faces_load, fotos, path, video)
         if not faces:
+            await self.overlay.hide()
             indexed = await asyncio.to_thread(fotos.faces.indexed, path)
             what = "este video" if video else "esta foto"
             await self.overlay.toast(f"No se encontraron caras en {what}" if indexed else
