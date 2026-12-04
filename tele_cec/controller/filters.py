@@ -349,7 +349,7 @@ class FiltersMenuMixin:
         title = f"Fotos · Lugar ({len(pl['rows'])})" + (f" · con {' · '.join(others)}" if others else "")
         if seq:
             title = self._t9_title(title, seq)
-        hint = "▲ ▼ elegir · OK ese lugar · 2–9 buscar por nombre" + (" (0 borra)" if seq else "") + " · Atrás volver"
+        hint = ("0 borra una letra" if seq else "2–9 buscar por nombre") + " · ▲ ▼ elegir · OK ese lugar · Atrás volver"
         await self.overlay.show(items, sel, title=title, numbers=False, hint=hint)
         self._menu_restart_timer()
 

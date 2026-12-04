@@ -2414,7 +2414,7 @@ class MenuMixin:
                           "sub": "Volver a " + (rest.name() if not rest.empty else "toda la carpeta")})
         if rows and not seq:
             items.append({"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True, "current": False,
-                          "matchrow": True, "name": "Cuáles: " + faces_mod.MATCH_NAMES[base.match].lower(),
+                          "matchrow": True, "name": "Cuáles: " + faces_mod.MATCH_ROW[base.match],
                           "sub": "OK para elegir: solo las confirmadas, o también las que se parecen"})
         for r in shown:
             on = r["id"] in marked
@@ -2445,8 +2445,8 @@ class MenuMixin:
             title += f" · con {' · '.join(rest.parts_text(kind=True))}"
         if seq:
             title = self._t9_title(title, seq)
-        hint = ("▲ ▼ elegir · OK " + ("ver donde están juntas" if len(marked) > 1 else "ver sus fotos")
-                + " · Amarillo marcar · 2–9 buscar" + (" (0 borra)" if seq else "") + " · Atrás volver")
+        hint = (("0 borra una letra" if seq else "2–9 buscar un nombre") + " · OK "
+                + ("ver donde están juntas" if len(marked) > 1 else "ver sus fotos") + " · Amarillo marcar · Atrás volver")
         await self.overlay.show(items, sel, title=title, numbers=False, hint=hint_extra or hint)
         self._menu_restart_timer()
         log.info("Menú: Fotos · Personas (%d)%s", len(rows), f" · T9 «{seq}»" if seq else "")

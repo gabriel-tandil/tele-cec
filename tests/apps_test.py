@@ -5221,7 +5221,7 @@ echo '</mame>'
         await ctl.a_menu("ok")
         ov = ctl.overlay
         check(ctl._menu_mode == "people" and [it["name"] for it in ov.items][1:] == ["Persona A", "Persona B"]
-              and ov.items[0]["name"] == "Cuáles: las confirmadas y las muy parecidas"
+              and ov.items[0]["name"] == "Cuáles: ✓ y muy parecidas" and ov.hint.startswith("2–9 buscar un nombre")
               and ov.items[1]["sub"] == "4 fotos y videos" and "Amarillo marcar" in ov.hint and ctl._menu_sel == 1,
               f"la lista de personas (arriba, cuáles fotos cuentan): {ov.items}")
         ctl._menu_sel = 0
@@ -5232,7 +5232,7 @@ echo '</mame>'
         await ctl.a_menu("down")
         await ctl.a_menu("ok")
         check(not ctl._people.get("matchask") and ctl._people["base"].match == 3
-              and ov.items[0]["name"] == "Cuáles: también las de «?» y «??»", f"elegir una: {ov.items[0]['name']}")
+              and ov.items[0]["name"] == "Cuáles: también «?» y «??»", f"elegir una: {ov.items[0]['name']}")
         ctl._people["base"] = ctl._people["base"].replace(match=1)   # (las de abajo, con lo de siempre)
         await ctl._people_render()
         ctl._menu_sel = 1
