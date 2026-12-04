@@ -243,7 +243,7 @@ Las opciones van en **dos columnas**, sin desplazar (`[menu] columns = 2`; con `
 | OK | Abrir la actividad resaltada, de una |
 | ▶ (sobre Videos, Fotos, Radio o Android) | Enfoca el botoncito de la fila, **Más…**, **Radios** o **Conectar**: OK lo abre (elegir otra carpeta, otra radio, conectar o vincular el celular). Otro ▶ pasa a la otra columna, ◀ vuelve a la fila |
 | Amarillo | Las opciones de la fila, como el botoncito (también en Juegos y Sonido) |
-| Menú (otra vez) | Lo mismo que Atrás: vuelve de una lista de adentro (Más…, Radios, Sonido, Ayuda…) o cierra el menú (si no hay nada abierto, el menú queda: si no, la pantalla quedaría vacía) |
+| Menú (otra vez) | Lo mismo que Atrás: vuelve de una lista de adentro (Más…, Radios, Sonido, Ayuda…) o cierra el menú (con nada abierto queda el escritorio: cualquier tecla, salvo los colores, vuelve a abrirlo) |
 | «Sonido» | El volumen (con barra) y por dónde sale el sonido: TV (HDMI), Bluetooth… (ver abajo) |
 | «Ayuda» (última opción) · Ayuda · el punto (•) | Qué hace cada tecla en cada app (ver abajo) |
 | 1–9 | Elegir esa opción directo |

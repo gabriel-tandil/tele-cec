@@ -587,8 +587,8 @@ async def main() -> int:
     out = await press("DOWN", "DOWN", "DOWN", "DOWN")
     check(out[-1] == "ov:select:0", f"después de la última vuelve a la primera: {out}")
     out = await press("ROOT_MENU")
-    check(out == [] and ctl._menu_open and await ctl.context() == "menu",
-          f"Menú otra vez, en el menú principal y sin nada abierto: queda (no deja la pantalla vacía): {out}")
+    check(out == ["ov:hide"] and not ctl._menu_open and await ctl.context() == "offline",
+          f"Menú otra vez, en el menú principal, lo cierra (queda el escritorio): {out}")
     out = await press("ROOT_MENU", "NUMBER5")
     check(out[-1].startswith("ov:help:") and ctl._menu_mode == "help", f"Menú lo abre y 5 es la Ayuda: {out}")
     out = await press("ROOT_MENU")
@@ -599,9 +599,7 @@ async def main() -> int:
     check(ctl.cfg.action_for("menu", parse_key("ROOT_MENU")) == ("menu:back", "menu"),
           "por defecto, la tecla Menú con el menú abierto es menu:back")
     out = await press("EXIT")
-    check(out == [] and await ctl.context() == "menu", f"Atrás tampoco lo cierra si no hay nada abierto: {out}")
-    await ctl.menu_close()
-    check(await ctl.context() == "offline", "(cerrado a mano: la pantalla vacía)")
+    check(out == ["ov:hide"] and await ctl.context() == "offline", f"Atrás cierra el menú sin abrir nada: {out}")
     out = await press("STOP")
     check(out == ["ov:show:0"] and ctl._menu_open, f"con la pantalla vacía, cualquier tecla abre el menú (■): {out}")
     await ctl.menu_close()

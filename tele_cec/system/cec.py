@@ -40,6 +40,10 @@ COMPORT_RE = re.compile(r"^\s*com port:\s*(\S+)")
 OP_KEY_PRESSED = 0x44
 OP_KEY_RELEASED = 0x45
 OP_STANDBY = 0x36
+# Mensajes que se anotan en el registro (para saber qué hizo la TV si de repente no llegan las teclas: cambió de
+# entrada, mostró su propio menú…): Routing Change/Information, Active Source, Set Stream Path, Inactive Source,
+# Request Active Source, Menu Request, Image/Text View On.
+OPS_LOGGED = frozenset({0x80, 0x81, 0x82, 0x86, 0x9D, 0x85, 0x8D, 0x04, 0x0D})
 
 
 @dataclass
@@ -241,6 +245,9 @@ class CecClientSource:
             log.debug("cec-client: %s", line.strip())
 
     async def _handle_frame(self, frame: CecFrame) -> None:
+        if frame.opcode in OPS_LOGGED:
+            log.info("CEC: %s de %X a %X %s", frame.opcode_name, frame.initiator, frame.destination,
+                     " ".join(f"{p:02X}" for p in frame.params))
         await _call(self.on_frame, frame)
         if frame.opcode == OP_KEY_PRESSED and frame.params:
             await _call(self.on_key, frame.params[0])
