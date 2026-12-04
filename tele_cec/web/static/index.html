@@ -1026,7 +1026,7 @@ function filterPage(app, root, focus) {
         const box = (a, b) => { const d = el("div", "dsel"); d.append(a, b); return d; };
         parts.push(el("div", "sect", "Desde"), box(m1, y1), el("div", "sect", "Hasta (si querés)"), box(m2, y2));
       }
-      // Qué se ve (con solo fotos o solo videos, «▶ Ver en la TV» ya no pregunta)
+      // Fotos o videos (con solo fotos o solo videos, «▶ Ver en la TV» ya no pregunta)
       const kinds = el("div", "seg");
       [["mixed", "Fotos y videos"], ["photos", "Solo fotos"], ["videos", "Solo videos"]].forEach(([k, t]) => {
         const b = el("button", st.kind === k ? "on" : "", t);
@@ -1037,7 +1037,7 @@ function filterPage(app, root, focus) {
         });
         kinds.appendChild(b);
       });
-      parts.push(el("div", "sect", "Qué"), kinds);
+      parts.push(el("div", "sect", "Fotos o videos"), kinds);
       const go = el("button", "go", "Ver qué hay");
       go.style.flex = "1";
       go.addEventListener("click", () => { if (q) q.blur(); run(); });

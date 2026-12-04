@@ -3,13 +3,13 @@
 Se abre con 4 mientras se miran fotos (sobre la presentación, que se pausa) o desde Carpetas ▸ «Buscar y filtrar»:
 
   ▶ Ver: 1.234 fotos y 20 videos        (cuántas quedan con todo lo elegido; OK las muestra: con «fotos y
-                                         videos» en Qué se ve, antes pregunta qué ver)
+                                         videos» en «Fotos o videos», antes pregunta qué ver)
   Texto: «playa»                        (OK: escribir; los números también empiezan a escribir)
   Personas: Persona A y Persona B
   Fechas: 2015 a 2020
   Lugar: cerca de Bariloche             (OK: buscar un lugar por nombre o elegirlo en el mapa)
   Viaje: —                              (un viaje reemplaza las fechas y el lugar)
-  Qué se ve: fotos y videos             (OK: solo fotos, fotos y videos o solo videos)
+  Fotos o videos: fotos y videos        (OK: solo fotos, fotos y videos o solo videos)
   ✕ Sacar todos los filtros
 
 OK en una fila abre el elector de siempre (el de 3, 0, 6, 7…), con lo demás ya elegido; lo que se elige ahí vuelve
@@ -122,7 +122,7 @@ class FiltersMenuMixin:
                              else "Buscar un lugar por nombre, o elegirlo en el mapa", "mapa.svg"))
             items.append(row("trip", f"Viaje: {flt.trip or P.days_text(*flt.days)}" if flt.days else "Viaje: —",
                              "Un viaje reemplaza las fechas y el lugar", "viajes.svg"))
-        items.append(row("kind", f"Qué se ve: {P.MODE_NAMES[flt.kind]}",
+        items.append(row("kind", f"Fotos o videos: {P.MODE_NAMES[flt.kind]}",
                          "Con fotos y videos, ▶ Ver pregunta qué ver" if flt.kind == "mixed"
                          else "Solo fotos, fotos y videos o solo videos", "fotos.svg"))
         if not flt.empty:
@@ -261,9 +261,9 @@ class FiltersMenuMixin:
         await self._filters_render()
         return True
 
-    # ------------------------------------------------------------ Qué se ve / ▶ Ver: ¿solo fotos, fotos y videos…?
+    # ------------------------------------------------------------ Fotos o videos / ▶ Ver: ¿solo fotos, fotos y videos…?
     async def kinds_open(self, ask: bool = False) -> None:
-        """Solo fotos, fotos y videos o solo videos: la fila «Qué se ve» (OK elige y vuelve a la lista) o, con ask,
+        """Solo fotos, fotos y videos o solo videos: la fila «Fotos o videos» (OK elige y vuelve a la lista) o, con ask,
         la pregunta de ▶ Ver (OK empieza, con la de la última vez marcada)."""
         st = self._filters
         st["kinds_ask"] = ask
@@ -285,7 +285,7 @@ class FiltersMenuMixin:
         mark = await asyncio.to_thread(act.last_kind) if ask else flt.kind
         sel = P.MODES.index(mark) if mark in P.MODES else 1
         self._menu_items, self._menu_sel = items, sel
-        await self.overlay.show(items, sel, title="Fotos · ¿Qué ver?" if ask else "Fotos · Qué se ve", numbers=False,
+        await self.overlay.show(items, sel, title="Fotos · ¿Qué ver?" if ask else "Fotos · Fotos o videos", numbers=False,
                                 hint="▲ ▼ elegir · OK " + ("empezar" if ask else "ese") + " · Atrás volver")
         self._menu_restart_timer()
 

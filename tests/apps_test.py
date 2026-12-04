@@ -5338,7 +5338,7 @@ echo '</mame>'
         names_f = [it["name"] for it in ov.items]
         check(ctl._menu_mode == "filters" and pd.paused and names_f[0].startswith("▶ Ver las más parecidas a «perro»")
               and "Texto: «perro»" in names_f and "Fechas: 2019" in names_f and "Personas: —" in names_f
-              and "Qué se ve: solo fotos" in names_f and names_f[-1] == "✕ Sacar todos los filtros",
+              and "Fotos o videos: solo fotos" in names_f and names_f[-1] == "✕ Sacar todos los filtros",
               f"4 sobre la presentación: todo lo elegido, en una lista: {names_f}")
 
         def row_f(field):
@@ -5371,11 +5371,11 @@ echo '</mame>'
         await ctl.a_menu("ok")
         kn = [it["name"] for it in ov.items]
         check(ctl._menu_mode == "kinds" and kn == ["✓ Solo fotos", "Fotos y videos", "Solo videos"] and ctl._menu_sel == 0
-              and "Qué se ve" in ov.title, f"OK en «Qué se ve»: solo fotos, fotos y videos o solo videos: {kn}")
+              and "Fotos o videos" in ov.title, f"OK en «Fotos o videos»: solo fotos, fotos y videos o solo videos: {kn}")
         await ctl.a_menu("down")
         await ctl.a_menu("ok")
         check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "mixed" and len(switched_p) == n_sw
-              and any(it["name"] == "Qué se ve: fotos y videos" for it in ov.items),
+              and any(it["name"] == "Fotos o videos: fotos y videos" for it in ov.items),
               "elegido ahí: vuelve a la lista (sin abrir nada)")
         await go_row("go")
         await ctl.a_menu("ok")
@@ -5418,7 +5418,7 @@ echo '</mame>'
             await ctl.a_menu("options")
             await ctl.a_menu("ok")
             await ctl.a_menu("ok")   # (cuáles fotos: la de siempre)
-            if kind_ == "mixed":   # «Qué se ve: fotos y videos»: ▶ Ver pregunta, y OK en «Fotos y videos»
+            if kind_ == "mixed":   # «Fotos o videos: fotos y videos»: ▶ Ver pregunta, y OK en «Fotos y videos»
                 await go_row("kind")
                 await ctl.a_menu("ok")
                 await ctl.a_menu("down")
