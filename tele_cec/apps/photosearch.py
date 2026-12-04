@@ -6,8 +6,10 @@ una Pi 400, y ocupa
 ~1 GB de memoria. Por eso se lanza recién cuando se va a buscar (al entrar a «Buscar», en la TV o en el celular) y
 se cierra solo después de un rato sin usarlo.
 
-Lo que hace falta, en [apps.fotos] search_dir (~/.local/share/tele-cec/buscador): venv/ (Python con torch y
-transformers), traductor/, clip-texto/, indice.npy y rutas.txt (ver photosearch_worker.py).
+Lo que hace falta, en [apps.fotos] search_dir (~/.local/share/tele-cec/buscador; lo arma ./install.sh): venv/
+(Python con torch y transformers), traductor/ y clip-texto/ para buscar, y clip-imagen/ para indexar (ver
+photosearch_worker.py). El índice (indice.npy y rutas.txt, de rclip o de photoindex_worker.py) puede no estar:
+en una instalación de cero lo arma de a poco el indexador de fondo.
 """
 
 from __future__ import annotations
@@ -51,8 +53,13 @@ class PhotoSearch:
         return self.dir / "venv" / "bin" / "python"
 
     def installed(self) -> bool:
-        return all(p.exists() for p in (self.python(), self.dir / "indice.npy", self.dir / "rutas.txt",
-                                        self.dir / "traductor", self.dir / "clip-texto"))
+        """Están el Python y los modelos (el índice puede faltar o estar vacío: lo llena el indexador de fondo)."""
+        return not self.missing()
+
+    def missing(self) -> list[str]:
+        """Lo que falta para buscar (para tele-cec diagnostico)."""
+        return [str(p.relative_to(self.dir)) for p in (self.python(), self.dir / "traductor", self.dir / "clip-texto")
+                if not p.exists()]
 
     def missing_text(self) -> str:
         return f"Falta el buscador de fotos en {self.dir} (ver tele_cec/apps/photosearch.py)"

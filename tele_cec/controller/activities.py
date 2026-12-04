@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
+import sqlite3
 import time
 from pathlib import Path
 
@@ -323,6 +324,12 @@ class ActivitiesMixin:
             return
         ix, fx = f.indexer, f.faceindexer
         ix.on_change = fx.on_change = getattr(self, "index_badge_changed", None)  # «indexando 35 %» en el menú
+        if f.cfg.get("faces", True) and fx.worker_ready() and not f.faces.available():
+            try:   # instalación de cero: está con qué buscar caras pero no la base: una vacía, que se va llenando
+                await asyncio.to_thread(f.faces.create)
+                log.info("Caras: base nueva y vacía en %s", f.faces.path())
+            except (OSError, sqlite3.Error) as exc:
+                log.warning("Caras: no pude crear la base en %s (%s)", f.faces.path(), exc)
         text_ok = f.searcher.installed() and ix.worker_ready()
         faces_ok = f.faces_on() and fx.worker_ready()
         if not text_ok:

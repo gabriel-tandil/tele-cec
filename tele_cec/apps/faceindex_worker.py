@@ -29,6 +29,16 @@ import time
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))  # al final: photoindex_worker (sin pisar nada)
 from photoindex_worker import VIDEO_EXT, video_frames  # noqa: E402
 
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS archivos(id INTEGER PRIMARY KEY, tipo TEXT, rel TEXT, tam INT, mtime INT, error TEXT,
+    UNIQUE(tipo, rel));
+CREATE TABLE IF NOT EXISTS personas(id INTEGER PRIMARY KEY, nombre TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS caras(id INTEGER PRIMARY KEY, archivo INT REFERENCES archivos(id) ON DELETE CASCADE,
+    x1 REAL, y1 REAL, x2 REAL, y2 REAL, puntaje REAL, vector BLOB, recorte BLOB, persona INT REFERENCES personas(id));
+CREATE INDEX IF NOT EXISTS caras_archivo ON caras(archivo);
+CREATE INDEX IF NOT EXISTS caras_persona ON caras(persona);
+"""
+
 SAVE_EVERY = 20
 SAVE_S = 90.0
 SIDE, DETECT_MAX, MIN_FACE, MIN_SCORE = 1600, 1280, 32, 0.7
@@ -150,6 +160,7 @@ def main(argv: list[str]) -> int:
     c = sqlite3.connect(os.path.join(folder, "caras.sqlite"), timeout=60)
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("PRAGMA foreign_keys=ON")
+    c.executescript(SCHEMA)   # (una base nueva y vacía: las tablas que se llenan acá; las demás, faces.SCHEMA)
     _out({"ready": True})
     gone = [int(i) for i in job.get("remove") or []]
     if gone:

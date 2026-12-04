@@ -13,10 +13,11 @@ Tablas:
   grupos(cara, grupo), noes(cara, persona), revisados(clave): los usa el etiquetado del celular.
   retratos(persona, cara): la cara elegida para mostrar a esa persona (si no hay, se elige sola una que se vea bien).
 
-Para buscar caras en las fotos nuevas (faceindex.py) hace falta, en esa carpeta:
-  modelos/yunet.onnx y modelos/sface.onnx (OpenCV Zoo: face_detection_yunet y face_recognition_sface)
+Para buscar caras en las fotos nuevas (faceindex.py) hace falta, en esa carpeta (lo arma ./install.sh):
+  modelos/yunet.onnx y modelos/sface.onnx (OpenCV Zoo: face_detection_yunet_2023mar y face_recognition_sface_2021dec)
   venv/ con opencv-python-headless, numpy y Pillow:  python3 -m venv venv && venv/bin/pip install
       opencv-python-headless numpy pillow pillow-heif
+Si están el venv y los modelos pero no la base, se crea vacía (create) y el indexador la va llenando.
 Los nombres se respaldan una vez por día en respaldos/ (los últimos 14).
 """
 
@@ -45,6 +46,22 @@ BACKUPS_KEPT = 14      # respaldos diarios de los nombres que se guardan
 SURE = 0.62            # desde acá: solo el nombre
 MAYBE = 0.52           # desde acá: «Fulano ?»
 FLOOR = 0.42           # desde acá: «Fulano ??»; menos, no se dice
+# Todas las tablas (las mismas que crea faceindex_worker.py, que no importa tele_cec): para una base nueva o vieja.
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS archivos(id INTEGER PRIMARY KEY, tipo TEXT, rel TEXT, tam INT, mtime INT, error TEXT,
+    UNIQUE(tipo, rel));
+CREATE TABLE IF NOT EXISTS personas(id INTEGER PRIMARY KEY, nombre TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS caras(id INTEGER PRIMARY KEY, archivo INT REFERENCES archivos(id) ON DELETE CASCADE,
+    x1 REAL, y1 REAL, x2 REAL, y2 REAL, puntaje REAL, vector BLOB, recorte BLOB, persona INT REFERENCES personas(id));
+CREATE INDEX IF NOT EXISTS caras_archivo ON caras(archivo);
+CREATE INDEX IF NOT EXISTS caras_persona ON caras(persona);
+CREATE TABLE IF NOT EXISTS grupos(cara INTEGER PRIMARY KEY REFERENCES caras(id) ON DELETE CASCADE, grupo INT);
+CREATE INDEX IF NOT EXISTS grupos_grupo ON grupos(grupo);
+CREATE TABLE IF NOT EXISTS revisados(clave TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS noes(cara INTEGER REFERENCES caras(id) ON DELETE CASCADE, persona INTEGER,
+    PRIMARY KEY(cara, persona));
+CREATE TABLE IF NOT EXISTS retratos(persona INTEGER PRIMARY KEY, cara INTEGER);
+"""
 
 
 def fold(text: str) -> str:
@@ -102,15 +119,18 @@ class FaceDB:
     def available(self) -> bool:
         return self.path().is_file()
 
+    def create(self) -> None:
+        """Una base nueva y vacía (instalación de cero: el indexador de caras la va llenando)."""
+        with self._lock:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            self._c()
+
     def _c(self) -> sqlite3.Connection:
         if self._conn is None:
             c = sqlite3.connect(str(self.path()), timeout=30, check_same_thread=False)
             c.execute("PRAGMA journal_mode=WAL")
             c.execute("PRAGMA foreign_keys=ON")
-            c.execute("CREATE TABLE IF NOT EXISTS personas(id INTEGER PRIMARY KEY, nombre TEXT UNIQUE)")
-            c.execute("CREATE TABLE IF NOT EXISTS retratos(persona INTEGER PRIMARY KEY, cara INTEGER)")
-            c.execute("CREATE TABLE IF NOT EXISTS noes(cara INTEGER REFERENCES caras(id) ON DELETE CASCADE, "
-                      "persona INTEGER, PRIMARY KEY(cara, persona))")
+            c.executescript(SCHEMA)
             self._conn = c
         return self._conn
 

@@ -5649,6 +5649,57 @@ echo '</mame>'
         await ctl.menu_close()
         ctl._return_to = None
 
+    print("Fotos: instalación de cero (sin índice de la búsqueda ni base de caras)")
+    from tele_cec.apps import faceindex as fi0, faces as fc0, photoindex as pi0, photosearch as ps0
+    import importlib.util as ilu0
+    import numpy as np2_0
+    z = tmp / "de-cero"
+    zs, zf, zp = z / "buscador", z / "caras", z / "fotos"
+    for d_ in (zs / "venv" / "bin", zs / "traductor", zs / "clip-texto", zs / "clip-imagen", zf / "venv" / "bin",
+               zf / "modelos", zp):
+        d_.mkdir(parents=True)
+    for f_ in (zs / "venv" / "bin" / "python", zf / "venv" / "bin" / "python", zf / "modelos" / "yunet.onnx",
+               zf / "modelos" / "sface.onnx", zp / "a.jpg", zp / "b.jpg"):
+        f_.write_bytes(b"x")
+    s0 = ps0.PhotoSearch(zs)
+    check(s0.installed() and s0.missing() == [], "con el Python y los modelos, se puede buscar aunque no haya índice")
+    (zs / "traductor").rmdir()
+    check(not s0.installed() and s0.missing() == ["traductor"], f"sin un modelo, no; y se dice cuál: {s0.missing()}")
+    (zs / "traductor").mkdir()
+    i0 = pi0.PhotoIndexer(zs)
+    check(i0.worker_ready() and i0.plan([str(zp / "a.jpg"), str(zp / "b.jpg")], [str(zp)])
+          and sorted(i0.add) == [str(zp / "a.jpg"), str(zp / "b.jpg")],
+          f"el indexador de la búsqueda empieza de cero si no hay índice: {i0.add}")
+    spec0 = ilu0.spec_from_file_location("psw0", ps0.WORKER)
+    psw0 = ilu0.module_from_spec(spec0)
+    spec0.loader.exec_module(psw0)  # type: ignore[union-attr]
+    ix0 = psw0.Index(str(zs))
+    ix0.load()
+    check(ix0.top(np2_0.ones(512, np2_0.float32), 10) == [], "buscar con el índice vacío no falla: no da nada")
+    db0 = fc0.FaceDB(zf, str(zp))
+    fx0 = fi0.FaceIndexer(zf, str(zp), [])
+    check(fx0.worker_ready() and fx0.missing() == [] and not db0.available()
+          and not fx0.plan([str(zp / "a.jpg")], [str(zp)]),
+          "con el Python y los modelos el indexador de caras está listo, aunque falte la base")
+    db0.create()
+    tabs0 = {r[0] for r in db0._c().execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    check(db0.available() and db0.people() == [] and {"archivos", "caras", "personas", "grupos", "noes",
+                                                      "revisados", "retratos"} <= tabs0,
+          f"la base nueva tiene todas las tablas, vacías: {sorted(tabs0)}")
+    (zf / fi0.STAMP_FILE).unlink(missing_ok=True)
+    check(fx0.plan([str(zp / "a.jpg"), str(zp / "b.jpg")], [str(zp)]) and len(fx0.add) == 2,
+          f"y el indexador de caras planea todas las fotos: {fx0.add}")
+    db0.close()
+    (zf / "modelos" / "sface.onnx").unlink()
+    check(not fx0.worker_ready() and fx0.missing() == ["modelos/sface.onnx"], f"sin un modelo, no: {fx0.missing()}")
+
+    from tele_cec.apps.photos import PhotosActivity as PA0
+    r0 = [PA0({"folders": fl, **({"faces_root": fr} if fr else {})}).faces_root() for fl, fr in (
+        (["/mnt/fotosRemotas", "/media/*/*", "~/Imágenes"], ""), (["/media/*/*", "~/Imágenes"], ""),
+        (["/media/*/*"], "/otra"))]
+    check(r0 == ["/mnt/fotosRemotas", str(Path.home() / "Imágenes"), "/otra"],
+          f"las caras son de la primera carpeta de Fotos sin comodines (o de faces_root): {r0}")
+
     print("Fotos: el índice de la búsqueda, al día de fondo")
     from tele_cec.apps import photoindex as pix_mod, photoindex_store as pst
     import numpy as np2

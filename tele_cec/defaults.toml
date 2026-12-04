@@ -771,7 +771,8 @@ place_km = 1                         # 5 = las fotos sacadas a menos de tantos k
 trip_km = 40                         # viajes: los días con fotos a más de tantos km de casa (la zona con más fotos)
 faces = true                         # quién está en cada foto (0 = elegir por personas), si está la base de caras
 faces_dir = ""                       # la base de caras y sus modelos ("" = ~/.local/share/tele-cec/caras; ver apps/faces.py)
-faces_root = "/mnt/fotosRemotas"     # la carpeta a la que son relativas las rutas de la base de caras
+faces_root = ""                      # la carpeta a la que son relativas las rutas de la base de caras ("" = la
+                                     # primera de folders sin comodines; solo esas fotos tienen caras)
 command = []                         # otro visor en vez de feh ({carpeta} = la carpeta elegida)
 
 [apps.juegos]                        # Juegos: las ROMs de MAME (ver README → Juegos)

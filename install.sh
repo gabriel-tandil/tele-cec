@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Instalador de tele-cec. Ejecutalo como tu usuario (sin sudo):
 #     ./install.sh [--chromium] [--sin-tidal] [--sin-android] [--apagado-automatico] [--copiar-perfil] [--sin-apt] …
-# Instala lo que falte: los paquetes, las apps del menú (navegador, mpv, feh, High Tide, scrcpy) y el servicio.
+# Instala lo que falte: los paquetes, las apps del menú (navegador, mpv, feh, High Tide, scrcpy), la búsqueda de
+# fotos por texto y las caras (sus Python y modelos) y el servicio.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,6 +27,8 @@ VIDEOS=1
 FOTOS=1
 TIDAL=1
 ANDROID=1
+BUSCADOR=1          # Fotos: buscar por texto (Python con torch + modelos, ~1,8 GB)
+CARAS=1             # Fotos: las caras (Python con OpenCV + modelos, ~0,3 GB)
 AUTO_OFF=0
 HIGHTIDE=io.github.nokse22.high-tide
 RELOGIN=0
@@ -33,6 +36,12 @@ RELOGIN=0
 # corre en el celular) es el que publica scrcpy, verificado con su SHA-256 (el mismo que usa su install_release.sh).
 SCRCPY_VERSION=5.0.1
 SCRCPY_SERVER_SHA256=764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536
+# Caras: los modelos de OpenCV Zoo (YuNet encuentra las caras, SFace saca un vector por cara), verificados.
+ZOO=https://github.com/opencv/opencv_zoo/raw/main/models
+YUNET_URL=$ZOO/face_detection_yunet/face_detection_yunet_2023mar.onnx
+YUNET_SHA256=8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+SFACE_URL=$ZOO/face_recognition_sface/face_recognition_sface_2021dec.onnx
+SFACE_SHA256=0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
 
 usage() {
   cat <<EOF
@@ -46,6 +55,10 @@ Uso: ./install.sh [opciones]
   --sin-tidal       sin High Tide (Tidal; Flatpak para tu usuario, con playerctl, wtype y accesibilidad)
   --sin-android     sin scrcpy ni adb (Android: la pantalla del celular). scrcpy no está en los repositorios:
                     se compila la versión $SCRCPY_VERSION (unos minutos en una Pi)
+  --sin-buscador    sin la búsqueda de fotos por texto («perro en la playa»): un Python con torch, los
+                    modelos CLIP y el traductor (~1,8 GB; se bajan la primera vez)
+  --sin-caras       sin las caras de las fotos (quién está en cada una): un Python con OpenCV y los
+                    modelos YuNet y SFace (~0,3 GB)
   --apagado-automatico
                     la Pi se apaga sola tras un rato sin sonido ni teclas del control ([power] en la
                     configuración): instala una regla de polkit para que el servicio pueda apagarla
@@ -70,6 +83,8 @@ for arg in "$@"; do
     --sin-fotos) FOTOS=0 ;;
     --sin-tidal) TIDAL=0 ;;
     --sin-android) ANDROID=0 ;;
+    --sin-buscador) BUSCADOR=0 ;;
+    --sin-caras) CARAS=0 ;;
     --apagado-automatico) AUTO_OFF=1 ;;
     --copiar-perfil) COPY_PROFILE=1 ;;
     --sin-apt) NO_APT=1 ;;
@@ -128,6 +143,18 @@ fi
 # python3-pil (Pillow): el mapa de dónde se sacó cada foto (verde en Fotos).
 ((FOTOS)) && { command -v feh >/dev/null 2>&1 || add_app feh
                python3 -c 'import PIL' 2>/dev/null || add_app python3-pil; }
+# Búsqueda por texto y caras: cada una con su Python (venv) aparte, para no tocar el del sistema.
+SEARCH_DIR="$DEST/buscador"
+FACES_DIR="$DEST/caras"
+search_ok() { [ -x "$SEARCH_DIR/venv/bin/python" ] || return 1
+              for m in clip-imagen clip-texto traductor; do [ -f "$SEARCH_DIR/$m/model.safetensors" ] || return 1; done; }
+faces_ok() { [ -x "$FACES_DIR/venv/bin/python" ] && [ -f "$FACES_DIR/modelos/yunet.onnx" ] && [ -f "$FACES_DIR/modelos/sface.onnx" ]; }
+((FOTOS)) || { BUSCADOR=0; CARAS=0; }
+if { ((BUSCADOR)) && ! search_ok; } || { ((CARAS)) && ! faces_ok; }; then
+  python3 -c 'import ensurepip' 2>/dev/null || add_app python3-venv
+  command -v curl >/dev/null 2>&1 || add_app curl
+  command -v ffmpeg >/dev/null 2>&1 || add_app ffmpeg   # los cuadros de los videos
+fi
 if ((TIDAL)); then
   command -v flatpak >/dev/null 2>&1 || add_app flatpak
   command -v gdbus >/dev/null 2>&1 || add_app libglib2.0-bin
@@ -276,6 +303,85 @@ Terminal=false
 Categories=AudioVideo;Video;Player;
 EOF
 echo "Acceso en el menú: Netflix (TV)"
+
+# ---------------------------------------------------------------- Fotos: búsqueda por texto y caras
+free_mb() { df -Pm "$DEST" | awk 'NR==2 {print $4}'; }
+venv_ok() { python3 -c 'import ensurepip' 2>/dev/null; }
+if ((BUSCADOR)); then
+  step "Fotos: búsqueda por texto"
+  if search_ok; then
+    echo "Buscador: OK ($SEARCH_DIR)"
+  elif ! venv_ok; then
+    warn "falta python3-venv (--sin-apt): no armo el buscador; en Fotos no se va a poder buscar por texto."
+  elif (( $(free_mb) < 2500 )); then
+    warn "hay $(free_mb) MB libres y el buscador necesita ~2500: no lo armo (o usá --sin-buscador)."
+  else
+    mkdir -p "$SEARCH_DIR"
+    [ -x "$SEARCH_DIR/venv/bin/python" ] || python3 -m venv "$SEARCH_DIR/venv"
+    echo "Instalando torch y transformers en $SEARCH_DIR/venv (unos minutos)…"
+    "$SEARCH_DIR/venv/bin/pip" install -q --upgrade pip
+    "$SEARCH_DIR/venv/bin/pip" install -q torch --index-url https://download.pytorch.org/whl/cpu
+    "$SEARCH_DIR/venv/bin/pip" install -q transformers sentencepiece numpy pillow
+    echo "Bajando los modelos (CLIP y el traductor de castellano a inglés, ~900 MB)…"
+    HF_HUB_DISABLE_PROGRESS_BARS=1 TRANSFORMERS_VERBOSITY=error \
+      "$SEARCH_DIR/venv/bin/python" -I -W ignore - "$SEARCH_DIR" <<'PY'
+import os, shutil, sys
+from transformers import (CLIPImageProcessor, CLIPTextModelWithProjection, CLIPTokenizer,
+                          CLIPVisionModelWithProjection, MarianMTModel, MarianTokenizer)
+folder = sys.argv[1]
+cache = os.path.join(folder, ".bajando-cache")   # (lo borra install.sh al final: no queda otra copia en ~/.cache)
+CLIP = "openai/clip-vit-base-patch32"   # el mismo de rclip: los índices se comparan igual
+for name, repo, parts in (("clip-imagen", CLIP, (CLIPImageProcessor, CLIPVisionModelWithProjection)),
+                          ("clip-texto", CLIP, (CLIPTokenizer, CLIPTextModelWithProjection)),
+                          ("traductor", "Helsinki-NLP/opus-mt-es-en", (MarianTokenizer, MarianMTModel))):
+    out = os.path.join(folder, name)
+    if os.path.isfile(os.path.join(out, "model.safetensors")):
+        continue
+    tmp = out + ".bajando"
+    shutil.rmtree(tmp, ignore_errors=True)
+    for part in parts:
+        part.from_pretrained(repo, cache_dir=cache).save_pretrained(tmp)
+    shutil.rmtree(out, ignore_errors=True)
+    os.replace(tmp, out)
+    print(f"  {name}: listo")
+PY
+    rm -rf "$SEARCH_DIR/.bajando-cache"
+    search_ok && echo "Buscador: listo. El índice se arma solo, de fondo, con la TV sin usar."
+  fi
+fi
+if ((CARAS)); then
+  step "Fotos: caras"
+  if faces_ok; then
+    echo "Caras: OK ($FACES_DIR)"
+  elif ! venv_ok; then
+    warn "falta python3-venv (--sin-apt): no armo lo de las caras; en Fotos no van a estar las personas."
+  elif (( $(free_mb) < 600 )); then
+    warn "hay $(free_mb) MB libres y las caras necesitan ~600: no las armo (o usá --sin-caras)."
+  else
+    mkdir -p "$FACES_DIR/modelos"
+    [ -x "$FACES_DIR/venv/bin/python" ] || python3 -m venv "$FACES_DIR/venv"
+    echo "Instalando OpenCV en $FACES_DIR/venv…"
+    "$FACES_DIR/venv/bin/pip" install -q --upgrade pip
+    "$FACES_DIR/venv/bin/pip" install -q opencv-python-headless numpy pillow pillow-heif
+    get_model() {   # url sha256 destino: se baja aparte y se verifica antes de ponerlo
+      [ -f "$3" ] && echo "$2  $3" | sha256sum --check --quiet 2>/dev/null && return 0
+      curl -fsSL "$1" -o "$3.bajando"
+      echo "$2  $3.bajando" | sha256sum --check --quiet
+      mv "$3.bajando" "$3"
+    }
+    echo "Bajando los modelos (YuNet y SFace, ~40 MB)…"
+    get_model "$YUNET_URL" "$YUNET_SHA256" "$FACES_DIR/modelos/yunet.onnx"
+    get_model "$SFACE_URL" "$SFACE_SHA256" "$FACES_DIR/modelos/sface.onnx"
+  fi
+  if faces_ok && [ ! -f "$FACES_DIR/caras.sqlite" ]; then
+    PYTHONPATH="$DEST" python3 -c 'import sys; from tele_cec.apps.faces import FaceDB; FaceDB(sys.argv[1]).create()' \
+      "$FACES_DIR"
+    echo "Caras: base nueva y vacía. Las caras se buscan solas, de fondo, con la TV sin usar; los nombres se"
+    echo "  ponen desde el celular (/caras) o con la tecla 9 mientras se miran fotos."
+  fi
+fi
+((BUSCADOR)) || echo "Búsqueda por texto: salteada (--sin-buscador)"
+((CARAS)) || echo "Caras: salteadas (--sin-caras)"
 
 # ---------------------------------------------------------------- Tidal (High Tide)
 if ((TIDAL)) && ! command -v flatpak >/dev/null 2>&1; then

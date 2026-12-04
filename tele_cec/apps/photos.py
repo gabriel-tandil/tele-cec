@@ -374,7 +374,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.indexer = PhotoIndexer(self.searcher.dir, [str(x) for x in self.cfg.get("search_skip") or []])
         # Las caras (quién está en cada foto: ver faces.py), si está la base: [apps.fotos] faces, faces_dir y
         # faces_root (la carpeta a la que son relativas las rutas de la base).
-        self.faces = faces.FaceDB(self.cfg.get("faces_dir") or None, str(self.cfg.get("faces_root") or "/mnt/fotosRemotas"))
+        self.faces = faces.FaceDB(self.cfg.get("faces_dir") or None, self.faces_root())
         # Las caras de las fotos nuevas, de fondo sin usar la TV (ver faceindex.py)
         self.faceindexer = FaceIndexer(self.faces.dir, self.faces.root, [str(x) for x in self.cfg.get("search_skip") or []])
         self._filter_label = ""           # arriba a la izquierda: el filtro y el orden de lo que se mira
@@ -750,6 +750,16 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 if first <= day <= last:
                     out.append(f)
         return out
+
+    def faces_root(self) -> str:
+        """La carpeta a la que son relativas las rutas de la base de caras: [apps.fotos] faces_root, o si no la primera
+        de `folders` sin comodines (fija, esté montada o no: si cambia, la base deja de coincidir con las fotos)."""
+        if self.cfg.get("faces_root"):
+            return str(Path(os.path.expanduser(str(self.cfg["faces_root"]))))
+        for f in self.cfg.get("folders") or []:
+            if not any(ch in str(f) for ch in "*?["):
+                return str(Path(os.path.expanduser(str(f))))
+        return str(Path.home() / "Imágenes")
 
     def faces_on(self) -> bool:
         """Si se puede filtrar por personas (está la base de caras y no se apagó con [apps.fotos] faces = false)."""

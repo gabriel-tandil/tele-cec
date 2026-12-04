@@ -63,8 +63,15 @@ class FaceIndexer:
         return self.dir / "caras.sqlite"
 
     def worker_ready(self) -> bool:
+        """Está con qué buscar caras (el venv y los modelos; la base, si falta, se crea vacía: FaceDB.create)."""
         return all(p.exists() for p in (self.dir / "venv" / "bin" / "python", self.dir / "modelos" / "yunet.onnx",
-                                        self.dir / "modelos" / "sface.onnx", self.db()))
+                                        self.dir / "modelos" / "sface.onnx"))
+
+    def missing(self) -> list[str]:
+        """Lo que falta para buscar caras (para tele-cec diagnostico)."""
+        return [str(p.relative_to(self.dir)) for p in (self.dir / "venv" / "bin" / "python",
+                                                       self.dir / "modelos" / "yunet.onnx",
+                                                       self.dir / "modelos" / "sface.onnx") if not p.exists()]
 
     def running(self) -> bool:
         return self.indexing() or self.grouping()

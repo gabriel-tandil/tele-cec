@@ -211,7 +211,8 @@ def _check_activities(cfg: config_mod.Config) -> None:
                     "musica": " (./install.sh o sudo apt install mpv mpv-mpris)",
                     "radio": " (./install.sh o sudo apt install mpv)",
                     "fotos": " (./install.sh o sudo apt install feh)",
-                    "android": " (./install.sh: instala adb y compila scrcpy)"}.get(ident, "")
+                    "android": " (./install.sh: instala adb y compila scrcpy)",
+                    "juegos": " (sudo apt install mame)"}.get(ident, "")
             _check(None, f"{act.name}: no está instalado{hint}: no aparece en el menú")
             continue
         shown.append(act.name)
@@ -257,6 +258,47 @@ def _check_activities(cfg: config_mod.Config) -> None:
         _check(bool(shutil.which("xdotool")), "teclas a feh (xdotool)" + ("" if shutil.which("xdotool") else
                ": falta (sudo apt install xdotool); sin eso no andan pausa, zoom ni girar en Fotos"))
     print(f"         en el menú: {' · '.join(shown) or '(nada)'}")
+    fotos = acts.get("fotos")
+    if isinstance(fotos, activities_mod.PhotosActivity) and fotos.installed() and not fotos.command:
+        _check_photo_search(fotos)
+
+
+def _check_photo_search(act) -> None:
+    """Fotos: la búsqueda por texto y las caras (lo arma ./install.sh; los índices se llenan solos, de fondo)."""
+    from ..apps import photoindex_store  # noqa: PLC0415
+    print("\nFotos: búsqueda por texto y caras")
+    s, ix = act.searcher, act.indexer
+    missing = s.missing() + ([] if ix.worker_ready() else ["clip-imagen"])
+    if missing:
+        _check(None, f"búsqueda por texto: falta {', '.join(missing)} en {s.dir} (./install.sh lo arma; "
+                     "--sin-buscador para no tenerla)")
+    else:
+        n = len(photoindex_store.indexed_paths(str(s.dir)) or ())
+        auto = act.cfg.get("search_index", True)
+        _check(True, f"búsqueda por texto: {s.dir} · {n:,} en el índice".replace(",", ".")
+               + ("" if n else " (se llena de fondo, con la TV sin usar)" if auto else
+                  " y search_index = false: no se va a llenar"))
+    if not act.cfg.get("faces", True):
+        _check(None, "caras: apagadas ([apps.fotos] faces = false)")
+        return
+    fx, db = act.faceindexer, act.faces
+    if fx.missing():
+        _check(None, f"caras: falta {', '.join(fx.missing())} en {fx.dir} (./install.sh lo arma; "
+                     "--sin-caras para no tenerlas)")
+    if not db.available():
+        _check(None if fx.missing() else True, f"caras: todavía no está la base {db.path()}"
+               + ("" if fx.missing() else " (se crea vacía al arrancar el servicio)"))
+        return
+    try:
+        people = len(db.people())
+        files = db._c().execute("SELECT COUNT(*) FROM archivos").fetchone()[0]
+    except Exception as exc:  # noqa: BLE001
+        _check(False, f"caras: no pude leer {db.path()} ({exc})")
+        return
+    root = Path(db.root)
+    _check(True, f"caras: {db.path()} · {files:,} fotos y cuadros revisados · {people} personas".replace(",", "."))
+    if not root.is_dir() or not any(root.iterdir()):
+        _check(False, f"caras: la carpeta de las fotos ({root}, [apps.fotos] faces_root) no está o está vacía")
 
 
 class _NoCtl:

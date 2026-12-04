@@ -109,9 +109,9 @@ class PhotoIndexer:
         """Arma las tareas comparando la lista de la presentación (`listed`, de las carpetas `roots`) con el índice.
         True si hay algo para hacer."""
         indexed = photoindex_store.indexed_paths(str(self.dir))
-        if indexed is None:
-            log.info("Índice de fotos: todavía no hay índice en %s", self.dir)
-            return False
+        if indexed is None:   # instalación de cero (sin el de rclip): se arma entero, de a poco
+            log.info("Índice de fotos: todavía no hay índice en %s: empieza de cero", self.dir)
+            indexed = set()
         skip = tuple(s.rstrip("/") + "/" for s in self.skip)
         want = [f for f in dict.fromkeys(listed) if os.path.splitext(f)[1].lower() in INDEX_EXT
                 and not f.startswith(skip)]

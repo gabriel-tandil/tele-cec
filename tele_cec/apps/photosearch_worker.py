@@ -60,6 +60,8 @@ class Index:
 
     def top(self, vec, n: int, only: set[str] | None = None) -> list[list]:
         import numpy as np
+        if not len(self.paths):   # índice vacío (instalación de cero: todavía no se indexó nada)
+            return []
         scores = self.matrix @ vec
         if only is not None:  # las demás, al fondo: nunca se eligen
             keep = np.fromiter((p in only for p in self.paths), bool, len(self.paths))
