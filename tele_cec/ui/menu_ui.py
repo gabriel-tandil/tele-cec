@@ -49,6 +49,9 @@ try:
 except (ValueError, ImportError):
     GtkLayerShell = None
 
+FACE_SCALE = 1.3   # las caras redondas, más grandes que los íconos (un círculo se ve más chico que un cuadrado)
+
+
 def round_pixbuf(pix: GdkPixbuf.Pixbuf) -> GdkPixbuf.Pixbuf:
     """La imagen recortada en un círculo (afuera, transparente; el borde, suavizado). Sin cairo: punto por punto."""
     pix = pix.add_alpha(False, 0, 0, 0)
@@ -428,8 +431,10 @@ class Panel:
             if not path.is_absolute():
                 path = ICONS_DIR / path
             try:
-                pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), self.icon_px, self.icon_px, True)
-                if path.parent.name == "retratos":   # la cara de una persona: redonda, como en el celular
+                face = path.parent.name == "retratos"   # la cara de una persona: redonda, como en el celular,
+                size = round(self.icon_px * FACE_SCALE) if face else self.icon_px   # y un poco más grande
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), size, size, True)
+                if face:
                     pix = round_pixbuf(pix)
                 return Gtk.Image.new_from_pixbuf(pix)
             except GLib.Error as exc:
