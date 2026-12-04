@@ -3814,7 +3814,7 @@ echo '</mame>'
         ph.use_mpv = lambda mode: True  # type: ignore[method-assign]
         corner.clear()
         on = await ph.toggle_date()
-        check(on is True and ("script-message-to", "tele_cec_corner", "show", "domingo 15 de noviembre de 2009",
+        check(on == (True, False) and ("script-message-to", "tele_cec_corner", "show", "domingo 15 de noviembre de 2009",
                               "hace 16 años") in corner,
               f"1 la prende: el día exacto (de la foto) y hace cuánto: {corner}")
         check((tmp / "cache" / "fotos-fecha-en-pantalla").read_text().strip() == "si"
@@ -3878,12 +3878,55 @@ echo '</mame>'
         (vdir / "IMG_2001.MOV").unlink()
         corner.clear()
         off = await ph.toggle_date()
-        check(off is False and corner == [("script-message-to", "tele_cec_corner", "clear")]
+        check(off == (False, False) and corner == [("script-message-to", "tele_cec_corner", "clear")]
               and (tmp / "cache" / "fotos-fecha-en-pantalla").read_text().strip() == "no",
               "otra vez 1: la saca (y se acuerda)")
         ph.use_mpv = lambda mode: False  # type: ignore[method-assign]
         check(await ph.toggle_date() is None and ph.show_date is False, "con feh no se puede (lo avisa el controlador)")
         ph.use_mpv = real_use_mpv  # type: ignore[method-assign]
+
+        print("Fotos: CC con los nombres de las caras (abajo a la izquierda)")
+        import tele_cec.apps.photos as photos_m
+        real_log_dir = photos_m.LOG_DIR
+        photos_m.LOG_DIR = tmp / "cache"
+        real_faces_on, real_names_seen = ph.faces_on, ph.faces.names_seen
+        seen_lvl: list = []
+        ph.faces_on = lambda: True  # type: ignore[method-assign]
+
+        def fake_names(path, level=3):
+            seen_lvl.append(level)
+            return ["Persona A ✓", "Persona B ?"]
+        ph.faces.names_seen = fake_names  # type: ignore[method-assign]
+        steps = []
+        for _ in range(4):
+            corner.clear()
+            steps.append((await ph.toggle_date(), [c[2:] for c in corner if c[2] == "names"]))
+        check([x[0] for x in steps] == [(True, False), (True, True), (False, True), (False, False)],
+              f"CC: nada → fecha → fecha y nombres → nombres → nada: {[x[0] for x in steps]}")
+        check(steps[0][1] == [] and steps[1][1] == [("names", "Persona A ✓ · Persona B ?")]
+              and steps[2][1] == [("names", "Persona A ✓ · Persona B ?")] and steps[3][1] == [("names",)],
+              f"los nombres abajo a la izquierda, y al apagarlos se borran: {[x[1] for x in steps]}")
+        await ph.toggle_date()
+        await ph.toggle_date()
+        check(ph.show_names and (tmp / "cache" / "fotos-nombres-en-pantalla").read_text().strip() == "si"
+              and ph._load_show_names() is True, "los nombres se acuerdan para la próxima vez")
+        corner.clear()
+        seen_lvl.clear()
+        ph.cfg["names_level"] = 0
+        await ph._mpv_file(str(hoy / "2003" / "Diciembre" / "DSC0001.JPG"))
+        check(seen_lvl == [0] and any(c[2] == "names" for c in corner),
+              f"en cada foto nueva, con el nivel de la configuración (names_level): {seen_lvl}")
+        ph.cfg.pop("names_level")
+        ph.faces_on = lambda: False  # type: ignore[method-assign]
+        corner.clear()
+        await ph._mpv_file(str(hoy / "2003" / "Diciembre" / "DSC0001.JPG"))
+        sd = ph.show_date
+        check(corner[-1] == ("script-message-to", "tele_cec_corner", "names") and (await ph.toggle_date())[0] != sd,
+              "sin base de caras: no hay nombres, y CC solo prende y apaga la fecha")
+        ph.show_names = False
+        ph.faces_on, ph.faces.names_seen = real_faces_on, real_names_seen  # type: ignore[method-assign]
+        photos_m.LOG_DIR = real_log_dir
+        ph.show_date = False
         check(photodates_mod.date_text((2026, 11, 14), dt_mod.date(2026, 11, 15))[1] == "ayer"
               and photodates_mod.date_text((2026, 8, 1), dt_mod.date(2026, 11, 15))[1] == "hace 3 meses"
               and photodates_mod.date_parts("/f/2005/Mar del Plata/a.jpg") == (2005, None, None, None)
@@ -5611,6 +5654,15 @@ echo '</mame>'
         except ValueError:
             bad_ = True
         check(bad_, "«No es» en una cara sin nombre: no (ahí se elige otro nombre)")
+        n0_ = fdb.names_seen(playa_f, 0)
+        n3_ = fdb.names_seen(playa_f, 3)
+        check(n0_ == fdb.people_in(playa_f) and all("✓" not in x and "?" not in x for x in n0_)
+              and [x for x in n3_ if x.endswith(" ✓")] == [x + " ✓" for x in n0_] and len(n3_) >= len(n0_),
+              f"los nombres de la esquina: nivel 0 solo los puestos (sin ✓); nivel 3 con ✓ y las parecidas: {n0_} {n3_}")
+        nl_ = faces_mod.names_lines([f"Persona {c}" for c in "ABCDEFGHIJKLMNOP"], width=30, max_lines=2)
+        check(nl_ == ["Persona A · Persona B", "Persona C · Persona D y 12 más"] and faces_mod.names_lines([]) == []
+              and faces_mod.names_lines(["Persona A"]) == ["Persona A"],
+              f"muchos nombres: en renglones, y lo que no entra, contado: {nl_}")
         check(len(lab.together([1, 2])) == 3,
               f"juntas: la playa, el video (los cuadros, como uno) y la otra carpeta: {lab.together([1, 2])}")
         n_undo = len(fdb._undo)

@@ -137,7 +137,7 @@ SUB_ACTIONS = {
               "media_previous": "Foto anterior",
               "mode": "Cambiar: solo fotos → fotos y videos → solo videos",
               "map": "Dónde se sacó la foto (mapa, si tiene GPS)",
-              "date": "La fecha en una esquina (prender / apagar)",
+              "date": "La fecha y quién está, en las esquinas: nada → fecha → fecha y nombres → nombres",
               "show_filter": "El filtro y el orden arriba (mostrar / ocultar)",
               "favorite": "Guardar la foto en Favoritas (otra vez: sacarla)",
               "order": "Orden: al azar → más vieja → más nueva → por carpeta",

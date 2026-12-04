@@ -2,7 +2,8 @@
 -- en «Un día como hoy», y un globo terráqueo a la derecha si la foto o el video tiene la ubicación (GPS).
 -- tele-cec lo pide por el canal de control con  script-message-to tele_cec_corner show <grande> [<chico>] [globe]
 -- (y clear para sacarlo). La capa la guarda este script: una capa pedida por el canal de control se borra sola
--- apenas se cierra esa conexión. Arriba a la izquierda va el filtro de lo que se mira (ver «filter», al final).
+-- apenas se cierra esa conexión. Arriba a la izquierda va el filtro de lo que se mira (ver «filter», al final), y
+-- abajo a la izquierda, quiénes están en la foto (ver «names»).
 local ov = mp.create_osd_overlay("ass-events")
 ov.res_x, ov.res_y = 1920, 1080
 
@@ -93,4 +94,25 @@ mp.register_script_message("filter", function(text)
     fl.data = "{\\an7\\pos(40,30)\\fs28\\b1\\bord2\\shad1\\1c&HFFFFFF&\\3c&H000000&\\1a&H38&\\3a&H40&}"
         .. esc(text)
     fl:update()
+end)
+
+-- Abajo a la izquierda: quiénes están en la foto («Persona A · Persona B ?»), uno o más renglones (de abajo hacia
+-- arriba se apilan solos). tele-cec lo pide con  script-message-to tele_cec_corner names <renglón> [<renglón>…]
+-- (sin renglones lo saca).
+local nm = mp.create_osd_overlay("ass-events")
+nm.res_x, nm.res_y = 1920, 1080
+mp.register_script_message("names", function(...)
+    local lines = {}
+    for _, line in ipairs({...}) do
+        if line ~= "" then
+            lines[#lines + 1] = esc(line)
+        end
+    end
+    if #lines == 0 then
+        nm:remove()
+        return
+    end
+    nm.data = "{\\an1\\pos(40," .. BOTTOM .. ")\\q2\\fs34\\b1\\bord2.5\\shad1\\1c&HFFFFFF&\\3c&H000000&\\1a&H20&}"
+        .. table.concat(lines, "\\N")
+    nm:update()
 end)

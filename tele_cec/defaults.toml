@@ -533,7 +533,7 @@ F4_YELLOW = "fotos:random"    # amarillo = una foto al azar
 F3_GREEN = ""                  # verde: libre (muchas TVs lo usan para sus propias funciones)
 UP = "fotos:zoom_in"          # ▲ = zoom (pausa la presentación; ver [keys.fotos_zoom])
 DOWN = "fotos:mode"           # ▼ = solo fotos → fotos y videos → solo videos (sigue desde la foto que se veía)
-SUB_PICTURE = "fotos:date"    # CC = la fecha de cada foto en una esquina (el día, el mes o el año: lo que se sepa)
+SUB_PICTURE = "fotos:date"    # CC = la fecha (el día, el mes o el año) y quién está: nada → fecha → fecha y nombres → nombres
 NUMBER1 = "fotos:favorite"    # 1 = ★ guardar la foto en Favoritas (otra vez: sacarla); se ven desde Carpetas ▸
 NUMBER2 = "fotos:order"       # 2 = el orden: al azar → de la más vieja → de la más nueva → carpeta por carpeta (queda elegido)
 NUMBER3 = "fotos:dates"       # 3 = elegir por fecha: desde qué mes y año (y hasta cuál, si se quiere)
@@ -755,6 +755,10 @@ today_shuffle = true                 # «Un día como hoy» al azar (false = del
 show_date = false                    # la fecha de cada foto en una esquina, hasta que se toque CC (después se
                                      # recuerda lo último elegido)
 show_location = true                 # con la fecha: un globo terráqueo si la foto o el video sabe dónde se sacó
+show_names = false                   # quién está en cada foto, abajo a la izquierda, hasta que se toque CC (CC pasa
+                                     # por: nada → fecha → fecha y nombres → nombres; se recuerda lo último elegido)
+names_level = 3                      # qué nombres: 0 solo los puestos (✓); 1 también las caras muy parecidas a
+                                     # alguien; 2 también las «?»; 3 también las «??» (las que más se equivocan)
 map = true                           # verde = dónde se sacó la foto (con GPS): un mapa de OpenStreetMap
 map_tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"   # de dónde salen los mosaicos del mapa
 scroll_step = 150                    # píxeles que se mueve la foto con zoom por cada flecha

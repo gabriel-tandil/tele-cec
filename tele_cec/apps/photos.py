@@ -76,6 +76,7 @@ REFRESH_EVERY_S = 600   # la lista guardada se vuelve a recorrer (en segundo pla
 CORNER = "tele_cec_corner"   # el script de mpv que escribe la fecha (o el año) en la esquina
 SHOW_DATE_FILE = "fotos-fecha-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con CC)
 OPEN_FILE = "fotos-abierta.json"   # en ~/.cache/tele-cec: la presentación abierta (para seguir si se reinicia el servicio)
+SHOW_NAMES_FILE = "fotos-nombres-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (los nombres de las caras, CC)
 SHOW_FILTER_FILE = "fotos-filtro-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con 8)
 HIDDEN_PLACES_FILE = "viajes-ocultos"   # en ~/.cache/tele-cec: un lugar por línea, sacado de la lista de Viajes
 MODE_NAMES = {"photos": "solo fotos", "mixed": "fotos y videos", "videos": "solo videos", TODAY: "un día como hoy",
@@ -396,6 +397,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.random_order = False   # la presentación abierta va al azar (la lista ya se mezcló)
         self._show_year = False     # «Un día como hoy»: el año de cada foto en una esquina
         self.show_date = self._load_show_date()   # la fecha de cada foto en una esquina (CC en el control)
+        self.show_names = self._load_show_names()   # quiénes están, abajo a la izquierda (también con CC)
+        self._names_path = ""
+        self._names_shown = False   # si quedaron nombres escritos (para no mandar a borrar lo que no está)
         self._corner_path = ""      # de qué foto es lo que dice la esquina
         self._favorites: list[str] | None = None   # las guardadas con 1 (ver favorites.py)
         self.order: str | None = self._load_order()   # el elegido con 2 (None: el de siempre, según el modo)
@@ -455,6 +459,21 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             f.write_text("si\n" if self.show_date else "no\n", "utf-8")
         except OSError as exc:
             log.warning("Fotos: no pude guardar si va la fecha en la esquina (%s)", exc)
+
+    def _load_show_names(self) -> bool:
+        """Lo último que se eligió con CC (o, si nunca se tocó, [apps.fotos] show_names)."""
+        try:
+            return (LOG_DIR / SHOW_NAMES_FILE).read_text("utf-8").strip() == "si"
+        except OSError:
+            return bool(self.cfg.get("show_names", False))
+
+    def _save_show_names(self) -> None:
+        f = LOG_DIR / SHOW_NAMES_FILE
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("si\n" if self.show_names else "no\n", "utf-8")
+        except OSError as exc:
+            log.warning("Fotos: no pude guardar si van los nombres en la esquina (%s)", exc)
 
     # ------------------------------------------------------------ el filtro y el orden arriba (8)
     def _show_filter_file(self) -> Path:
@@ -901,17 +920,55 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     def _corner_on(self) -> bool:
         return self.show_date or self._show_year
 
-    async def toggle_date(self) -> bool | None:
-        """CC en el control: prende o apaga la fecha en la esquina (y lo recuerda). None: con feh no se puede."""
+    async def toggle_date(self) -> tuple[bool, bool] | None:
+        """CC en el control: nada → la fecha (abajo a la derecha) → la fecha y los nombres de las caras (abajo a la
+        izquierda) → solo los nombres → nada (y lo recuerda). Sin la base de caras, solo prende o apaga la fecha.
+        (fecha, nombres) como quedó; None: con feh no se puede."""
         if self.backend != "mpv":
             return None
-        self.show_date = not self.show_date
-        self._save_show_date()
+        if not self.faces_on():
+            date, names = not self.show_date, self.show_names
+        else:
+            date, names = {(False, False): (True, False), (True, False): (True, True),
+                           (True, True): (False, True), (False, True): (False, False)}[(self.show_date, self.show_names)]
+        if date != self.show_date:
+            self.show_date = date
+            self._save_show_date()
+        if names != self.show_names:
+            self.show_names = names
+            self._save_show_names()
         path = await self.mpv.get("path")
         if path:
             await self._update_corner(str(path))
-        log.info("Fotos: fecha en la esquina %s", "sí" if self.show_date else "no")
-        return self.show_date
+            await self._update_names(str(path))
+        log.info("Fotos: fecha en la esquina %s, nombres %s", "sí" if date else "no", "sí" if names else "no")
+        return date, names
+
+    def names_level(self) -> int:
+        """[apps.fotos] names_level: qué nombres van en la esquina (0 solo los puestos ✓; 1 y las muy parecidas;
+        2 también «?»; 3 también «??», el de siempre)."""
+        try:
+            return max(0, min(3, int(self.cfg.get("names_level", 3))))
+        except (TypeError, ValueError):
+            return 3
+
+    async def _update_names(self, path: str) -> None:
+        """Abajo a la izquierda (tele_cec_corner.lua): quiénes están en esa foto o video, si están prendidos los
+        nombres (CC) y hay base de caras."""
+        self._names_path = path
+        lines: list[str] = []
+        if self.show_names and self.faces_on():
+            try:
+                names = await asyncio.to_thread(self.faces.names_seen, path, self.names_level())
+            except Exception as exc:  # noqa: BLE001  (la base ocupada o rota: la presentación sigue)
+                log.warning("Fotos: no pude leer las caras de %s (%s)", path, exc)
+                names = []
+            if self._names_path != path:
+                return  # ya pasó a otra foto mientras se leía
+            lines = faces.names_lines(names)
+        if lines or self._names_shown:
+            await self.mpv.command("script-message-to", CORNER, "names", *lines)
+        self._names_shown = bool(lines)
 
     def use_mpv(self, mode: str) -> bool:
         """mpv para todo (la placa de video achica, hace zoom y mueve la foto); feh solo para «solo fotos» si se
@@ -1214,6 +1271,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         await self._set_video(is_video(path))
         await self._send_filter()  # (el script ya cargó: recién ahora se le puede pedir)
         await self._update_corner(path)
+        await self._update_names(path)
 
     async def _update_corner(self, path: str) -> None:
         """La esquina de abajo a la derecha (tele_cec_corner.lua): con la fecha prendida, la de la foto con lo que se
@@ -1247,9 +1305,11 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             await self.mpv.command("script-message-to", CORNER, "clear")
 
     async def refresh_corner(self) -> None:
-        """Volver a escribir la esquina de la foto que se ve (después de guardarla o sacarla de Favoritas)."""
+        """Volver a escribir las esquinas de la foto que se ve (después de guardarla o sacarla de Favoritas, o de
+        ponerle nombre a una cara)."""
         if self.backend == "mpv" and self._corner_path:
             await self._update_corner(self._corner_path)
+            await self._update_names(self._corner_path)
 
     async def _mpv_reset(self) -> None:
         """mpv conserva zoom, corrimiento y giro entre archivos: el siguiente, entero y derecho."""

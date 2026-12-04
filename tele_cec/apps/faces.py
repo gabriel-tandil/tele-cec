@@ -105,6 +105,31 @@ def face_text(name: str, sug: tuple | None = None) -> str:
     return guess_text(sug[1], sug[2]) if sug else ""
 
 
+def names_lines(names: list[str], width: int = 56, max_lines: int = 3) -> list[str]:
+    """Los nombres para la esquina de la presentación, en renglones de hasta width letras («Persona A · Persona B»),
+    a lo sumo max_lines; si no entran todos, el último termina en «y N más»."""
+    lines: list[str] = []
+    cur = ""
+    for k, name in enumerate(names):
+        add = f"{cur} · {name}" if cur else name
+        if len(add) <= width or not cur:
+            cur = add
+            continue
+        if len(lines) + 1 == max_lines:   # el último renglón: lo que falta, contado
+            rest = len(names) - k
+            more = f" y {rest} más"
+            while " · " in cur and len(cur) + len(more) > width:
+                cur, rest = cur.rsplit(" · ", 1)[0], rest + 1
+                more = f" y {rest} más"
+            lines.append(cur + more)
+            return lines
+        lines.append(cur)
+        cur = name
+    if cur:
+        lines.append(cur)
+    return lines
+
+
 class FaceDB:
     """La base de caras, compartida por la TV y el celular (una conexión, con un candado: se usa desde hilos)."""
 
@@ -419,6 +444,27 @@ class FaceDB:
             if text and sug[0][1] not in out:
                 out[sug[0][1]] = text
         return list(out.values())
+
+    def names_seen(self, path: str, level: int = 3) -> list[str]:
+        """Para la esquina de la presentación: quiénes están en esa foto o video, de izquierda a derecha y sin repetir.
+        level 0: solo los que tienen el nombre puesto («Fulano»); 1 a 3: también las caras sin nombre que se parecen
+        hasta ese nivel (MATCH_CUTS: muy parecidas, «?», «??»), escritas como face_text («Fulano ✓», «Fulano ?»)."""
+        cut = MATCH_CUTS[max(0, min(int(level), len(MATCH_CUTS) - 1))]
+        out: dict[str, str] = {}
+        for f in self.faces_of(path):
+            if f["name"]:
+                if f["name"] != IGNORE:   # (si antes se lo había adivinado en otra cara, queda el confirmado)
+                    out[f["name"]] = f["name"] if cut is None else face_text(f["name"])
+                continue
+            if cut is None:
+                continue
+            try:
+                sug = self.suggest(f["id"], 1, quick=True)
+            except ImportError:
+                sug = []
+            if sug and sug[0][2] >= cut and sug[0][1] not in out:
+                out[sug[0][1]] = guess_text(sug[0][1], sug[0][2])
+        return [t for t in out.values() if t]
 
     def crop(self, face_id: int) -> bytes | None:
         """El recorte (JPEG de 112×112) de una cara."""

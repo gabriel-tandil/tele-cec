@@ -688,6 +688,7 @@ class MenuMixin:
                          # o la pantalla de filtros (también con uno de sus electores abierto encima)
                          or (self._filters.get("resume") and (self._menu_mode in ("filters", "places", "kinds")
                                                               or self._filters.get("child"))))
+        faces_closed = self._menu_mode in ("faces", "facename")   # se pudo haber puesto un nombre: la esquina
         self._filters["child"] = False
         self._sound_scan_stop()
         self._android_stop()
@@ -702,6 +703,8 @@ class MenuMixin:
         if isinstance(mame, activities_mod.MameActivity) and mame.frozen:
             await mame.unfreeze()  # se vuelve al juego
         fotos = self.activities.get("fotos")
+        if faces_closed and isinstance(fotos, activities_mod.PhotosActivity) and fotos.running():
+            await fotos.refresh_corner()   # los nombres de abajo, con lo que se haya puesto
         if resume_photos and isinstance(fotos, activities_mod.PhotosActivity) and fotos.paused:
             await fotos.toggle_pause()  # sigue la presentación
 

@@ -299,8 +299,13 @@ class MediaMixin:
             on = await f.toggle_date()
             if on is None:
                 await self.toast("La fecha en la esquina solo anda con el visor mpv", 3000)
+            elif not f.faces_on():
+                await self.toast("Fecha en la esquina · CC la saca" if on[0] else "Sin la fecha · CC la muestra", 1800)
             else:
-                await self.toast("Fecha en la esquina · CC la saca" if on else "Sin la fecha · CC la muestra", 1800)
+                await self.toast({(True, False): "Fecha en la esquina · CC agrega los nombres",
+                                  (True, True): "Fecha y nombres · CC deja solo los nombres",
+                                  (False, True): "Solo los nombres · CC los saca",
+                                  (False, False): "Sin fecha ni nombres · CC muestra la fecha"}[on], 1800)
         elif cmd in ("show_filter", "filtro"):
             on = await f.toggle_filter()
             if on is None:
