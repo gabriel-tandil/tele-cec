@@ -1117,6 +1117,8 @@ class MenuMixin:
                 await self.menu_open(self._menu_act_sel)
             elif self._menu_mode == "activities" and self._menu_group:
                 await self.menu_open(group=None, select_id="_group:" + self._menu_group)  # al menú principal
+            elif self._menu_mode == "activities" and not self.page and self.current_app() is None:
+                self._menu_restart_timer()   # nada abierto: cerrarlo dejaría la pantalla vacía
             else:
                 await self.menu_close()
         elif sub == "ok":

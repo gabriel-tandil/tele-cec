@@ -22,6 +22,8 @@ REPEATABLE_PREFIXES = ("web:nav:", "web:scroll:", "web:key:", "web:mouse:up", "w
 ONCE = {"music:like", "fotos:favorite", "yt:like"}
 # Una repetición (botón mantenido) que esperó más que esto en la cola ya no se ejecuta.
 STALE_REPEAT_S = 0.35
+# Con nada abierto, las teclas sin acción abren el menú, salvo estas: los colores y las de encender/apagar
+NOT_MENU_KEYS = frozenset({0x71, 0x72, 0x73, 0x74, 0x40, 0x6B, 0x6C, 0x6D})
 # Acciones largas: se ejecutan en segundo plano y cualquier otra tecla las cancela.
 LONG = {"continue_watching", "profiles", "profile", "home", "my_list", "my_list_toggle", "launch", "macro", "wait", "reload", "app"}
 # Acciones con argumento que también tardan (se reconocen por el texto completo).
@@ -230,6 +232,8 @@ class CoreMixin:
             return
         self._ctx = await self.context()
         found = self.cfg.action_for(self._ctx, code)
+        if not found and self._ctx == "offline" and code not in NOT_MENU_KEYS:
+            found = ("menu", "offline")   # nada abierto (la pantalla vacía): cualquier tecla abre el menú (no los colores)
         if not found:
             log.info("Tecla %s: sin acción en el contexto '%s'", label, self._ctx)
             return

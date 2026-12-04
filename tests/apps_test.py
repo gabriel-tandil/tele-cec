@@ -587,8 +587,8 @@ async def main() -> int:
     out = await press("DOWN", "DOWN", "DOWN", "DOWN")
     check(out[-1] == "ov:select:0", f"después de la última vuelve a la primera: {out}")
     out = await press("ROOT_MENU")
-    check(out == ["ov:hide"] and not ctl._menu_open and await ctl.context() == "offline",
-          f"Menú otra vez, en el menú principal, lo cierra (ya no pasa a la opción siguiente): {out}")
+    check(out == [] and ctl._menu_open and await ctl.context() == "menu",
+          f"Menú otra vez, en el menú principal y sin nada abierto: queda (no deja la pantalla vacía): {out}")
     out = await press("ROOT_MENU", "NUMBER5")
     check(out[-1].startswith("ov:help:") and ctl._menu_mode == "help", f"Menú lo abre y 5 es la Ayuda: {out}")
     out = await press("ROOT_MENU")
@@ -599,7 +599,17 @@ async def main() -> int:
     check(ctl.cfg.action_for("menu", parse_key("ROOT_MENU")) == ("menu:back", "menu"),
           "por defecto, la tecla Menú con el menú abierto es menu:back")
     out = await press("EXIT")
-    check(out == ["ov:hide"] and await ctl.context() == "offline", f"Atrás cierra el menú sin abrir nada: {out}")
+    check(out == [] and await ctl.context() == "menu", f"Atrás tampoco lo cierra si no hay nada abierto: {out}")
+    await ctl.menu_close()
+    check(await ctl.context() == "offline", "(cerrado a mano: la pantalla vacía)")
+    out = await press("STOP")
+    check(out == ["ov:show:0"] and ctl._menu_open, f"con la pantalla vacía, cualquier tecla abre el menú (■): {out}")
+    await ctl.menu_close()
+    out = await press("DOWN")
+    check(out == ["ov:show:0"] and ctl._menu_open, f"…o una flecha: {out}")
+    await ctl.menu_close()
+    out = await press("F1_BLUE")
+    check(out == [] and not ctl._menu_open, f"(los colores no: {out})")
     check(ctl.cfg.action_for("browse", parse_key("NUMBER1"))[0] == "my_list_toggle"
           and ctl.cfg.action_for("player", parse_key("NUMBER1"))[0] == "my_list_toggle"
           and ctl.cfg.action_for("player_menu", parse_key("NUMBER1"))[0] == "my_list_toggle",
@@ -2642,6 +2652,7 @@ async def main() -> int:
     check([(p.name, p.serial, p.adb) for p in found]
           == [("motorola moto e(7) plus", "XY12345678", True), ("Samsung Galaxy", "R5CR", False)],
           f"/sys: encuentra los celulares (con y sin depuración USB) y no el hub ni el teclado: {found}")
+    await ctl.menu_close()   # (con nada abierto, Atrás ya no lo cierra)
     await ctl.run_action("app:videos")
     andr.net_devices = []
     await press("ROOT_MENU")
@@ -3383,6 +3394,7 @@ echo '</mame>'
     from tele_cec.controller import menu as menu_mod
     menu_mod.asyncio.sleep = quick_sleep  # type: ignore[assignment]
     try:
+        await ctl.menu_close()
         start = len(log)
         await ctl.startup_menu()
         check(ctl._menu_open and log[start:] == ["ov:show:0"], f"sin nada abierto: el menú aparece solo: {log[start:]}")

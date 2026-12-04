@@ -211,7 +211,7 @@ NUMBER8 = "type:8"
 NUMBER9 = "type:9"
 CLEAR = "key:Backspace"
 
-[keys.offline]                # nada abierto: OK, Menú o Atrás abren el menú de actividades
+[keys.offline]                # nada abierto: cualquier tecla abre el menú (estas, y las demás salvo los colores)
 SELECT = "menu"
 ENTER = "menu"
 ROOT_MENU = "menu"
@@ -230,7 +230,7 @@ LEFT = "menu:left"            # en el selector de carpetas: subir a la carpeta d
 RIGHT = "menu:right"          # sobre Videos o Fotos: elegir otra carpeta; en una carpeta: entrar; sobre Android: conectar
 SELECT = "menu:ok"
 ENTER = "menu:ok"
-EXIT = "menu:back"            # cierra el menú (en el selector de carpetas: vuelve atrás)
+EXIT = "menu:back"            # cierra el menú, si hay algo abierto (en el selector de carpetas: vuelve atrás)
 AN_RETURN = "menu:back"
 ROOT_MENU = "menu:back"       # Menú otra vez = volver atrás (en una lista de adentro) o cerrar el menú
 CONTENTS_MENU = "menu:back"
