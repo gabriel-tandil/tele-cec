@@ -5658,6 +5658,23 @@ echo '</mame>'
         check(gl["total"] == 1 and gl["grupos"][0]["n"] == 2 and len(free_) == 2 and gl["hechas"] == 30
               and [x_[1] for x_ in gl["personas"]][:2] == ["Persona A", "Persona B"],
               f"Grupos: el grupo de las caras sin nombre, con las personas: {gl}")
+        gc_ = lab.groups(0, "cerca", False, "fecha")
+        vv_ = [fl_mod.FaceLabeler._vec(fdb._c().execute("SELECT vector FROM caras WHERE id = ?", (i_,)).fetchone()[0])
+               for i_ in free_]
+        vv_ = [v_ / np_f.linalg.norm(v_) for v_ in vv_]
+        check(gc_["total"] == 1 and abs(gc_["grupos"][0]["cerca"] - round(float(vv_[0] @ vv_[1]), 2)) < 0.011
+              and "cerca" not in gl["grupos"][0],
+              f"«los más unidos primero»: con el parecido entre sus caras: {gc_['grupos'][0].get('cerca')}")
+        Vc_ = np_f.concatenate([np_f.tile(Vg[:1], (3, 1)), Vg[6:9]]).astype(np_f.float32)
+
+        class _C:
+            def execute(self, *_a):
+                class _R:
+                    def fetchall(self_):
+                        return [(5, v_.tobytes()) for v_ in Vc_[:3]] + [(9, v_.tobytes()) for v_ in Vc_[3:]]
+                return _R()
+        cl_ = lab._closeness(_C(), [(5, 3), (9, 3)])
+        check(abs(cl_[5] - 1) < 1e-5 and 0 < cl_[9] < 0.99, f"iguales: 1; parecidas: menos: {cl_}")
         cand_ = lab.candidates([], gl["grupos"][0]["g"])
         check([c_[0] for c_ in cand_] and sorted(c_[0] for c_ in cand_) == ["Persona A", "Persona B"]
               and cand_[0][1] >= cand_[1][1], f"los candidatos, de más a menos parecidos: {cand_}")

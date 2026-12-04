@@ -88,7 +88,7 @@ class FacesWeb:
             run = asyncio.to_thread
             if what == "grupos":
                 mode = q.get("modo", "todos")
-                if mode != "tam" and (q.get("reord") == "1" or not lab.order_file().exists()):
+                if mode not in ("tam", "cerca") and (q.get("reord") == "1" or not lab.order_file().exists()):
                     await self._recalculate("orden")   # aparte: calcularlo aquí trabaría la base un minuto
                 return _json(await run(lab.groups, max(0, _int(q.get("desde"))), mode, q.get("reord") == "1",
                                        faces_mode))

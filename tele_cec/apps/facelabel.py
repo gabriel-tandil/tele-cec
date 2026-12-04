@@ -2,7 +2,8 @@
 
 Pestañas de la página:
 - Grupos: las caras sin nombre agrupadas por parecido (ver facegroups.py), ordenadas por «¿Es Fulano?» de mayor a
-  menor (o por tamaño, o por parecido a una persona); nombrar todo el grupo, solo las marcadas o el resto.
+  menor (o por tamaño, por lo unidos que están —el parecido promedio entre sus caras— o por parecido a una
+  persona); nombrar todo el grupo, solo las marcadas o el resto.
 - Por persona: para cada persona, tandas de caras sin nombre que se le parecen («seguras»: parecido ≥ 0,50 y 0,10
   más que con la segunda; «dudosas»: el resto). Se confirman todas menos las marcadas, que quedan como «no es».
 - Personas: las personas con sus caras (cambiar el nombre, pasar o quitar las marcadas) y buscar varias juntas.
@@ -34,6 +35,7 @@ class FaceLabeler:
         self._order: dict[int, dict[int, float]] = {}   # último orden por parecido (se recalcula al pedirlo)
         self._pp: dict[str, Any] = {}                   # por_persona.npz leído
         self._order_t = 0                                # orden_grupos.npz leído (mtime)
+        self._close: tuple[int, dict[int, float]] = (0, {})   # lo unidos que están los grupos (ver _closeness)
 
     # ------------------------------------------------------------ ayudas
     def _c(self):
@@ -150,7 +152,11 @@ class FaceLabeler:
             people = self.people()
             names = {x[0]: x[1] for x in people}
             sug = None
-            if mode != "tam":  # «todos» o el id de una persona
+            close = None
+            if mode == "cerca":   # los más unidos primero (en un empate, el más grande)
+                close = self._closeness(c, g)
+                g.sort(key=lambda x: (-close.get(x[0], 0), -x[1], x[0]))
+            elif mode != "tam":  # «todos» o el id de una persona
                 if not self._load_order() and (reorder or not self._order):
                     self._similarities()
                 ps = [p for p in self._order if p in names and (mode == "todos" or str(p) == str(mode))]
@@ -163,8 +169,34 @@ class FaceLabeler:
                 sug = self._suggest_groups([x[0] for x in sel])
             return {"total": len(g), "personas": people, "faltan": sum(x[1] for x in g),
                     "hechas": c.execute("SELECT count(*) FROM caras WHERE persona IS NOT NULL").fetchone()[0],
-                    "grupos": [{"g": k, "n": n, "caras": self.group_faces(k, SAMPLE, faces_mode), "sug": sug.get(k)}
+                    "grupos": [{"g": k, "n": n, "caras": self.group_faces(k, SAMPLE, faces_mode), "sug": sug.get(k),
+                                **({"cerca": round(close.get(k, 0), 2)} if close is not None else {})}
                                for k, n in sel]}
+
+    def _closeness(self, c, g: list) -> dict[int, float]:
+        """{grupo: parecido promedio entre cada par de sus caras sin nombre} (con los vectores normalizados, el
+        promedio de los pares sale de la suma: (|Σv|² − n) / (n(n − 1))). Se guarda mientras los grupos no cambien
+        (se pide de nuevo en cada página)."""
+        import numpy as np  # noqa: PLC0415
+        key = hash(tuple(map(tuple, g)))
+        if self._close[0] == key:
+            return self._close[1]
+        rows = c.execute("SELECT g.grupo, c.vector FROM grupos g JOIN caras c ON c.id = g.cara "
+                         "WHERE c.persona IS NULL ORDER BY g.grupo").fetchall()
+        out: dict[int, float] = {}
+        if rows:
+            ks = np.array([r[0] for r in rows])
+            V = np.stack([self._vec(r[1]) for r in rows]).astype(np.float32)
+            V /= np.maximum(np.linalg.norm(V, axis=1, keepdims=True), 1e-9)
+            starts = np.flatnonzero(np.r_[True, ks[1:] != ks[:-1]])
+            S = np.add.reduceat(V, starts, axis=0)
+            n = np.diff(np.r_[starts, len(ks)]).astype(np.float64)
+            sq = (S.astype(np.float64) ** 2).sum(1)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                m = np.where(n > 1, (sq - n) / (n * (n - 1)), 0.0)
+            out = {int(k): float(v) for k, v in zip(ks[starts], m)}
+        self._close = (key, out)
+        return out
 
     def group(self, g: int, faces_mode: str) -> list[int]:
         with self.db._lock:
