@@ -820,7 +820,11 @@ function sitesPage(app) {
 // en la TV. r: lo que dio /api/fotos/filtro (photos, videos, count, what), si ya se tiene; si no, se pide. Si hay de
 // una sola clase, no pregunta. done(): después de abrirlas (p. ej. volver).
 async function playKindAsk(app, root, mode, r, done) {
-  if (!String(mode).startsWith("filter:")) { buzz(); const x = await openApp(app, {folder: root, mode}); if (x.ok && done) done(); return; }
+  const kindOf = new URLSearchParams(String(mode).replace(/^filter:/, "")).get("kind");
+  // (sin filtro de lo que se ve, o «fotos y videos», pregunta; con solo fotos o solo videos ya elegido, no)
+  if (!String(mode).startsWith("filter:") || kindOf === "photos" || kindOf === "videos") {
+    buzz(); const x = await openApp(app, {folder: root, mode}); if (x.ok && done) done(); return;
+  }
   if (!r) r = await get(`/api/fotos/filtro?path=${encodeURIComponent(root)}&mode=${encodeURIComponent(mode)}`);
   const n = (k, one, many) => `${k.toLocaleString("es-AR")} ${k === 1 ? one : many}`;
   const play = (kind) => async () => {
@@ -840,8 +844,8 @@ async function playKindAsk(app, root, mode, r, done) {
 }
 
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
-// fechas y lugar. Lo encontrado en miniatura y «▶ Ver en la TV», que pregunta qué ver (solo fotos, fotos y videos o
-// solo videos), como en la TV.
+// fechas, lugar y qué se ve. Lo encontrado en miniatura y «▶ Ver en la TV», que pregunta qué ver (solo fotos, fotos y
+// videos o solo videos) si no se eligió solo fotos o solo videos, como en la TV.
 function filterPage(app, root, focus) {
   // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
   const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], match: 1, pq: "", near: null, lq: "", res: null, init: false});
@@ -1022,6 +1026,18 @@ function filterPage(app, root, focus) {
         const box = (a, b) => { const d = el("div", "dsel"); d.append(a, b); return d; };
         parts.push(el("div", "sect", "Desde"), box(m1, y1), el("div", "sect", "Hasta (si querés)"), box(m2, y2));
       }
+      // Qué se ve (con solo fotos o solo videos, «▶ Ver en la TV» ya no pregunta)
+      const kinds = el("div", "seg");
+      [["mixed", "Fotos y videos"], ["photos", "Solo fotos"], ["videos", "Solo videos"]].forEach(([k, t]) => {
+        const b = el("button", st.kind === k ? "on" : "", t);
+        b.addEventListener("click", () => {
+          st.kind = k;
+          kinds.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+          sync();
+        });
+        kinds.appendChild(b);
+      });
+      parts.push(el("div", "sect", "Qué"), kinds);
       const go = el("button", "go", "Ver qué hay");
       go.style.flex = "1";
       go.addEventListener("click", () => { if (q) q.blur(); run(); });
@@ -1036,6 +1052,7 @@ function filterPage(app, root, focus) {
 
       const mode = (noPlace) => {  // (noPlace: sin el lugar, para el mapa)
         const p = new URLSearchParams();
+        if (st.kind !== "mixed") p.set("kind", st.kind);
         if (st.y1) {
           const ym = (y, m) => m ? `${y}-${m}` : `${y}`;
           p.set("date", st.y2 ? `${ym(st.y1, st.m1)}..${ym(st.y2, st.m2)}` : ym(st.y1, st.m1));

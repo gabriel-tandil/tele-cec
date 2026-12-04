@@ -5337,7 +5337,7 @@ echo '</mame>'
         names_f = [it["name"] for it in ov.items]
         check(ctl._menu_mode == "filters" and pd.paused and names_f[0].startswith("▶ Ver las más parecidas a «perro»")
               and "Texto: «perro»" in names_f and "Fechas: 2019" in names_f and "Personas: —" in names_f
-              and not any(n_.startswith("Qué se ve") for n_ in names_f) and names_f[-1] == "✕ Sacar todos los filtros",
+              and "Qué se ve: solo fotos" in names_f and names_f[-1] == "✕ Sacar todos los filtros",
               f"4 sobre la presentación: todo lo elegido, en una lista: {names_f}")
 
         def row_f(field):
@@ -5365,14 +5365,25 @@ echo '</mame>'
         flt_f = ctl._filters["base"]
         check(not flt_f.q and not flt_f.dated and flt_f.people == (1,) and ov.items[0]["name"].startswith("▶ Ver: "),
               f"Rojo saca el de la fila (el texto y las fechas): {flt_f} {ov.items[0]['name']}")
-        await go_row("go")
+        await go_row("kind")
         await ctl.a_menu("ok")
         kn = [it["name"] for it in ov.items]
         check(ctl._menu_mode == "kinds" and kn == ["✓ Solo fotos", "Fotos y videos", "Solo videos"] and ctl._menu_sel == 0
-              and "¿Qué ver?" in ov.title, f"▶ Ver pregunta qué ver (la de antes, marcada): {kn}")
+              and "Qué se ve" in ov.title, f"OK en «Qué se ve»: solo fotos, fotos y videos o solo videos: {kn}")
+        await ctl.a_menu("down")
+        await ctl.a_menu("ok")
+        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "mixed" and len(switched_p) == n_sw
+              and any(it["name"] == "Qué se ve: fotos y videos" for it in ov.items),
+              "elegido ahí: vuelve a la lista (sin abrir nada)")
+        await go_row("go")
+        await ctl.a_menu("ok")
+        kn = [it["name"] for it in ov.items]
+        check(ctl._menu_mode == "kinds" and kn == ["▶ Solo fotos", "▶ Fotos y videos", "▶ Solo videos"]
+              and ctl._menu_sel == 1 and "¿Qué ver?" in ov.title,
+              f"con «fotos y videos», ▶ Ver pregunta qué ver (la de la última vez, marcada): {kn}")
         await ctl.a_menu("down")
         await ctl.a_menu("back")
-        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "photos" and len(switched_p) == n_sw,
+        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "mixed" and len(switched_p) == n_sw,
               "Atrás ahí: vuelve a la lista sin abrir nada")
         await go_row("place")
         await ctl.a_menu("ok")
@@ -5398,19 +5409,27 @@ echo '</mame>'
         await ctl.a_menu("back")
         check(ctl._menu_mode == "activities" and not pd.paused and len(switched_p) == n_sw,
               "Atrás: sigue la presentación como estaba")
-        await ctl.filters_open(root, fotos=pd)
-        await go_row("people")
-        await ctl.a_menu("ok")
-        await ctl.a_menu("options")
-        await ctl.a_menu("ok")
-        ctl._menu_sel = ctl._filters["sel"] = 0
-        await ctl.a_menu("ok")
-        await ctl.a_menu("down")
-        await ctl.a_menu("ok")
-        await asyncio.sleep(0)
-        await ov.hide()
-        check(switched_p[n_sw:] == ["filter:date=2019&q=perro&people=1&who=Persona+A"],
-              f"▶ Ver y «Fotos y videos»: abre todo lo elegido junto, con eso: {switched_p[n_sw:]}")
+        for kind_ in ("mixed", "photos"):
+            await ctl.filters_open(root, fotos=pd)
+            await go_row("people")
+            await ctl.a_menu("ok")
+            await ctl.a_menu("options")
+            await ctl.a_menu("ok")
+            if kind_ == "mixed":   # «Qué se ve: fotos y videos»: ▶ Ver pregunta, y OK en «Fotos y videos»
+                await go_row("kind")
+                await ctl.a_menu("ok")
+                await ctl.a_menu("down")
+                await ctl.a_menu("ok")
+            ctl._menu_sel = ctl._filters["sel"] = 0
+            await ctl.a_menu("ok")
+            if kind_ == "mixed":
+                await ctl.a_menu("ok")
+            await asyncio.sleep(0)
+            await ov.hide()
+        check(switched_p[n_sw:] == ["filter:date=2019&q=perro&people=1&who=Persona+A",
+                                    "filter:kind=photos&date=2019&q=perro&people=1&who=Persona+A"],
+              f"▶ Ver abre todo lo elegido junto: con «fotos y videos» después de preguntar; con solo fotos, "
+              f"directo: {switched_p[n_sw:]}")
         check(ctl.cfg.action_for("fotos", parse_key("NUMBER4"))[0] == "fotos:search", "el 4 abre la pantalla de filtros")
 
         print("Fotos: las caras de esta foto (9)")
@@ -5543,10 +5562,24 @@ echo '</mame>'
             check(switched_p[n_pk:] == ["filter:kind=photos&people=1&who=Persona+A"] and pd.last_kind() == "photos",
                   f"OK abre con eso (y queda marcado para la próxima): {switched_p[n_pk:]}")
             await ctl.people_open(root)
-            await ctl._fotos_reopen(str(root), "filter:people=2&who=Persona+B&kind=photos&q=x", "Buscando…")
+            await ctl._fotos_reopen(str(root), "filter:people=2&who=Persona+B&q=x", "Buscando…")
             check(ctl._menu_mode == "playkind" and ctl._menu_sel == 0 and ov.items[0]["sub"] == "",
-                  "con texto buscado no cuenta (tardaría), y marca la que venía")
+                  "con texto buscado no cuenta (tardaría), y marca la de la última vez")
             await ctl.a_menu("back")
+            n_pk = len(switched_p)
+            for kind_ in ("photos", "videos"):
+                await ctl.people_open(root)
+                await ctl._fotos_reopen(str(root), f"filter:kind={kind_}&people=1&who=Persona+A", "Abriendo…")
+                await asyncio.sleep(0)
+                await ov.hide()
+            check(switched_p[n_pk:] == ["filter:kind=photos&people=1&who=Persona+A",
+                                        "filter:kind=videos&people=1&who=Persona+A"],
+                  f"con solo fotos o solo videos ya elegido, no pregunta: abre directo: {switched_p[n_pk:]}")
+            pd.mode = "photos"  # type: ignore[misc]
+            pd.kind_chosen = False
+            check(pd.base_filter().kind == "mixed", "OK sobre Fotos (lo de siempre): qué se ve no se eligió (los ▶ preguntan)")
+            pd.kind_chosen = True
+            check(pd.base_filter().kind == "photos", "con ▼ o ▶ Ver esta carpeta: queda elegido")
             ctl._play_kind_ask = no_ask  # type: ignore[method-assign]
             now_path[0] = vid_f
             pd.paused = False  # type: ignore[misc]

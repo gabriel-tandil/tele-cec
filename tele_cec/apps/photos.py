@@ -373,6 +373,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self._refresh_task: asyncio.Future | None = None
         self.current_folder: Path | None = None
         self.mode = "photos"
+        self.kind_chosen = True   # (ver open: con OK sobre Fotos, lo de siempre, no se eligió qué se ve)
         self.viewer = str(self.cfg.get("viewer") or "mpv").lower()
         self.mpv = Mpv(LOG_DIR / "fotos-mpv.sock")
         self.on_video: Callable[[bool], Awaitable[None]] | None = None  # suena un video / ya no
@@ -532,6 +533,15 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     def _kind_file(self) -> Path:
         return LOG_DIR / KIND_FILE
+
+    def base_filter(self) -> Filter:
+        """El filtro de lo que se está mirando, para lo que se abre encima (3, 4, 0, 7, el mapa, las caras): lo
+        demás sigue igual. Qué se ve, solo si se eligió (con OK sobre Fotos, lo de siempre, queda «fotos y
+        videos»: el ▶ pregunta)."""
+        flt = parse_filter(self.mode)
+        if flt:
+            return flt
+        return Filter(self.mode if self.mode in MODES and getattr(self, "kind_chosen", True) else "mixed")
 
     def last_kind(self) -> str:
         """Con qué arranca «▶ Ver esta carpeta»: lo último que se eligió con ▼ (solo fotos si nunca)."""
@@ -1109,6 +1119,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         por el que empezar (al cambiar de modo, la foto que se estaba viendo: se sigue desde ahí)."""
         self.reset_view()
         self.fail_text = ""
+        # Sin modo (OK sobre Fotos, lo de siempre): solo fotos, pero sin haberlo elegido; los ▶ de lo que se abra
+        # encima (3, 4, 0, 7…) preguntan qué ver. Con un modo (▼, ▶ Ver esta carpeta, un filtro), queda elegido.
+        self.kind_chosen = mode is not None
         flt = parse_filter(mode)
         if flt:
             mode = flt.mode()  # siempre igual escrito (también los de antes: «date:…», «search:…»)

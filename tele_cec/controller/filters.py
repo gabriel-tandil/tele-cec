@@ -2,12 +2,14 @@
 
 Se abre con 4 mientras se miran fotos (sobre la presentación, que se pausa) o desde Carpetas ▸ «Buscar y filtrar»:
 
-  ▶ Ver: 1.234 fotos y 20 videos        (cuántas quedan con todo lo elegido; OK pregunta qué ver y las muestra)
+  ▶ Ver: 1.234 fotos y 20 videos        (cuántas quedan con todo lo elegido; OK las muestra: con «fotos y
+                                         videos» en Qué se ve, antes pregunta qué ver)
   Texto: «playa»                        (OK: escribir; los números también empiezan a escribir)
   Personas: Persona A y Persona B
   Fechas: 2015 a 2020
   Lugar: cerca de Bariloche             (OK: buscar un lugar por nombre o elegirlo en el mapa)
   Viaje: —                              (un viaje reemplaza las fechas y el lugar)
+  Qué se ve: fotos y videos             (OK: solo fotos, fotos y videos o solo videos)
   ✕ Sacar todos los filtros
 
 OK en una fila abre el elector de siempre (el de 3, 0, 6, 7…), con lo demás ya elegido; lo que se elige ahí vuelve
@@ -55,7 +57,7 @@ class FiltersMenuMixin:
                 await fotos.toggle_pause()
             self._menu_from_ctx = self._ctx
         else:
-            st["base"] = base or activities_mod.photos.Filter(act.last_kind())
+            st["base"] = base or activities_mod.photos.Filter()   # (sin nada elegido: ▶ Ver pregunta qué ver)
         self._filters = st
         self._menu_mode, self._menu_open = "filters", True
         await self._filters_render()
@@ -101,7 +103,8 @@ class FiltersMenuMixin:
             go = (f"▶ Ver las más parecidas a «{flt.q}»", f"entre {what}" if n else "No hay ninguna con lo demás")
         else:
             go = ("▶ Ver: " + what if n else "▶ Ver: no hay ninguna con todo esto",
-                  "Toda la carpeta" if flt.empty else " · ".join(flt.parts_text(kind=False)))
+                  (P.MODE_NAMES[flt.kind][:1].upper() + P.MODE_NAMES[flt.kind][1:] if flt.kind != "mixed"
+                   else "Toda la carpeta") if flt.empty else " · ".join(flt.parts_text()))
         items = [row("go", go[0], go[1] if n else "Sacá algún filtro (Rojo sobre su fila)", "fotos.svg", bool(n))]
         if act.searcher.installed() or flt.q:   # (con texto, aunque falte el buscador: para poder sacarlo)
             items.append(row("q", f"Texto: «{flt.q}»" if flt.q else "Texto: —",
@@ -119,6 +122,9 @@ class FiltersMenuMixin:
                              else "Buscar un lugar por nombre, o elegirlo en el mapa", "mapa.svg"))
             items.append(row("trip", f"Viaje: {flt.trip or P.days_text(*flt.days)}" if flt.days else "Viaje: —",
                              "Un viaje reemplaza las fechas y el lugar", "viajes.svg"))
+        items.append(row("kind", f"Qué se ve: {P.MODE_NAMES[flt.kind]}",
+                         "Con fotos y videos, ▶ Ver pregunta qué ver" if flt.kind == "mixed"
+                         else "Solo fotos, fotos y videos o solo videos", "fotos.svg"))
         if not flt.empty:
             items.append(row("clear", "✕ Sacar todos los filtros", "Queda toda la carpeta", "fotos.svg"))
         return items
@@ -128,7 +134,7 @@ class FiltersMenuMixin:
         flt = st["base"]
         if not st.get("counted"):
             await self.overlay.busy("Contando…")
-        counts = await self._filters_count(flt.replace(kind="mixed"))   # (qué ver se elige al final, con ▶ Ver)
+        counts = await self._filters_count(flt)
         st["counted"] = True
         if self._menu_mode != "filters" or self._filters is not st:
             return
@@ -173,7 +179,12 @@ class FiltersMenuMixin:
             await self._filters_render()
         elif sub == "ok":
             if field == "go":
-                await self.kinds_open()   # ¿solo fotos, fotos y videos o solo videos? y después las muestra
+                if flt.kind == "mixed":
+                    await self.kinds_open(ask=True)   # ¿solo fotos, fotos y videos o solo videos? y las muestra
+                else:
+                    await self._filters_go()   # ya se eligió qué se ve
+            elif field == "kind":
+                await self.kinds_open(ask=False)
             elif field == "clear":
                 st["base"] = P.Filter(flt.kind)
                 await self._filters_render()
@@ -250,9 +261,12 @@ class FiltersMenuMixin:
         await self._filters_render()
         return True
 
-    # ------------------------------------------------------------ ▶ Ver: ¿solo fotos, fotos y videos o solo videos?
-    async def kinds_open(self) -> None:
+    # ------------------------------------------------------------ Qué se ve / ▶ Ver: ¿solo fotos, fotos y videos…?
+    async def kinds_open(self, ask: bool = False) -> None:
+        """Solo fotos, fotos y videos o solo videos: la fila «Qué se ve» (OK elige y vuelve a la lista) o, con ask,
+        la pregunta de ▶ Ver (OK empieza, con la de la última vez marcada)."""
         st = self._filters
+        st["kinds_ask"] = ask
         act = self.activities["fotos"]
         P = activities_mod.photos
         flt = st["base"]
@@ -265,12 +279,14 @@ class FiltersMenuMixin:
                 "mixed": _count_text(pn, vn, act.unit) if counts else "",
                 "videos": _plural(vn, ("video", "videos")) if vn is not None else ""}
         items = [{"kind": "play", "path": str(st["root"]), "icon": "fotos.svg", "enabled": True,
-                  "name": ("✓ " if m == flt.kind else "") + P.MODE_NAMES[m][:1].upper() + P.MODE_NAMES[m][1:],
-                  "sub": subs[m], "current": m == flt.kind, "kindpick": m} for m in P.MODES]
-        sel = P.MODES.index(flt.kind) if flt.kind in P.MODES else 1
+                  "name": ("▶ " if ask else "✓ " if m == flt.kind else "") + P.MODE_NAMES[m][:1].upper()
+                  + P.MODE_NAMES[m][1:],
+                  "sub": subs[m], "current": not ask and m == flt.kind, "kindpick": m} for m in P.MODES]
+        mark = await asyncio.to_thread(act.last_kind) if ask else flt.kind
+        sel = P.MODES.index(mark) if mark in P.MODES else 1
         self._menu_items, self._menu_sel = items, sel
-        await self.overlay.show(items, sel, title="Fotos · ¿Qué ver?", numbers=False,
-                                hint="▲ ▼ elegir · OK empezar · Atrás volver")
+        await self.overlay.show(items, sel, title="Fotos · ¿Qué ver?" if ask else "Fotos · Qué se ve", numbers=False,
+                                hint="▲ ▼ elegir · OK " + ("empezar" if ask else "ese") + " · Atrás volver")
         self._menu_restart_timer()
 
     async def _kinds_key(self, sub: str, rest: str = "") -> None:
@@ -288,7 +304,10 @@ class FiltersMenuMixin:
             if not self.activities["fotos"].command:
                 await asyncio.to_thread(self.activities["fotos"].set_last_kind, item["kindpick"])  # la próxima vez
             self._menu_mode = "filters"
-            await self._filters_go()
+            if st.get("kinds_ask"):
+                await self._filters_go()
+            else:
+                await self._filters_render()
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "left", "", "next", "toggle"):

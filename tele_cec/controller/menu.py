@@ -2041,8 +2041,8 @@ class MenuMixin:
             st["y2"], st["m2"] = end[0], 0 if end[1] == 12 else end[1]
         if fotos is not None:  # lo que se estaba mirando (lo buscado, solo videos…) sigue igual con otras fechas
             flt = activities_mod.photos.parse_filter(fotos.mode)
-            st["kind"] = flt.kind if flt else (fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
-            st["base"] = flt or activities_mod.photos.Filter(st["kind"])  # lo demás del filtro (texto, lugar…) queda
+            st["base"] = fotos.base_filter()  # lo demás del filtro (texto, lugar…) queda
+            st["kind"] = st["base"].kind
             st["q"] = st["base"].q
             st["had_dates"] = bool(flt and (flt.dated or flt.days))
             st["resume"] = not fotos.paused
@@ -2235,12 +2235,13 @@ class MenuMixin:
     # ---------------------------------------------------------------- ¿qué ver? (antes de cualquier ▶ de Fotos)
     async def _play_kind_ask(self, folder: str, mode: str, busy: str) -> bool:
         """«¿Qué ver?»: solo fotos, fotos y videos o solo videos, con cuántas hay de cada una (sin texto buscado:
-        con texto no se cuentan, tardaría), la del modo marcada. Atrás vuelve a la pantalla de antes. False si no
-        hace falta preguntar (no es un modo de los que se filtran así, o hay de una sola clase: se abre directo)."""
+        con texto no se cuentan, tardaría), la de la última vez marcada. Atrás vuelve a la pantalla de antes. False si
+        no hace falta preguntar: ya se eligió solo fotos o solo videos (pregunta sin nada elegido o con «fotos y
+        videos»), no es un modo de los que se filtran así, o hay de una sola clase: se abre directo."""
         P = activities_mod.photos
         act = self.activities["fotos"]
         flt = P.parse_filter(mode) or (P.Filter(mode) if mode in P.MODES else None)
-        if flt is None or not isinstance(act, activities_mod.PhotosActivity) or act.command:
+        if flt is None or flt.kind != "mixed" or not isinstance(act, activities_mod.PhotosActivity) or act.command:
             return False
         counts: tuple[int, int] | None = None
         if not flt.q:
@@ -2260,10 +2261,11 @@ class MenuMixin:
                 "videos": _plural(vn, ("video", "videos")) if counts else ""}
         items = [{"kind": "play", "path": folder, "icon": "media-playback-start", "enabled": True,
                   "name": "▶ " + P.MODE_NAMES[m][:1].upper() + P.MODE_NAMES[m][1:], "sub": subs[m],
-                  "current": m == flt.kind, "playkind": m} for m in P.MODES]
+                  "playkind": m} for m in P.MODES]
         self._playask = {"folder": folder, "mode": mode, "busy": busy, "prev": self._menu_mode}
         self._menu_mode = "playkind"
-        sel = P.MODES.index(flt.kind) if flt.kind in P.MODES else 1
+        last = await asyncio.to_thread(act.last_kind)   # la de la última vez, marcada
+        sel = P.MODES.index(last) if last in P.MODES else 1
         self._menu_items, self._menu_sel = items, sel
         what = flt.replace(kind="mixed").name() if not flt.empty else "toda la carpeta"
         await self.overlay.show(items, sel, title=f"Fotos · {what} · ¿Qué ver?", numbers=False,
@@ -2324,8 +2326,7 @@ class MenuMixin:
         base = P.Filter()
         st = {"root": root, "resume": False, "over_show": fotos is not None, "sel": 0}
         if fotos is not None:
-            flt = P.parse_filter(fotos.mode)
-            base = flt or P.Filter(fotos.mode if fotos.mode in P.MODES else "mixed")
+            base = fotos.base_filter()
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
@@ -2459,8 +2460,7 @@ class MenuMixin:
         base = P.Filter()
         st: dict = {"root": root, "resume": False, "over_show": fotos is not None, "t9": ""}
         if fotos is not None:
-            flt = P.parse_filter(fotos.mode)
-            base = flt or P.Filter(fotos.mode if fotos.mode in P.MODES else "mixed")
+            base = fotos.base_filter()
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
@@ -2641,9 +2641,8 @@ class MenuMixin:
             return
         base, here, info = None, None, {"resume": False, "over_show": fotos is not None}
         if fotos is not None:
-            flt = activities_mod.photos.parse_filter(fotos.mode)
-            base = flt.replace(near=None, where="") if flt else (
-                activities_mod.photos.Filter(fotos.mode) if fotos.mode in ("photos", "videos") else None)
+            base = fotos.base_filter().replace(near=None, where="")
+            base = None if base.empty and base.kind == "mixed" else base
             photo = await fotos.photo_info()
             if photo:
                 here = await asyncio.to_thread(photoplaces.places().gps, photo["path"])
@@ -2764,9 +2763,8 @@ class MenuMixin:
         st = {"root": root, "text": "", "t9": T9(), "sel": 0, "over_show": fotos is not None, "resume": False,
               "kind": "mixed"}
         if fotos is not None:  # lo que se estaba mirando (las fechas, solo videos…) sigue igual con otro texto
-            flt = activities_mod.photos.parse_filter(fotos.mode)
-            st["kind"] = flt.kind if flt else (fotos.mode if fotos.mode in activities_mod.photos.MODES else "mixed")
-            st["base"] = flt or activities_mod.photos.Filter(st["kind"])  # lo demás del filtro (fechas, lugar, viaje…) queda
+            st["base"] = fotos.base_filter()  # lo demás del filtro (fechas, lugar, viaje…) queda
+            st["kind"] = st["base"].kind
             st["had_q"] = st["base"].q
             st["resume"] = not fotos.paused
             if st["resume"]:

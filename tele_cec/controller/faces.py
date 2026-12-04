@@ -70,7 +70,7 @@ class FacesMenuMixin:
         P = activities_mod.photos
         st = {"path": path, "video": video, "faces": faces, "sel": 0, "resume": not fotos.paused, "n": 0,
               "root": self._fotos_root(fotos),
-              "base": P.parse_filter(fotos.mode) or P.Filter(fotos.mode if fotos.mode in P.MODES else "mixed")}
+              "base": fotos.base_filter()}
         if st["resume"]:
             await fotos.toggle_pause()
         self._menu_from_ctx = self._ctx
