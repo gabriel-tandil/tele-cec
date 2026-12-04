@@ -5658,6 +5658,21 @@ echo '</mame>'
         check(gl["total"] == 1 and gl["grupos"][0]["n"] == 2 and len(free_) == 2 and gl["hechas"] == 30
               and [x_[1] for x_ in gl["personas"]][:2] == ["Persona A", "Persona B"],
               f"Grupos: el grupo de las caras sin nombre, con las personas: {gl}")
+        g0_ = gl["grupos"][0]["g"]
+        for pid_, pn_ in ((1, "Persona A"), (2, "Persona B")):
+            gn_ = lab.groups(0, "todos", False, "fecha", near=pid_)
+            want_ = int(lab._order[pid_][g0_] >= fl_mod.FLOOR_ALL)
+            check(gn_["total"] == want_ and (not want_ or gn_["grupos"][0]["sug"][0] == pn_)
+                  and lab.groups(0, "tam", False, "fecha", near=pid_)["total"] == want_,
+                  f"«parecidos a {pn_}»: solo si se le parece ({lab._order[pid_][g0_]:.2f}), y sugiere a esa persona")
+        check(lab.groups(0, "todos", False, "fecha", near=99)["total"] == 1, "una persona que no está: sin filtro")
+        keep_o_ = lab._order[2][g0_]
+        lab._order[2][g0_] = 0.6
+        gn_ = lab.groups(0, "cerca", False, "fecha", near=2)
+        gt_ = lab.groups(0, "todos", False, "fecha", near=2)
+        lab._order[2][g0_] = keep_o_
+        check(gn_["total"] == 1 and "cerca" in gn_["grupos"][0] and gt_["grupos"][0]["sug"] == ["Persona B", 0.6],
+              f"uno que se le parece: queda, con cualquier orden: {gt_['grupos'][0]['sug']}")
         gc_ = lab.groups(0, "cerca", False, "fecha")
         vv_ = [fl_mod.FaceLabeler._vec(fdb._c().execute("SELECT vector FROM caras WHERE id = ?", (i_,)).fetchone()[0])
                for i_ in free_]

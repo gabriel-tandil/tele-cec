@@ -2,8 +2,8 @@
 
 Pestañas de la página:
 - Grupos: las caras sin nombre agrupadas por parecido (ver facegroups.py), ordenadas por «¿Es Fulano?» de mayor a
-  menor (o por tamaño, por lo unidos que están —el parecido promedio entre sus caras— o por parecido a una
-  persona); nombrar todo el grupo, solo las marcadas o el resto.
+  menor (o por tamaño, o por lo unidos que están: el parecido promedio entre sus caras); se pueden dejar solo los
+  parecidos a una persona; nombrar todo el grupo, solo las marcadas o el resto.
 - Por persona: para cada persona, tandas de caras sin nombre que se le parecen («seguras»: parecido ≥ 0,50 y 0,10
   más que con la segunda; «dudosas»: el resto). Se confirman todas menos las marcadas, que quedan como «no es».
 - Personas: las personas con sus caras (cambiar el nombre, pasar o quitar las marcadas) y buscar varias juntas.
@@ -144,13 +144,22 @@ class FaceLabeler:
                 t[a:a + 1000] = np.partition(M[a:a + 1000] @ W.T, len(W) - k, axis=1)[:, -k:].mean(1)
             self._order[int(p)] = dict(zip(gr.tolist(), t.tolist()))
 
-    def groups(self, start: int, mode: str, reorder: bool, faces_mode: str) -> dict[str, Any]:
+    def groups(self, start: int, mode: str, reorder: bool, faces_mode: str, near: int = 0) -> dict[str, Any]:
+        """Una página de grupos en el orden pedido (mode: «todos», «tam», «cerca» o el id de una persona); con near,
+        solo los parecidos a esa persona (parecido ≥ FLOOR_ALL), y en «todos», del más al menos parecido a ella."""
         with self.db._lock:
             c = self._c()
             g = c.execute("SELECT g.grupo, count(*) n FROM grupos g JOIN caras c ON c.id = g.cara WHERE c.persona IS NULL "
                           "GROUP BY g.grupo HAVING n > 1 ORDER BY n DESC, g.grupo").fetchall()
             people = self.people()
             names = {x[0]: x[1] for x in people}
+            if near and near in names:
+                if not self._load_order() and (reorder or not self._order):
+                    self._similarities()
+                sim = self._order.get(near, {})
+                g = [x for x in g if sim.get(x[0], 0) >= FLOOR_ALL]
+                if mode == "todos":
+                    mode = str(near)
             sug = None
             close = None
             if mode == "cerca":   # los más unidos primero (en un empate, el más grande)
