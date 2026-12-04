@@ -8,7 +8,7 @@ Se abre con 4 mientras se miran fotos (sobre la presentación, que se pausa) o d
   Fechas: 2015 a 2020
   Lugar: cerca de Bariloche             (OK: buscar un lugar por nombre o elegirlo en el mapa)
   Viaje: —                              (un viaje reemplaza las fechas y el lugar)
-  Qué se ve: fotos y videos             (OK lo cambia)
+  Qué se ve: fotos y videos             (OK: solo fotos, fotos y videos o solo videos)
   ✕ Sacar todos los filtros
 
 OK en una fila abre el elector de siempre (el de 3, 0, 6, 7…), con lo demás ya elegido; lo que se elige ahí vuelve
@@ -120,8 +120,8 @@ class FiltersMenuMixin:
                              else "Buscar un lugar por nombre, o elegirlo en el mapa", "mapa.svg"))
             items.append(row("trip", f"Viaje: {flt.trip or P.days_text(*flt.days)}" if flt.days else "Viaje: —",
                              "Un viaje reemplaza las fechas y el lugar", "viajes.svg"))
-        items.append(row("kind", f"Qué se ve: {P.MODE_NAMES[flt.kind]}", "OK cambia: solo fotos → fotos y videos → "
-                         "solo videos", "fotos.svg"))
+        items.append(row("kind", f"Qué se ve: {P.MODE_NAMES[flt.kind]}", "Solo fotos, fotos y videos o solo videos",
+                         "fotos.svg"))
         if not flt.empty:
             items.append(row("clear", "✕ Sacar todos los filtros", "Queda toda la carpeta", "fotos.svg"))
         return items
@@ -178,8 +178,7 @@ class FiltersMenuMixin:
             if field == "go":
                 await self._filters_go()
             elif field == "kind":
-                st["base"] = flt.replace(kind=P.MODES[(P.MODES.index(flt.kind) + 1) % len(P.MODES)])
-                await self._filters_render()
+                await self.kinds_open()
             elif field == "clear":
                 st["base"] = P.Filter(flt.kind)
                 await self._filters_render()
@@ -255,6 +254,49 @@ class FiltersMenuMixin:
         self._menu_mode = "filters"
         await self._filters_render()
         return True
+
+    # ------------------------------------------------------------ Qué se ve: solo fotos, fotos y videos o solo videos
+    async def kinds_open(self) -> None:
+        st = self._filters
+        act = self.activities["fotos"]
+        P = activities_mod.photos
+        flt = st["base"]
+        self._menu_mode = "kinds"
+        counts = await self._filters_count(flt.replace(kind="mixed"))
+        if self._menu_mode != "kinds" or self._filters is not st:
+            return
+        pn, vn = counts if counts else (None, None)
+        subs = {"photos": _plural(pn, act.unit) if pn is not None else "",
+                "mixed": _count_text(pn, vn, act.unit) if counts else "",
+                "videos": _plural(vn, ("video", "videos")) if vn is not None else ""}
+        items = [{"kind": "play", "path": str(st["root"]), "icon": "fotos.svg", "enabled": True,
+                  "name": ("✓ " if m == flt.kind else "") + P.MODE_NAMES[m][:1].upper() + P.MODE_NAMES[m][1:],
+                  "sub": subs[m], "current": m == flt.kind, "kindpick": m} for m in P.MODES]
+        sel = P.MODES.index(flt.kind) if flt.kind in P.MODES else 1
+        self._menu_items, self._menu_sel = items, sel
+        await self.overlay.show(items, sel, title="Fotos · Qué se ve", numbers=False,
+                                hint="▲ ▼ elegir · OK ese · Atrás volver")
+        self._menu_restart_timer()
+
+    async def _kinds_key(self, sub: str, rest: str = "") -> None:
+        st = self._filters
+        items = self._menu_items
+        item = items[self._menu_sel] if 0 <= self._menu_sel < len(items) else {}
+        if sub in ("up", "previous", "prev", "down"):
+            if items:
+                self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
+                await self.overlay.select(self._menu_sel)
+            self._menu_restart_timer()
+        elif sub == "ok" and item.get("kindpick"):
+            log.info("Menú: Fotos · Qué se ve: %s", item["kindpick"])
+            await self._filters_child_done(self._filter_mode(st["base"].replace(kind=item["kindpick"])))
+        elif sub == "close":
+            await self.menu_close()
+        elif sub in ("back", "left", "", "next", "toggle"):
+            self._menu_mode = "filters"
+            await self._filters_render()
+        else:
+            self._menu_restart_timer()
 
     # ------------------------------------------------------------ Lugar: buscar por nombre o en el mapa
     async def places_open(self) -> None:

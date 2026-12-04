@@ -5276,7 +5276,20 @@ echo '</mame>'
               f"Rojo saca el de la fila (el texto y las fechas): {flt_f} {ov.items[0]['name']}")
         await go_row("kind")
         await ctl.a_menu("ok")
-        check(ctl._filters["base"].kind == "mixed", "OK en «Qué se ve» lo cambia")
+        kn = [it["name"] for it in ov.items]
+        check(ctl._menu_mode == "kinds" and kn == ["✓ Solo fotos", "Fotos y videos", "Solo videos"] and ctl._menu_sel == 0,
+              f"OK en «Qué se ve»: las tres, con la elegida marcada: {kn}")
+        await ctl.a_menu("down")
+        await ctl.a_menu("down")
+        await ctl.a_menu("back")
+        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "photos", "Atrás ahí: vuelve sin cambiar")
+        await go_row("kind")
+        await ctl.a_menu("ok")
+        await ctl.a_menu("down")
+        await ctl.a_menu("ok")
+        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "mixed" and ctl._filters["base"].people == (1,)
+              and any(it["name"] == "Qué se ve: fotos y videos" for it in ov.items),
+              "elegir «Fotos y videos» vuelve a la pantalla de filtros con eso (y lo demás igual)")
         await go_row("place")
         await ctl.a_menu("ok")
         check(ctl._menu_mode == "places" and ov.items[0].get("map"), f"OK en Lugar: el mapa y los lugares: {ov.items[:2]}")

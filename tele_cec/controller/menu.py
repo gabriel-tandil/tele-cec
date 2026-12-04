@@ -605,7 +605,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people", "faces", "facename", "filters", "places") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people", "faces", "facename", "filters", "places", "kinds") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -685,7 +685,7 @@ class MenuMixin:
                          or (self._menu_mode == "people" and self._people.get("resume"))  # o las personas
                          or (self._menu_mode in ("faces", "facename") and self._faces.get("resume"))  # o las caras
                          # o la pantalla de filtros (también con uno de sus electores abierto encima)
-                         or (self._filters.get("resume") and (self._menu_mode in ("filters", "places")
+                         or (self._filters.get("resume") and (self._menu_mode in ("filters", "places", "kinds")
                                                               or self._filters.get("child"))))
         self._filters["child"] = False
         self._sound_scan_stop()
@@ -874,7 +874,7 @@ class MenuMixin:
         if mode == "folders":
             return {"mode": mode, "act": self._picker_act, "path": self._picker_path, "sel": self._menu_sel,
                     "stack": list(self._picker_stack), "main_sel": self._menu_act_sel}
-        if self._filters.get("child") or mode in ("filters", "places"):   # desde la pantalla de filtros: a ella
+        if self._filters.get("child") or mode in ("filters", "places", "kinds"):   # desde la pantalla de filtros: a ella
             st = self._filters
             if st.get("over_show"):
                 return None
@@ -1018,6 +1018,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "places":
             await self._places_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "kinds":
+            await self._kinds_key(sub, rest)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
