@@ -2485,7 +2485,9 @@ class MenuMixin:
         rows = st.get("rows") or []
         seq = st["t9"]
         if st.get("matchask"):   # «Cuáles»: qué caras cuentan (solo las confirmadas, o también las parecidas)
-            items = [{"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True,
+            ids_ = st["matchask"][0]
+            face_icon = next((r.get("icon") for r in rows if r["id"] == ids_[0] and r.get("icon")), None) if ids_ else None
+            items = [{"kind": "play", "path": str(root), "icon": face_icon or "personas.svg", "enabled": True,
                       "name": ("✓ " if i == base.match else "") + name, "current": i == base.match, "match": i,
                       "sub": sub} for i, (name, sub) in enumerate(zip(faces_mod.MATCH_NAMES, (
                           "Las que tienen el nombre puesto", "También las sin nombre que se le parecen mucho",

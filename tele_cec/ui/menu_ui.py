@@ -49,6 +49,23 @@ try:
 except (ValueError, ImportError):
     GtkLayerShell = None
 
+def round_pixbuf(pix: GdkPixbuf.Pixbuf) -> GdkPixbuf.Pixbuf:
+    """La imagen recortada en un círculo (afuera, transparente; el borde, suavizado). Sin cairo: punto por punto."""
+    pix = pix.add_alpha(False, 0, 0, 0)
+    w, h, stride = pix.get_width(), pix.get_height(), pix.get_rowstride()
+    data = bytearray(pix.get_pixels())
+    cx, cy, r = (w - 1) / 2, (h - 1) / 2, min(w, h) / 2
+    for y in range(h):
+        dy2 = (y - cy) ** 2
+        row = y * stride
+        for x in range(w):
+            d = ((x - cx) ** 2 + dy2) ** 0.5
+            if d > r - 1:
+                a = row + x * 4 + 3
+                data[a] = int(data[a] * max(0.0, min(1.0, r - d)))
+    return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(data)), GdkPixbuf.Colorspace.RGB, True, 8, w, h, stride)
+
+
 # Íconos que vienen con tele-cec (baldosas SVG): "netflix.svg" en la configuración busca acá.
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 
@@ -412,6 +429,8 @@ class Panel:
                 path = ICONS_DIR / path
             try:
                 pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), self.icon_px, self.icon_px, True)
+                if path.parent.name == "retratos":   # la cara de una persona: redonda, como en el celular
+                    pix = round_pixbuf(pix)
                 return Gtk.Image.new_from_pixbuf(pix)
             except GLib.Error as exc:
                 print(f"menu_ui: no pude cargar el ícono {path}: {exc.message}", file=sys.stderr, flush=True)

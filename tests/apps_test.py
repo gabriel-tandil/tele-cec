@@ -2955,6 +2955,13 @@ async def main() -> int:
     except Exception as exc:  # noqa: BLE001  (sin GTK en esta máquina)
         print(f"  (sin GTK: no pruebo el mapa de teclas: {exc})")
     else:
+        from gi.repository import GdkPixbuf as GdkPixbuf_t
+        sq_ = GdkPixbuf_t.Pixbuf.new(GdkPixbuf_t.Colorspace.RGB, False, 8, 40, 40)
+        sq_.fill(0xff0000ff)
+        rd_ = menu_ui.round_pixbuf(sq_)
+        px_, rs_ = rd_.get_pixels(), rd_.get_rowstride()
+        check(rd_.get_has_alpha() and px_[3] == 0 and px_[20 * rs_ + 20 * 4 + 3] == 255 and px_[20 * rs_ + 20 * 4] == 255,
+              "la cara de una persona, redonda: las esquinas transparentes, el centro igual")
         kb_names = {k: menu_ui.keyboard_key(Gdk.keyval_from_name(k))
                  for k in ("Up", "Down", "Left", "Right", "Return", "KP_Enter", "Escape", "BackSpace", "5", "KP_7",
                            "F1", "a")}
@@ -5274,7 +5281,8 @@ echo '</mame>'
               f"la lista de personas: {ov.items}")
         await ctl.a_menu("ok")
         check(ctl._people.get("matchask") and len(ov.items) == 4 and ov.items[1]["name"].startswith("✓ ")
-              and ctl._menu_sel == 1 and "Persona A · ¿Cuáles fotos?" in ov.title and not switched_p,
+              and ctl._menu_sel == 1 and "Persona A · ¿Cuáles fotos?" in ov.title and not switched_p
+              and all(it["icon"].endswith("retratos/5.jpg") for it in ov.items),
               f"OK en una persona: antes, cuáles fotos (la de siempre marcada): {ov.title} {[it['name'] for it in ov.items]}")
         await ctl.a_menu("back")
         check(not ctl._people.get("matchask") and ctl._menu_mode == "people" and ctl._menu_sel == 0
