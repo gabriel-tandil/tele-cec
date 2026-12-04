@@ -820,7 +820,7 @@ function sitesPage(app) {
 // fechas y qué se ve (fotos y videos, solo fotos, solo videos). Lo encontrado en miniatura y «▶ Ver en la TV».
 function filterPage(app, root, focus) {
   // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
-  const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], pq: "", near: null, lq: "", res: null, init: false});
+  const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], match: 1, pq: "", near: null, lq: "", res: null, init: false});
   let st = fresh();
   const self = {
     title: app.name,
@@ -915,9 +915,22 @@ function filterPage(app, root, focus) {
         };
         pin.addEventListener("input", () => { st.pq = pin.value; showPeople(); });
         showPeople();
+        // Cuáles caras cuentan: con el nombre puesto (✓), o también las sin nombre que se parecen (sin «?», «?», «??»)
+        const matches = el("div", "seg");
+        [[0, "Solo ✓"], [1, "✓ y muy parecidas"], [2, "También «?»"], [3, "También «??»"]].forEach(([m, t]) => {
+          const b = el("button", st.match === m ? "on" : "", t);
+          b.addEventListener("click", () => {
+            buzz();
+            st.match = m;
+            matches.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+            sync();
+          });
+          matches.appendChild(b);
+        });
         const label = el("a", "facelink", "Ponerles nombre a las caras o cambiar con qué cara se ve cada una →");
         label.href = "/caras";
-        parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips, label);
+        parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips,
+                   el("div", "sect", "Cuáles fotos de esas personas"), matches, label);
       }
       // El lugar: uno de la lista (los que tienen fotos, buscando por nombre) o una zona del mapa
       const places = r0.places || [];
@@ -1021,6 +1034,7 @@ function filterPage(app, root, focus) {
           const names = st.people.map((id) => (people.find((x) => x.id === id) || {}).name).filter(Boolean);
           p.set("people", st.people.join(","));
           p.set("who", names.length > 1 ? names.slice(0, -1).join(", ") + " y " + names[names.length - 1] : names.join(""));
+          if (st.match !== 1) p.set("match", String(st.match));
         }
         if (st.near && !noPlace) {
           p.set("near", `${(+st.near.lat).toFixed(5)},${(+st.near.lon).toFixed(5)},${st.near.km}`);

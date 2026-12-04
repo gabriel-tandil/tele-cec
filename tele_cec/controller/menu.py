@@ -2393,6 +2393,18 @@ class MenuMixin:
         root, base, marked = st["root"], st["base"], st["marked"]
         rows = st.get("rows") or []
         seq = st["t9"]
+        if st.get("matchask"):   # «Cuáles»: qué caras cuentan (solo las confirmadas, o también las parecidas)
+            items = [{"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True,
+                      "name": ("✓ " if i == base.match else "") + name, "current": i == base.match, "match": i,
+                      "sub": sub} for i, (name, sub) in enumerate(zip(faces_mod.MATCH_NAMES, (
+                          "Las que tienen el nombre puesto", "También las sin nombre que se le parecen mucho",
+                          "Y las que quizás sean", "Y las que se le parecen un poco")))]
+            st["items"] = items
+            self._menu_items, self._menu_sel = items, base.match
+            await self.overlay.show(items, base.match, title="Fotos · Personas · Cuáles fotos", numbers=False,
+                                    hint="▲ ▼ elegir · OK esa · Atrás volver")
+            self._menu_restart_timer()
+            return
         shown = [r for r in rows if not seq or seq in t9_digits(r["name"])]
         items: list[dict] = []
         if base.people and not seq:  # sobre unas personas: sacarlas
@@ -2400,6 +2412,10 @@ class MenuMixin:
             items.append({"kind": "play", "path": str(root), "name": f"✕ Sin personas ({base.who or 'las elegidas'})",
                           "icon": "personas.svg", "enabled": True, "current": False, "clear": True,
                           "sub": "Volver a " + (rest.name() if not rest.empty else "toda la carpeta")})
+        if rows and not seq:
+            items.append({"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True, "current": False,
+                          "matchrow": True, "name": "Cuáles: " + faces_mod.MATCH_NAMES[base.match].lower(),
+                          "sub": "OK para elegir: solo las confirmadas, o también las que se parecen"})
         for r in shown:
             on = r["id"] in marked
             items.append({"kind": "play", "path": str(root), "name": ("✓ " if on else "") + r["name"],
@@ -2415,6 +2431,8 @@ class MenuMixin:
         st["items"] = items
         at = [i for i, it in enumerate(items) if it.get("person")]
         sel = next((i for i in at if items[i]["person"]["id"] == keep_id), None)
+        if sel is None and keep_id == -1:   # (al volver de «Cuáles»)
+            sel = 0
         if sel is None:
             sel = at[0] if at and not (base.people and not seq and keep_id is None) else 0
         self._menu_items, self._menu_sel = items, sel
@@ -2438,6 +2456,28 @@ class MenuMixin:
         items = st.get("items") or []
         item = items[self._menu_sel] if 0 <= self._menu_sel < len(items) else {}
         cur = item.get("person", {}).get("id")
+        if st.get("matchask"):
+            if sub in ("up", "previous", "prev", "down"):
+                self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
+                await self.overlay.select(self._menu_sel)
+                self._menu_restart_timer()
+            elif sub == "ok" and "match" in item:
+                st["base"] = st["base"].replace(match=item["match"])
+                st["matchask"] = False
+                log.info("Menú: Fotos · Personas · cuáles: %s", faces_mod.MATCH_NAMES[item["match"]])
+                await self._people_render(keep_id=-1)
+            elif sub == "close":
+                await self.menu_close()
+            elif sub in ("back", "left", "", "next", "toggle"):
+                st["matchask"] = False
+                await self._people_render(keep_id=-1)
+            else:
+                self._menu_restart_timer()
+            return
+        if sub == "ok" and item.get("matchrow"):
+            st["matchask"] = True
+            await self._people_render()
+            return
         if sub == "options" and cur is not None:  # amarillo: marcar o desmarcar
             marked = st["marked"]
             if cur in marked:

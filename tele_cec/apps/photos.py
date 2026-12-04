@@ -121,6 +121,7 @@ class Filter:
     trip: str = ""                        # el nombre de ese viaje, para mostrarlo («Bariloche, enero de 2023»)
     people: tuple[int, ...] = ()          # donde están todas estas personas (ids de la base de caras)
     who: str = ""                         # sus nombres, para mostrarlo («Persona A y Persona B»)
+    match: int = faces.MATCH_DEFAULT      # qué caras cuentan: solo las confirmadas, o también las parecidas (ver faces)
 
     @property
     def empty(self) -> bool:
@@ -160,6 +161,8 @@ class Filter:
             parts["people"] = ",".join(str(p) for p in self.people)
             if self.who:
                 parts["who"] = self.who
+            if self.match != faces.MATCH_DEFAULT:
+                parts["match"] = str(self.match)
         return f"{FILTER}:" + urllib.parse.urlencode(parts)
 
     def replace(self, **kw: Any) -> Filter:
@@ -169,7 +172,9 @@ class Filter:
         """[«perro en la playa», «2015 a 2018», «solo fotos»]: lo que filtra, para mostrar."""
         out = [f"«{self.q}»"] if self.q else []
         if self.people:
-            out.append(self.who or (f"{len(self.people)} personas" if len(self.people) > 1 else "una persona"))
+            who = self.who or (f"{len(self.people)} personas" if len(self.people) > 1 else "una persona")
+            short = faces.MATCH_SHORT[self.match] if 0 <= self.match < len(faces.MATCH_SHORT) else ""
+            out.append(f"{who} ({short})" if short else who)
         if self.days:
             out.append(self.trip or days_text(*self.days))
         if self.near:
@@ -240,10 +245,16 @@ def parse_filter(mode: str | None) -> Filter | None:
             if not 0 < len(people) <= faces.MAX_PEOPLE or min(people) <= 0:
                 return None
         who = " ".join((qs.get("who") or [""])[0].split())[:200] if people else ""
+        match = faces.MATCH_DEFAULT
+        if people and qs.get("match"):
+            m_ = qs["match"][0]
+            if not (m_.isdigit() and int(m_) < len(faces.MATCH_CUTS)):
+                return None
+            match = int(m_)
         if kind not in MODES or (dates is None and not q and near is None and days is None and not people):
             return None
         return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where, days=days, trip=trip,
-                      people=people, who=who)
+                      people=people, who=who, match=match)
     m = re.fullmatch(DATE + r":([0-9.\-]+)(?::(photos|mixed|videos))?", mode)
     if m:
         dates = _parse_dates(m.group(1))
@@ -654,7 +665,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         el buscador no anda."""
         lists: list[list[str]] = []
         if flt.people:
-            lists.append(await asyncio.to_thread(self.people_files, folder, flt.people))
+            lists.append(await asyncio.to_thread(self.people_files, folder, flt.people, flt.match))
         if flt.days:
             lists.append(await asyncio.to_thread(self.day_files, folder, *flt.days))
         if flt.dated:
@@ -765,10 +776,10 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         """Si se puede filtrar por personas (está la base de caras y no se apagó con [apps.fotos] faces = false)."""
         return bool(self.cfg.get("faces", True)) and self.faces.available()
 
-    def people_files(self, folder: Path, people: tuple[int, ...]) -> list[str]:
-        """Las de la lista de esa carpeta donde están todas esas personas."""
+    def people_files(self, folder: Path, people: tuple[int, ...], match: int = faces.MATCH_DEFAULT) -> list[str]:
+        """Las de la lista de esa carpeta donde están todas esas personas (match: qué caras cuentan, ver faces)."""
         files = self.mode_files(folder, "mixed")
-        have = self.faces.files_with(people) if self.faces_on() else set()
+        have = self.faces.files_with(people, match) if self.faces_on() else set()
         return [f for f in files if f in have]
 
     def place_files(self, folder: Path, near: tuple[float, float, float]) -> list[str]:

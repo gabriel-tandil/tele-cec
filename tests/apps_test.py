@@ -4484,6 +4484,34 @@ echo '</mame>'
     unk = [f_ for f_ in fdb.faces_of(str(pf_root / "1900-1980" / "abuela.jpg")) if f_["person"] is None][0]
     sug = fdb.suggest(unk["id"])
     check(len(sug) == 2 and all(-1 <= x[2] <= 1 for x in sug), f"sugerir quién es: {sug}")
+    abuela_f = str(pf_root / "1900-1980" / "abuela.jpg")
+
+    def pp_save(sim_a):
+        np_f.savez(fdir / "pp.tmp.npz", ids=np_f.array([unk["id"]]), arch=np_f.array([5]),
+                   per=np_f.array([[1, 2]]), sim=np_f.array([[sim_a, 0.3]], np_f.float32))
+        (fdir / "pp.tmp.npz").replace(fdir / "por_persona.npz")   # (como facegroups.py: se reemplaza entero)
+    check([abuela_f in fdb.files_with([1], m_) for m_ in range(4)] == [False] * 4,
+          "sin «por persona» calculado, solo cuentan las confirmadas")
+    pp_save(0.58)
+    check([abuela_f in fdb.files_with([1], m_) for m_ in range(4)] == [False, False, True, True]
+          and abuela_f not in fdb.files_with([2], 3),
+          "una cara sin nombre que se parece 0,58 a Persona A («?»): cuenta desde «también ?», y solo para la más parecida")
+    pp_save(0.7)
+    check([abuela_f in fdb.files_with([1], m_) for m_ in range(4)] == [False, True, True, True]
+          and abuela_f in fdb.files_with([1]),
+          "si se parece mucho (sin «?»), cuenta ya por defecto; con «solo ✓», no")
+    fdb._c().execute("INSERT INTO noes VALUES (?, 1)", (unk["id"],))
+    fdb._c().commit()
+    check(abuela_f not in fdb.files_with([1], 3) and abuela_f not in fdb.files_with([2], 3),
+          "si se dijo «no es Persona A», no cuenta (ni pasa a la siguiente, que se parece poco)")
+    fdb._c().execute("DELETE FROM noes")
+    fdb._c().commit()
+    (fdir / "por_persona.npz").unlink()
+    fm_ = photos_mod.Filter(people=(1,), who="Persona A", match=3)
+    check(photos_mod.parse_filter(fm_.mode()) == fm_ and "match=3" in fm_.mode()
+          and "match" not in fm_.replace(match=1).mode() and fm_.name() == "Persona A (también «?» y «??»)"
+          and photos_mod.parse_filter("filter:people=1&match=9") is None,
+          f"el filtro guarda cuáles caras cuentan (por defecto no se escribe): {fm_.mode()} · {fm_.name()}")
     fa = fdb.faces_of(playa_f)[0]
     sug_a = fdb.suggest(fa["id"])
     check(sug_a[0][1] == "Persona A" and sug_a[0][2] > sug_a[1][2] + 0.3,
@@ -5192,9 +5220,22 @@ echo '</mame>'
         ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(prow), rows
         await ctl.a_menu("ok")
         ov = ctl.overlay
-        check(ctl._menu_mode == "people" and [it["name"] for it in ov.items] == ["Persona A", "Persona B"]
-              and ov.items[0]["sub"] == "4 fotos y videos" and "Amarillo marcar" in ov.hint,
-              f"la lista de personas: {ov.items}")
+        check(ctl._menu_mode == "people" and [it["name"] for it in ov.items][1:] == ["Persona A", "Persona B"]
+              and ov.items[0]["name"] == "Cuáles: las confirmadas y las muy parecidas"
+              and ov.items[1]["sub"] == "4 fotos y videos" and "Amarillo marcar" in ov.hint and ctl._menu_sel == 1,
+              f"la lista de personas (arriba, cuáles fotos cuentan): {ov.items}")
+        ctl._menu_sel = 0
+        await ctl.a_menu("ok")
+        check(ctl._people.get("matchask") and len(ov.items) == 4 and ov.items[1]["name"].startswith("✓ ")
+              and ctl._menu_sel == 1, f"OK en «Cuáles»: las cuatro, con la elegida: {[it['name'] for it in ov.items]}")
+        await ctl.a_menu("down")
+        await ctl.a_menu("down")
+        await ctl.a_menu("ok")
+        check(not ctl._people.get("matchask") and ctl._people["base"].match == 3
+              and ov.items[0]["name"] == "Cuáles: también las de «?» y «??»", f"elegir una: {ov.items[0]['name']}")
+        ctl._people["base"] = ctl._people["base"].replace(match=1)   # (las de abajo, con lo de siempre)
+        await ctl._people_render()
+        ctl._menu_sel = 1
         await ctl.a_menu("ok")  # OK sin marcar: la resaltada
         await asyncio.sleep(0)
         await ov.hide()
@@ -5202,8 +5243,9 @@ echo '</mame>'
         await ctl.a_menu("options")
         await ctl.a_menu("down")
         await ctl.a_menu("options")
-        check(all("retratos/" in it["icon"] for it in ov.items), f"cada persona con su cara: {[it['icon'] for it in ov.items]}")
-        check([it["name"] for it in ov.items] == ["✓ Persona A", "✓ Persona B"] and "marcadas: Persona A y Persona B" in ov.title
+        check(all("retratos/" in it["icon"] for it in ov.items if it.get("person")), f"cada persona con su cara: {[it['icon'] for it in ov.items]}")
+        check([it["name"] for it in ov.items if it.get("person")] == ["✓ Persona A", "✓ Persona B"]
+              and "marcadas: Persona A y Persona B" in ov.title
               and "donde están juntas" in ov.hint, f"el amarillo marca varias: {ov.title}")
         await ctl.a_menu("pick:9")
         check(ov.items[0]["kind"] == "empty" and "wxyz" in ov.title, f"2–9 buscan un nombre (T9): {ov.title}")
@@ -5226,7 +5268,8 @@ echo '</mame>'
         await ov.hide()
         pd.mode, pd.paused = photos_mod.Filter("photos", q="perro", people=(1, 2), who="Persona A y Persona B").mode(), False  # type: ignore[misc]
         await ctl.people_open(root, fotos=pd)
-        check(ov.items[0].get("clear") and ov.items[1]["name"] == "✓ Persona A" and ctl._menu_sel == 0,
+        check(ov.items[0].get("clear") and ov.items[1].get("matchrow") and ov.items[2]["name"] == "✓ Persona A"
+              and ctl._menu_sel == 0,
               f"sobre unas personas: «✕ Sin personas» y ellas ya marcadas: {ov.items[:2]}")
         await ctl.a_menu("ok")
         await asyncio.sleep(0)

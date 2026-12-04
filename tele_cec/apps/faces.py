@@ -46,6 +46,15 @@ BACKUPS_KEPT = 14      # respaldos diarios de los nombres que se guardan
 SURE = 0.62            # desde acá: solo el nombre
 MAYBE = 0.52           # desde acá: «Fulano ?»
 FLOOR = 0.42           # desde acá: «Fulano ??»; menos, no se dice
+# Filtrar por personas: qué caras cuentan. 0 = solo las confirmadas (✓); 1 = también las sin nombre que se le parecen
+# mucho (las que dicen solo «Fulano», SURE); 2 = también «Fulano ?» (MAYBE); 3 = también «Fulano ??» (FLOOR).
+# Sin nombre cuenta solo la persona más parecida (sin las de «no es»), de por_persona.npz (ver facegroups.py).
+MATCH_DEFAULT = 1
+MATCH_CUTS = (None, SURE, MAYBE, FLOOR)
+MATCH_NAMES = ("Solo las confirmadas (✓)", "Las confirmadas y las muy parecidas", "También las de «?»",
+               "También las de «?» y «??»")
+MATCH_SHORT = ("solo ✓", "", "también «?»", "también «?» y «??»")   # al lado de los nombres, en el filtro
+PER_PERSON_FILE = "por_persona.npz"
 # Todas las tablas (las mismas que crea faceindex_worker.py, que no importa tele_cec): para una base nueva o vieja.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS archivos(id INTEGER PRIMARY KEY, tipo TEXT, rel TEXT, tam INT, mtime INT, error TEXT,
@@ -106,6 +115,7 @@ class FaceDB:
         self._people: tuple | None = None      # (sello, lista) de people()
         self._named: tuple | None = None       # (sello, ids, archivos, personas, vectores, cortes) para suggest
         self._portraits: tuple | None = None   # (sello, {persona: cara}) de portraits()
+        self._guess: tuple | None = None       # (sello, [(cara, archivo, persona, parecido)]) de guesses()
         self._gen = 0                          # sube con cada cambio hecho desde acá
         # Deshacer (compartido por la TV y el celular): por acción, {"prev": [(cara, persona, grupo) de antes],
         # "noes": [(cara, persona) agregados]}
@@ -270,16 +280,65 @@ class FaceDB:
                 f"SELECT id, nombre FROM personas WHERE id IN ({','.join('?' * len(ids))})", tuple(ids)).fetchall())
         return [got[i] for i in ids if i in got]
 
-    def files_with(self, ids: list[int] | tuple[int, ...]) -> set[str]:
-        """Las fotos y videos (rutas reales) donde están TODAS esas personas."""
+    def guesses(self) -> list[tuple[int, int, int, float]]:
+        """[(cara, archivo, persona, parecido)]: las caras sin nombre con su persona más parecida (sin las de «no es»
+        ni «(ignorar)»), si se parece al menos FLOOR. De por_persona.npz (lo recalcula facegroups.py de fondo): las
+        caras nuevas cuentan desde que se recalcula. [] si todavía no se calculó."""
+        import numpy as np  # noqa: PLC0415
+        f = self.dir / PER_PERSON_FILE
+        try:
+            fs = f.stat()
+        except OSError:
+            return []
+        with self._lock:
+            stamp = (fs.st_mtime_ns, fs.st_size, fs.st_ino, self._stamp())   # (facegroups lo reemplaza entero)
+            if self._guess is not None and self._guess[0] == stamp:
+                return self._guess[1]
+            try:
+                with np.load(f) as z:
+                    ids, arch, per, sim = (z[k].tolist() for k in ("ids", "arch", "per", "sim"))
+            except (OSError, ValueError, KeyError) as exc:
+                log.warning("Caras: no pude leer %s (%s)", f, exc)
+                return []
+            c = self._c()
+            unnamed = {i for (i,) in c.execute("SELECT id FROM caras WHERE persona IS NULL")}
+            alive = {i for (i,) in c.execute("SELECT id FROM personas WHERE nombre != ?", (IGNORE,))}
+            noes = set(c.execute("SELECT cara, persona FROM noes")) if self._has_table("noes") else set()
+            out = []
+            for i, a, ps, ss in zip(ids, arch, per, sim):
+                if i not in unnamed:
+                    continue
+                for pid, sc in zip(ps, ss):
+                    if pid in alive and (i, pid) not in noes and sc > -1:
+                        if sc >= FLOOR:
+                            out.append((i, a, pid, float(sc)))
+                        break
+            self._guess = (stamp, out)
+            return out
+
+    def files_with(self, ids: list[int] | tuple[int, ...], match: int = MATCH_DEFAULT) -> set[str]:
+        """Las fotos y videos (rutas reales) donde están TODAS esas personas: con el nombre puesto y, según match
+        (ver MATCH_CUTS), también las caras sin nombre que se les parecen."""
         if not self.available() or not ids:
             return set()
+        cut = MATCH_CUTS[match] if 0 <= match < len(MATCH_CUTS) else MATCH_CUTS[MATCH_DEFAULT]
+        guessed: dict[int, set[int]] = {}
+        if cut is not None:
+            for _i, a, pid, sc in self.guesses():
+                if sc >= cut:
+                    guessed.setdefault(pid, set()).add(a)
         out: set[str] | None = None
         with self._lock:
+            c = self._c()
             for pid in dict.fromkeys(ids):
-                rows = self._c().execute(
+                rows = c.execute(
                     "SELECT DISTINCT a.tipo, a.rel FROM caras c JOIN archivos a ON a.id = c.archivo "
                     "WHERE c.persona = ?", (int(pid),)).fetchall()
+                extra = list(guessed.get(int(pid), ()))
+                for k in range(0, len(extra), 500):
+                    part = extra[k:k + 500]
+                    rows += c.execute(f"SELECT tipo, rel FROM archivos WHERE id IN ({','.join('?' * len(part))})",
+                                      part).fetchall()
                 got = {self.real_path(t, r) for t, r in rows}
                 out = got if out is None else out & got
                 if not out:
