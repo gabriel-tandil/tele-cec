@@ -5596,6 +5596,21 @@ echo '</mame>'
             bad_ = True
         check(bad_ and lab.action({"que": "retrato", "p": 2, "cara": some_b}).startswith("Listo")
               and fdb.portraits()[2] == some_b, "«Mostrar con la marcada»: solo con una cara de esa persona")
+        msg_ = lab.action({"que": "noes", "i": some_b})
+        check(msg_ == "No es Persona B: quedó sin nombre" and fdb.faces_of(playa_f)[1]["person"] is None
+              and fdb._c().execute("SELECT persona FROM noes WHERE cara = ?", (some_b,)).fetchone() == (2,)
+              and (lab.suggested(some_b, 1, None) or ["x"])[0] != "Persona B",
+              f"celular, «No es Fulano» en una cara con nombre: se lo saca y no se lo vuelve a proponer: {msg_}")
+        check(lab.action({"que": "deshacer"}) == "Deshecho" and fdb.faces_of(playa_f)[1]["person"] == 2
+              and not fdb._c().execute("SELECT 1 FROM noes WHERE cara = ?", (some_b,)).fetchone(),
+              "…y «Deshacer» lo vuelve todo atrás")
+        bad_ = False
+        try:
+            lab.action({"que": "noes", "i": [f_["id"] for f_ in fdb.faces_of(str(pf_root / "1900-1980" / "abuela.jpg"))
+                                              if f_["person"] is None][0]})
+        except ValueError:
+            bad_ = True
+        check(bad_, "«No es» en una cara sin nombre: no (ahí se elige otro nombre)")
         check(len(lab.together([1, 2])) == 3,
               f"juntas: la playa, el video (los cuadros, como uno) y la otra carpeta: {lab.together([1, 2])}")
         n_undo = len(fdb._undo)

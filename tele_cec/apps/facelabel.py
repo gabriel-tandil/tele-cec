@@ -348,7 +348,7 @@ class FaceLabeler:
         return pid
 
     def action(self, d: dict) -> str:
-        """Una acción de la página (nombrar, soltar, quitar, renombrar, bien, tanda, deshacer): el texto para
+        """Una acción de la página (nombrar, soltar, noes, quitar, renombrar, bien, tanda, deshacer): el texto para
         mostrar. ValueError si el pedido está mal."""
         q = d.get("que")
         if q == "deshacer":
@@ -394,6 +394,18 @@ class FaceLabeler:
             self.db.push_undo(self.db.snapshot(ids))
             c.executemany("UPDATE caras SET persona = NULL WHERE id = ?", [(i,) for i in ids])
             return f"{len(ids)} caras sin nombre"
+        if q == "noes":  # el nombre que tiene esa cara está mal: sin nombre, y no se lo vuelve a proponer
+            i = int(d["i"])
+            x = c.execute("SELECT c.persona, p.nombre FROM caras c JOIN personas p ON p.id = c.persona WHERE c.id = ?",
+                          (i,)).fetchone()
+            if not x or x[1] == IGNORE:
+                raise ValueError("esa cara no tiene nombre")
+            known = c.execute("SELECT 1 FROM noes WHERE cara = ? AND persona = ?", (i, x[0])).fetchone()
+            self.db.push_undo(self.db.snapshot([i]), [] if known else [(i, x[0])])
+            c.execute("UPDATE caras SET persona = NULL WHERE id = ?", (i,))
+            if not known:
+                c.execute("INSERT INTO noes VALUES (?, ?)", (i, x[0]))
+            return f"No es {x[1]}: quedó sin nombre"
         if q == "quitar":  # sin nombre y fuera de su grupo
             ids = [int(x) for x in d.get("ids") or []]
             self.db.push_undo(self.db.snapshot(ids))
