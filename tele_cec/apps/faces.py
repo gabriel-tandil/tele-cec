@@ -53,7 +53,6 @@ MATCH_DEFAULT = 1
 MATCH_CUTS = (None, SURE, MAYBE, FLOOR)
 MATCH_NAMES = ("Solo las confirmadas (✓)", "Las confirmadas y las muy parecidas", "También las de «?»",
                "También las de «?» y «??»")
-MATCH_ROW = ("solo confirmadas ✓", "✓ y muy parecidas", "también «?»", "también «?» y «??»")   # «Cuáles: …» en la TV
 MATCH_SHORT = ("solo ✓", "", "también «?»", "también «?» y «??»")   # al lado de los nombres, en el filtro
 PER_PERSON_FILE = "por_persona.npz"
 # Todas las tablas (las mismas que crea faceindex_worker.py, que no importa tele_cec): para una base nueva o vieja.

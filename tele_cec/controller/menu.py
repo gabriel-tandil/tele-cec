@@ -2452,7 +2452,8 @@ class MenuMixin:
                           base_flt: activities_mod.photos.Filter | None = None) -> None:
         """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK mira las fotos
         de la resaltada; con el amarillo se marcan varias y OK mira las fotos donde están todas juntas. 2–9 buscan
-        un nombre (T9) y el 0 borra la última letra. Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
+        un nombre (T9) y el 0 borra la última letra. Antes de abrir, «¿Cuáles fotos?»: solo las caras confirmadas o
+        también las parecidas (Filter.match). Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
         mira), sobre la presentación: lo buscado, las fechas y lo demás siguen igual."""
         act = self.activities["fotos"]
         assert isinstance(act, activities_mod.PhotosActivity)
@@ -2491,8 +2492,9 @@ class MenuMixin:
                           "Y las que quizás sean", "Y las que se le parecen un poco")))]
             st["items"] = items
             self._menu_items, self._menu_sel = items, base.match
-            await self.overlay.show(items, base.match, title="Fotos · Personas · Cuáles fotos", numbers=False,
-                                    hint="▲ ▼ elegir · OK esa · Atrás volver")
+            who = st["matchask"][1]
+            await self.overlay.show(items, base.match, title=f"Fotos · {who} · ¿Cuáles fotos?", numbers=False,
+                                    hint="▲ ▼ elegir · OK ver · Atrás volver")
             self._menu_restart_timer()
             return
         shown = [r for r in rows if not seq or seq in t9_digits(r["name"])]
@@ -2502,10 +2504,6 @@ class MenuMixin:
             items.append({"kind": "play", "path": str(root), "name": f"✕ Sin personas ({base.who or 'las elegidas'})",
                           "icon": "personas.svg", "enabled": True, "current": False, "clear": True,
                           "sub": "Volver a " + (rest.name() if not rest.empty else "toda la carpeta")})
-        if rows and not seq:
-            items.append({"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True, "current": False,
-                          "matchrow": True, "name": "Cuáles: " + faces_mod.MATCH_ROW[base.match],
-                          "sub": "OK para elegir: solo las confirmadas, o también las que se parecen"})
         for r in shown:
             on = r["id"] in marked
             items.append({"kind": "play", "path": str(root), "name": ("✓ " if on else "") + r["name"],
@@ -2521,8 +2519,6 @@ class MenuMixin:
         st["items"] = items
         at = [i for i, it in enumerate(items) if it.get("person")]
         sel = next((i for i in at if items[i]["person"]["id"] == keep_id), None)
-        if sel is None and keep_id == -1:   # (al volver de «Cuáles»)
-            sel = 0
         if sel is None:
             sel = at[0] if at and not (base.people and not seq and keep_id is None) else 0
         self._menu_items, self._menu_sel = items, sel
@@ -2552,21 +2548,20 @@ class MenuMixin:
                 await self.overlay.select(self._menu_sel)
                 self._menu_restart_timer()
             elif sub == "ok" and "match" in item:
-                st["base"] = st["base"].replace(match=item["match"])
-                st["matchask"] = False
-                log.info("Menú: Fotos · Personas · cuáles: %s", faces_mod.MATCH_NAMES[item["match"]])
-                await self._people_render(keep_id=-1)
+                ids, who, keep = st["matchask"]
+                st["matchask"] = None
+                flt = st["base"].replace(people=tuple(ids), who=who, match=item["match"])
+                log.info("Menú: Fotos de %s (%s)", who, faces_mod.MATCH_NAMES[item["match"]])
+                await self._fotos_reopen(str(st["root"]), flt.mode(),
+                                         f"Buscando «{flt.q}»…" if flt.q else f"Abriendo las fotos de {who}…")
             elif sub == "close":
                 await self.menu_close()
             elif sub in ("back", "left", "", "next", "toggle"):
-                st["matchask"] = False
-                await self._people_render(keep_id=-1)
+                keep = st["matchask"][2]
+                st["matchask"] = None
+                await self._people_render(keep_id=keep)
             else:
                 self._menu_restart_timer()
-            return
-        if sub == "ok" and item.get("matchrow"):
-            st["matchask"] = True
-            await self._people_render()
             return
         if sub == "options" and cur is not None:  # amarillo: marcar o desmarcar
             marked = st["marked"]
@@ -2605,10 +2600,8 @@ class MenuMixin:
                 return
             names = {r["id"]: r["name"] for r in st.get("rows") or []}
             who = faces_mod.people_text([names[i] for i in ids if i in names])
-            flt = base.replace(people=tuple(ids), who=who)
-            log.info("Menú: Fotos de %s", who)
-            await self._fotos_reopen(str(st["root"]), flt.mode(),
-                                     f"Buscando «{flt.q}»…" if flt.q else f"Abriendo las fotos de {who}…")
+            st["matchask"] = (ids, who, cur)   # antes de abrir: ¿cuáles fotos? (solo las ✓, o también las parecidas)
+            await self._people_render()
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "left", "", "next", "toggle"):
