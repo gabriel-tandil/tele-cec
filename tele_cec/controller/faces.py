@@ -156,6 +156,9 @@ class FacesMenuMixin:
         st = self._faces
         face = st["faces"][st["sel"]]
         fotos = self.activities["fotos"]
+        # Las más parecidas tardan unos segundos en la Pi (después de poner un nombre se vuelven a leer todas las
+        # caras con nombre): la ruedita, para que se vea que no se colgó.
+        await self.overlay.busy("Buscando a quién se parece…")
         st["sugs"] = await asyncio.to_thread(fotos.faces.suggest, face["id"], SUGGEST_N + 1)
         st["people"] = await asyncio.to_thread(fotos.faces.people)
         st["text"], st["t9"], st["pick"] = "", T9(), 0
@@ -311,6 +314,7 @@ class FacesMenuMixin:
             return
         log.info("Caras: %s", note)
         fotos = self.activities["fotos"]
+        await self.overlay.busy(f"{note}…")   # (volver a dibujar las caras con lo nuevo también tarda un poco)
         faces = await asyncio.to_thread(self._faces_load, fotos, st["path"], st["video"])
         if self._faces is not st or self._menu_mode != "facename":
             return

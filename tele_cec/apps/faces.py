@@ -117,6 +117,7 @@ class FaceDB:
         self._named: tuple | None = None       # (sello, ids, archivos, personas, vectores, cortes) para suggest
         self._portraits: tuple | None = None   # (sello, {persona: cara}) de portraits()
         self._guess: tuple | None = None       # (sello, [(cara, archivo, persona, parecido)]) de guesses()
+        self._portrait_keys: dict[int, tuple] = {}   # {persona: ((cuántas, suma de ids, primera), cara)}: sin cambios
         self._gen = 0                          # sube con cada cambio hecho desde acá
         # Deshacer (compartido por la TV y el celular): por acción, {"prev": [(cara, persona, grupo) de antes],
         # "noes": [(cara, persona) agregados]}
@@ -218,13 +219,22 @@ class FaceDB:
             chosen = dict(c.execute("SELECT r.persona, r.cara FROM retratos r JOIN caras c ON c.id = r.cara "
                                     "AND c.persona = r.persona").fetchall())
             ids, _arch, _per, vec, cuts = self._named_vectors()
-            info = {i: (side if crop else -1, tipo == "foto") for i, side, tipo, crop in c.execute(
-                "SELECT c.id, min(c.x2 - c.x1, c.y2 - c.y1), a.tipo, c.recorte IS NOT NULL FROM caras c "
-                "JOIN archivos a ON a.id = c.archivo WHERE c.persona IS NOT NULL")}
+            # Solo se recalculan las personas cuyas caras cambiaron (al poner un nombre cambia una o dos).
+            keys = {pid: (b - a, int(ids[a:b].sum()), int(ids[a]) if b > a else 0) for pid, a, b in cuts}
+            todo = [pid for pid, a, b in cuts if pid not in chosen and self._portrait_keys.get(pid, (None,))[0] != keys[pid]]
+            info: dict[int, tuple[int, bool]] = {}
+            for k in range(0, len(todo), 900):
+                part = todo[k:k + 900]
+                info.update({i: (side if crop else -1, tipo == "foto") for i, side, tipo, crop in c.execute(
+                    "SELECT c.id, min(c.x2 - c.x1, c.y2 - c.y1), a.tipo, c.recorte IS NOT NULL FROM caras c "
+                    f"JOIN archivos a ON a.id = c.archivo WHERE c.persona IN ({','.join('?' * len(part))})", part)})
         out: dict[int, int] = {}
         for pid, a, b in cuts:
             if pid in chosen:
                 out[pid] = chosen[pid]
+                continue
+            if pid not in todo:
+                out[pid] = self._portrait_keys[pid][1]
                 continue
             v = vec[a:b]
             m = v.mean(0)
@@ -238,6 +248,7 @@ class FaceDB:
             else:
                 ok = np.ones(len(v), bool)
             out[pid] = int(ids[a + int(np.argmax(np.where(ok, sim, -np.inf)))])
+            self._portrait_keys[pid] = (keys[pid], out[pid])
         with self._lock:
             self._portraits = (st, out)
         return out
@@ -425,14 +436,31 @@ class FaceDB:
         st = self._stamp()
         if self._named is not None and self._named[0] == st:
             return self._named[1:]
-        rows = self._c().execute(
-            "SELECT c.id, c.archivo, c.persona, c.vector FROM caras c JOIN personas p ON p.id = c.persona "
-            "WHERE p.nombre != ? ORDER BY c.persona", (IGNORE,)).fetchall()
+        c = self._c()
+        # Sin los vectores primero (rápido); los vectores se reusan de la vez anterior (una cara no cambia de vector:
+        # al ponerle nombre a una, solo se piden las nuevas, en vez de volver a leer todas: segundos en una Pi).
+        rows = c.execute("SELECT c.id, c.archivo, c.persona FROM caras c JOIN personas p ON p.id = c.persona "
+                         "WHERE p.nombre != ? ORDER BY c.persona, c.id", (IGNORE,)).fetchall()
         ids = np.array([r[0] for r in rows], np.int64)
         arch = np.array([r[1] for r in rows], np.int64)
         per = np.array([r[2] for r in rows], np.int64)
-        vec = (np.frombuffer(b"".join(r[3] for r in rows), np.float32).reshape(len(rows), -1)
-               if rows else np.zeros((0, 128), np.float32))
+        vec = np.zeros((len(rows), 128), np.float32)
+        have = np.zeros(len(rows), bool)
+        if self._named is not None and len(self._named[1]) and len(ids):
+            old_ids, old_vec = self._named[1], self._named[4]
+            order = np.argsort(old_ids)
+            pos = np.searchsorted(old_ids[order], ids)
+            pos = np.minimum(pos, len(order) - 1)
+            have = old_ids[order][pos] == ids
+            vec[have] = old_vec[order[pos[have]]]
+        missing = ids[~have].tolist()
+        got: dict[int, bytes] = {}
+        for k in range(0, len(missing), 900):
+            part = missing[k:k + 900]
+            got.update(c.execute(f"SELECT id, vector FROM caras WHERE id IN ({','.join('?' * len(part))})",
+                                 part).fetchall())
+        for i in np.where(~have)[0]:
+            vec[i] = np.frombuffer(got[int(ids[i])], np.float32)
         cuts = []
         start = 0
         for i in range(1, len(rows) + 1):
