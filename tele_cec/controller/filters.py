@@ -211,7 +211,7 @@ class FiltersMenuMixin:
         st["played"] = flt
         log.info("Menú: Fotos, %s", flt.name())
         busy = f"Buscando «{flt.q}»…" if flt.q else "Abriendo Fotos…"
-        await self._fotos_reopen(str(st["root"]), mode, busy)
+        await self._fotos_reopen(str(st["root"]), mode, busy, ask=False)   # (ya se preguntó qué ver)
 
     # ------------------------------------------------------------ los electores, desde acá
     async def _filters_child(self, field: str) -> None:

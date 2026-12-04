@@ -816,6 +816,29 @@ function sitesPage(app) {
   };
 }
 
+// Fotos: «¿Qué ver en la TV?» (solo fotos, fotos y videos o solo videos) antes de abrir unas fotos filtradas, como
+// en la TV. r: lo que dio /api/fotos/filtro (photos, videos, count, what), si ya se tiene; si no, se pide. Si hay de
+// una sola clase, no pregunta. done(): después de abrirlas (p. ej. volver).
+async function playKindAsk(app, root, mode, r, done) {
+  if (!String(mode).startsWith("filter:")) { buzz(); const x = await openApp(app, {folder: root, mode}); if (x.ok && done) done(); return; }
+  if (!r) r = await get(`/api/fotos/filtro?path=${encodeURIComponent(root)}&mode=${encodeURIComponent(mode)}`);
+  const n = (k, one, many) => `${k.toLocaleString("es-AR")} ${k === 1 ? one : many}`;
+  const play = (kind) => async () => {
+    const p = new URLSearchParams(mode.replace(/^filter:/, ""));
+    if (kind === "mixed") p.delete("kind"); else p.set("kind", kind);
+    const x = await openApp(app, {folder: root, mode: "filter:" + p.toString()});
+    if (x.ok && done) done();
+  };
+  const opts = [];
+  if (r && !r.error && r.photos && r.videos) {
+    opts.push([`Solo fotos (${n(r.photos, "foto", "fotos")})`, play("photos")]);
+    opts.push([`Fotos y videos (${r.count})`, play("mixed")]);
+    opts.push([`Solo videos (${n(r.videos, "video", "videos")})`, play("videos")]);
+  }
+  if (!opts.length) { buzz(); const x = await openApp(app, {folder: root, mode}); if (x.ok && done) done(); return; }
+  optionsSheet("¿Qué ver en la TV?", r.what, opts);
+}
+
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
 // fechas y lugar. Lo encontrado en miniatura y «▶ Ver en la TV», que pregunta qué ver (solo fotos, fotos y videos o
 // solo videos), como en la TV.
@@ -1060,22 +1083,7 @@ function filterPage(app, root, focus) {
         head.appendChild(tx);
         if (r.total) {
           const tv = el("button", "go", "▶ Ver en la TV");
-          // Qué ver, al empezar (como en la TV): solo fotos, fotos y videos o solo videos
-          const n = (k, one, many) => `${k.toLocaleString("es-AR")} ${k === 1 ? one : many}`;
-          const play = (kind) => async () => {
-            const p = new URLSearchParams(r.mode.replace(/^filter:/, ""));
-            if (kind === "mixed") p.delete("kind"); else p.set("kind", kind);
-            const x = await openApp(app, {folder: root, mode: "filter:" + p.toString()});
-            if (x.ok) back();
-          };
-          tv.addEventListener("click", () => {
-            const opts = [];
-            if (r.photos) opts.push([`Solo fotos (${n(r.photos, "foto", "fotos")})`, play("photos")]);
-            if (r.photos && r.videos) opts.push([`Fotos y videos (${r.count})`, play("mixed")]);
-            if (r.videos) opts.push([`Solo videos (${n(r.videos, "video", "videos")})`, play("videos")]);
-            if (opts.length === 1) { buzz(); opts[0][1](); return; }   // (solo fotos o solo videos: no hay qué elegir)
-            optionsSheet("¿Qué ver en la TV?", r.what, opts);
-          });
+          tv.addEventListener("click", () => { buzz(); playKindAsk(app, root, r.mode, r, back); });   // qué ver, al empezar
           head.appendChild(tv);
         }
         const grid = el("div", "sgrid");
@@ -1220,8 +1228,7 @@ function mapPage(app, root, opts) {
         if (!cur || !cur.mode) return;
         buzz();
         if (opts.pick) { opts.pick({lat: cur.lat, lon: cur.lon, km: cur.km_n, where: cur.where}); return; }
-        const x = await openApp(app, {folder: root, mode: cur.mode});
-        if (x.ok) back();
+        playKindAsk(app, root, cur.mode, null, back);
       });
       ask();
     },
@@ -1255,8 +1262,7 @@ function tripsPage(app, root) {
       if (!r.items.length) rows.appendChild(note("Todos los viajes están ocultos: arriba se vuelven a mostrar"));
       r.items.forEach((t) => {
         rows.appendChild(row({name: t.name, sub: t.sub, icon: "/icons/viajes.svg", glyph: "plane"}, async () => {
-          const x = await openApp(app, {folder: root, mode: t.mode});
-          if (x.ok) back();
+          playKindAsk(app, root, t.mode, null, back);
         }, t.place ? {badges: false, moreText: "⋯", more: () => {  // ocultar todos los viajes a ese lugar
           const n = r.items.filter((o) => o.place === t.place).length;
           optionsSheet(t.name, t.sub, [

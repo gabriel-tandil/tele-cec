@@ -441,6 +441,7 @@ class MenuMixin:
         self._trips: dict = {}  # la lista de viajes (ver trips_open)
         self._people: dict = {}  # la lista de personas (ver people_open)
         self._filters: dict = {}  # la pantalla de filtros (ver controller/filters.py)
+        self._playask: dict = {}  # «¿Qué ver?» antes de abrir Fotos (ver _play_kind_ask)
         self._places: dict = {}   # sus lugares (buscar un lugar por nombre)
         self._faces: dict = {}   # las caras de la foto que se ve (ver controller/faces.py)
         self._return_to: tuple[str, dict] | None = None  # (actividad, la pantalla del menú desde la que se abrió)
@@ -605,7 +606,7 @@ class MenuMixin:
         espera a que aparezcan los Bluetooth; al vincular un celular, a que lea el QR o se escriba el código)."""
         if self._menu_mode.startswith("android"):
             return max(self._menu_timeout, 180.0)
-        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people", "faces", "facename", "filters", "places", "kinds") else self._menu_timeout
+        return max(self._menu_timeout, 60.0) if self._menu_mode in ("help", "sound", "radio", "sites", "games", "map", "dates", "search", "photomap", "trips", "people", "faces", "facename", "filters", "places", "kinds", "playkind") else self._menu_timeout
 
     async def _menu_autoclose(self) -> None:
         wait = self._menu_wait()
@@ -1021,6 +1022,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "kinds":
             await self._kinds_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "playkind":
+            await self._playkind_key(sub)
             return
         if sub in ("", "next", "toggle"):
             if self._menu_open:
@@ -2205,11 +2209,14 @@ class MenuMixin:
         """El modo de un filtro; si ya no filtra nada, solo qué se ve (toda la carpeta)."""
         return flt.kind if flt.empty else flt.mode()
 
-    async def _fotos_reopen(self, folder: str, mode: str, busy: str) -> None:
+    async def _fotos_reopen(self, folder: str, mode: str, busy: str, ask: bool = True) -> None:
         """Abre Fotos de nuevo con otro filtro (desde el selector de fechas o el de buscar). Si se eligió desde la
-        pantalla de filtros (un elector abierto desde ella), no abre nada: vuelve a ella con eso cambiado."""
+        pantalla de filtros (un elector abierto desde ella), no abre nada: vuelve a ella con eso cambiado. Antes
+        pregunta qué ver (solo fotos, fotos y videos o solo videos: _play_kind_ask), salvo con ask=False."""
         if self._filters.get("child") and self._menu_mode != "filters":
             await self._filters_child_done(mode)
+            return
+        if ask and await self._play_kind_ask(folder, mode, busy):
             return
         act = self.activities["fotos"]
         if self._menu_timer:
@@ -2221,6 +2228,86 @@ class MenuMixin:
         await self.overlay.busy(busy)
         self._macro_task = asyncio.create_task(
             self._menu_switch({"id": "fotos", "name": act.name, "folder": folder, "mode": mode}))
+
+    # ---------------------------------------------------------------- ¿qué ver? (antes de cualquier ▶ de Fotos)
+    async def _play_kind_ask(self, folder: str, mode: str, busy: str) -> bool:
+        """«¿Qué ver?»: solo fotos, fotos y videos o solo videos, con cuántas hay de cada una (sin texto buscado:
+        con texto no se cuentan, tardaría), la del modo marcada. Atrás vuelve a la pantalla de antes. False si no
+        hace falta preguntar (no es un modo de los que se filtran así, o hay de una sola clase: se abre directo)."""
+        P = activities_mod.photos
+        act = self.activities["fotos"]
+        flt = P.parse_filter(mode) or (P.Filter(mode) if mode in P.MODES else None)
+        if flt is None or not isinstance(act, activities_mod.PhotosActivity) or act.command:
+            return False
+        counts: tuple[int, int] | None = None
+        if not flt.q:
+            await self.overlay.busy("Contando…")
+            if flt.empty:
+                files = await asyncio.to_thread(act.mode_files, Path(folder), "mixed")
+            else:
+                files = await act.filter_files(Path(folder), flt.replace(kind="mixed"))
+            if files is not None:
+                v = sum(1 for f in files if P.is_video(f))
+                counts = (len(files) - v, v)
+                if not (counts[0] and counts[1]):
+                    return False   # de una sola clase (o nada: lo dice al abrir): no hay qué elegir
+        pn, vn = counts if counts else (None, None)
+        subs = {"photos": _plural(pn, act.unit) if counts else "",
+                "mixed": _count_text(pn, vn, act.unit) if counts else "",
+                "videos": _plural(vn, ("video", "videos")) if counts else ""}
+        items = [{"kind": "play", "path": folder, "icon": "media-playback-start", "enabled": True,
+                  "name": "▶ " + P.MODE_NAMES[m][:1].upper() + P.MODE_NAMES[m][1:], "sub": subs[m],
+                  "current": m == flt.kind, "playkind": m} for m in P.MODES]
+        self._playask = {"folder": folder, "mode": mode, "busy": busy, "prev": self._menu_mode}
+        self._menu_mode = "playkind"
+        sel = P.MODES.index(flt.kind) if flt.kind in P.MODES else 1
+        self._menu_items, self._menu_sel = items, sel
+        what = flt.replace(kind="mixed").name() if not flt.empty else "toda la carpeta"
+        await self.overlay.show(items, sel, title=f"Fotos · {what} · ¿Qué ver?", numbers=False,
+                                hint="▲ ▼ elegir · OK empezar · Atrás volver")
+        log.info("Menú: Fotos · ¿qué ver? (%s)", what)
+        self._menu_restart_timer()
+        return True
+
+    async def _playkind_key(self, sub: str) -> None:
+        pa = self._playask
+        items = self._menu_items
+        item = items[self._menu_sel] if 0 <= self._menu_sel < len(items) else {}
+        if sub in ("up", "previous", "prev", "down"):
+            self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
+            await self.overlay.select(self._menu_sel)
+            self._menu_restart_timer()
+        elif sub == "ok" and item.get("playkind"):
+            P = activities_mod.photos
+            kind = item["playkind"]
+            mode = kind if pa["mode"] in P.MODES else P.with_kind(pa["mode"], kind)
+            await asyncio.to_thread(self.activities["fotos"].set_last_kind, kind)   # (marcada la próxima vez)
+            self._menu_mode = pa["prev"]
+            await self._fotos_reopen(pa["folder"], mode, pa["busy"], ask=False)
+        elif sub == "close":
+            self._menu_mode = pa["prev"]   # (para que siga la presentación que estaba en pausa)
+            await self.menu_close()
+        elif sub in ("back", "left", "", "next", "toggle"):
+            await self._playkind_back()
+        else:
+            self._menu_restart_timer()
+
+    async def _playkind_back(self) -> None:
+        """Atrás en «¿Qué ver?»: la pantalla de donde se vino, como estaba."""
+        prev = self._playask["prev"]
+        self._menu_mode = prev
+        act = self.activities["fotos"]
+        if prev == "trips":
+            entries = await asyncio.to_thread(act.trip_list, self._trips["root"])
+            await self._trips_render(act, entries)
+            return
+        again = {"dates": self._dates_render, "search": self._search_render, "people": self._people_render,
+                 "photomap": self._pmap_render, "facename": self._facename_render, "faces": self._faces_render,
+                 "filters": self._filters_render}.get(prev)
+        if again is not None:
+            await again()
+        else:
+            await self.menu_close()
 
     # ---------------------------------------------------------------- los viajes
     async def trips_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,

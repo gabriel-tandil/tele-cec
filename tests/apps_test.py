@@ -4134,6 +4134,11 @@ echo '</mame>'
           "en orden: feh también la deja como viene (ya va en el orden elegido con 2)")
     check("--sort=filename" in pm.default_args(tmp / "mix"), "sin la lista: por nombre")
 
+    real_pka = ctl._play_kind_ask   # «¿Qué ver?» antes de abrir: se prueba aparte (ver «la pregunta ¿Qué ver?»)
+
+    async def no_ask(*_a):
+        return False
+    ctl._play_kind_ask = no_ask  # type: ignore[method-assign]
     print("Fotos: el orden (2) y «Por fecha»")
     pf_root = tmp / "porfecha"
     (pf_root / "2020" / "11").mkdir(parents=True)
@@ -5474,6 +5479,32 @@ echo '</mame>'
             await ov.hide()
             check(switched_p[-1] == "filter:kind=photos&q=perro&people=2&who=Persona+B",
                   f"«Ver las fotos de» es «esta persona», con lo demás igual: {switched_p[-1]}")
+            print("Fotos: la pregunta ¿Qué ver? antes de abrir")
+            ctl._play_kind_ask = real_pka  # type: ignore[method-assign]
+            n_pk = len(switched_p)
+            await ctl.people_open(root)
+            await ctl._fotos_reopen(str(root), "filter:people=1&who=Persona+A", "Abriendo…")
+            pk = [(it["name"], it["sub"]) for it in ov.items]
+            check(ctl._menu_mode == "playkind" and pk == [("▶ Solo fotos", "2 fotos"), ("▶ Fotos y videos", "2 fotos y 1 video"),
+                                                          ("▶ Solo videos", "1 video")]
+                  and ctl._menu_sel == 1 and "Persona A" in ov.title and len(switched_p) == n_pk,
+                  f"cualquier ▶ de Fotos pregunta qué ver, con cuántas hay: {pk} · {ov.title}")
+            await ctl.a_menu("back")
+            check(ctl._menu_mode == "people" and any(it.get("person") for it in ov.items) and len(switched_p) == n_pk,
+                  "Atrás: vuelve a la pantalla de antes, sin abrir nada")
+            await ctl._fotos_reopen(str(root), "filter:people=1&who=Persona+A", "Abriendo…")
+            await ctl.a_menu("up")
+            await ctl.a_menu("ok")
+            await asyncio.sleep(0)
+            await ov.hide()
+            check(switched_p[n_pk:] == ["filter:kind=photos&people=1&who=Persona+A"] and pd.last_kind() == "photos",
+                  f"OK abre con eso (y queda marcado para la próxima): {switched_p[n_pk:]}")
+            await ctl.people_open(root)
+            await ctl._fotos_reopen(str(root), "filter:people=2&who=Persona+B&kind=photos&q=x", "Buscando…")
+            check(ctl._menu_mode == "playkind" and ctl._menu_sel == 0 and ov.items[0]["sub"] == "",
+                  "con texto buscado no cuenta (tardaría), y marca la que venía")
+            await ctl.a_menu("back")
+            ctl._play_kind_ask = no_ask  # type: ignore[method-assign]
             now_path[0] = vid_f
             pd.paused = False  # type: ignore[misc]
             await ctl.faces_open(pd)
