@@ -5289,7 +5289,7 @@ echo '</mame>'
         names_f = [it["name"] for it in ov.items]
         check(ctl._menu_mode == "filters" and pd.paused and names_f[0].startswith("▶ Ver las más parecidas a «perro»")
               and "Texto: «perro»" in names_f and "Fechas: 2019" in names_f and "Personas: —" in names_f
-              and "Qué se ve: solo fotos" in names_f and names_f[-1] == "✕ Sacar todos los filtros",
+              and not any(n_.startswith("Qué se ve") for n_ in names_f) and names_f[-1] == "✕ Sacar todos los filtros",
               f"4 sobre la presentación: todo lo elegido, en una lista: {names_f}")
 
         def row_f(field):
@@ -5317,22 +5317,15 @@ echo '</mame>'
         flt_f = ctl._filters["base"]
         check(not flt_f.q and not flt_f.dated and flt_f.people == (1,) and ov.items[0]["name"].startswith("▶ Ver: "),
               f"Rojo saca el de la fila (el texto y las fechas): {flt_f} {ov.items[0]['name']}")
-        await go_row("kind")
+        await go_row("go")
         await ctl.a_menu("ok")
         kn = [it["name"] for it in ov.items]
-        check(ctl._menu_mode == "kinds" and kn == ["✓ Solo fotos", "Fotos y videos", "Solo videos"] and ctl._menu_sel == 0,
-              f"OK en «Qué se ve»: las tres, con la elegida marcada: {kn}")
-        await ctl.a_menu("down")
+        check(ctl._menu_mode == "kinds" and kn == ["✓ Solo fotos", "Fotos y videos", "Solo videos"] and ctl._menu_sel == 0
+              and "¿Qué ver?" in ov.title, f"▶ Ver pregunta qué ver (la de antes, marcada): {kn}")
         await ctl.a_menu("down")
         await ctl.a_menu("back")
-        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "photos", "Atrás ahí: vuelve sin cambiar")
-        await go_row("kind")
-        await ctl.a_menu("ok")
-        await ctl.a_menu("down")
-        await ctl.a_menu("ok")
-        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "mixed" and ctl._filters["base"].people == (1,)
-              and any(it["name"] == "Qué se ve: fotos y videos" for it in ov.items),
-              "elegir «Fotos y videos» vuelve a la pantalla de filtros con eso (y lo demás igual)")
+        check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "photos" and len(switched_p) == n_sw,
+              "Atrás ahí: vuelve a la lista sin abrir nada")
         await go_row("place")
         await ctl.a_menu("ok")
         check(ctl._menu_mode == "places" and ov.items[0].get("map"), f"OK en Lugar: el mapa y los lugares: {ov.items[:2]}")
@@ -5364,10 +5357,12 @@ echo '</mame>'
         await ctl.a_menu("ok")
         ctl._menu_sel = ctl._filters["sel"] = 0
         await ctl.a_menu("ok")
+        await ctl.a_menu("down")
+        await ctl.a_menu("ok")
         await asyncio.sleep(0)
         await ov.hide()
-        check(switched_p[n_sw:] == ["filter:kind=photos&date=2019&q=perro&people=1&who=Persona+A"],
-              f"▶ Ver: abre todo lo elegido junto: {switched_p[n_sw:]}")
+        check(switched_p[n_sw:] == ["filter:date=2019&q=perro&people=1&who=Persona+A"],
+              f"▶ Ver y «Fotos y videos»: abre todo lo elegido junto, con eso: {switched_p[n_sw:]}")
         check(ctl.cfg.action_for("fotos", parse_key("NUMBER4"))[0] == "fotos:search", "el 4 abre la pantalla de filtros")
 
         print("Fotos: las caras de esta foto (9)")
@@ -5393,9 +5388,10 @@ echo '</mame>'
             check(ov.image_lines[1].startswith("▸ 2") and drawn[-1] == ("foto", 2, 1), "◀ ▶ eligen otra cara")
             await ctl.a_menu("ok")
             names_n = [it["name"] for it in ov.items]
-            check(ctl._menu_mode == "facename" and names_n[0] == "▶ Ver las fotos de Persona B" and "Persona A" in names_n
-                  and "Otra persona…" in names_n and "No es nadie" in names_n and "Sacar el nombre" in names_n
-                  and ov.typing, f"OK: la lista para nombrarla: {names_n}")
+            check(ctl._menu_mode == "facename" and names_n[0] == "Persona A" and "Otra persona…" in names_n
+                  and names_n.index("No es Persona B") < names_n.index("No es nadie") < names_n.index("Sacar el nombre")
+                  < names_n.index("▶ Ver las fotos de Persona B") and ctl._menu_sel == 0 and ov.typing,
+                  f"OK en una cara con nombre: primero cambiarlo (por si está mal); ver sus fotos, abajo: {names_n}")
             await ctl.a_menu("pick:7")  # «p»
             names_n = [it["name"] for it in ov.items]
             check(ctl._faces["text"] == "p" and names_n[:2] == ["Persona A", "Persona B"] and "▏" in ov.title,
@@ -5457,6 +5453,22 @@ echo '</mame>'
             ctl._faces["sel"] = 1
             ctl._menu_mode = "faces"
             await ctl.a_menu("ok")
+            notb = next(i for i, it in enumerate(ov.items) if it["name"] == "No es Persona B")
+            for _ in range(notb):
+                await ctl.a_menu("down")
+            await ctl.a_menu("ok")   # «No es Persona B» sobre la que tiene ese nombre (estaba mal)
+            check(fdb.people_in(playa_f) == ["Persona A"] and ctl._faces["sel"] == 1
+                  and all(x[0] != 2 for x in fdb.suggest(ctl._faces["faces"][1]["id"])),
+                  f"«No es Fulano» en una cara con su nombre: se lo saca y no se lo vuelve a sugerir: {fdb.people_in(playa_f)}")
+            check(fdb.undo() == 1 and fdb.people_in(playa_f) == ["Persona A", "Persona B"]
+                  and not fdb._c().execute("SELECT 1 FROM noes").fetchone(), "«Deshacer» lo vuelve todo atrás de una vez")
+            ctl._faces["faces"] = cfaces_mod.FacesMenuMixin._faces_load(pd, playa_f, False)
+            ctl._faces["sel"] = 1
+            ctl._menu_mode = "faces"
+            await ctl.a_menu("ok")
+            see = next(i for i, it in enumerate(ov.items) if it.get("see"))
+            for _ in range(see):
+                await ctl.a_menu("down")
             await ctl.a_menu("ok")  # ▶ Ver las fotos de Persona B (con lo que se estaba mirando)
             await asyncio.sleep(0)
             await ov.hide()

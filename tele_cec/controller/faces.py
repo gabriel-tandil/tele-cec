@@ -188,11 +188,7 @@ class FacesMenuMixin:
             if not any(faces_mod.fold(p["name"]) == want for p in hits):
                 row(f"＋ Nueva persona: {_nice_name(text)}", "Crear esta persona y ponérselo a la cara", new=_nice_name(text))
         else:
-            if named:
-                row(f"▶ Ver las fotos de {face['name']}", "Con lo demás que se estaba mirando", see=True)
-                if fotos.faces.portraits().get(face["person"]) != face["id"]:
-                    row(f"Mostrar a {face['name']} con esta cara", "En la lista de personas y en el celular",
-                        portrait=True)
+            # (con nombre: primero cambiarlo, por si está mal; ver sus fotos va abajo)
             for pid, name, score in st.get("sugs") or []:
                 if pid == face["person"]:
                     continue
@@ -203,10 +199,18 @@ class FacesMenuMixin:
                 pid, name, _s = face["sug"]
                 row(f"No es {name}", "No se la vuelve a sugerir para esta cara", notthis=pid, pname=name)
             row("Otra persona…", "Escribí el nombre con los números (2 = a b c…) o el teclado", typing_hint=True)
+            if named:
+                row(f"No es {face['name']}", "Le saca el nombre y no se lo vuelve a sugerir para esta cara",
+                    notthis=face["person"], pname=face["name"])
         if face["name"] != faces_mod.IGNORE:
             row("No es nadie", "Una cara desconocida o que no es una cara", ignore=True)
         if face["name"]:
             row("Sacar el nombre", "Queda sin nombre", unname=True)
+        if named and not text:
+            row(f"▶ Ver las fotos de {face['name']}", "Con lo demás que se estaba mirando", see=True)
+            if fotos.faces.portraits().get(face["person"]) != face["id"]:
+                row(f"Mostrar a {face['name']} con esta cara", "En la lista de personas y en el celular",
+                    portrait=True)
         if fotos.faces.can_undo():
             row("Deshacer lo último", "Vuelve atrás el último nombre puesto (acá o en el celular)", undo=True)
         return items

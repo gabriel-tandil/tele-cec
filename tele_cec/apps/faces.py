@@ -553,14 +553,21 @@ class FaceDB:
             return self._set(face_ids, int(person)) if face_ids else 0
 
     def not_this(self, face_id: int, person: int) -> bool:
-        """Esa cara no es esa persona: no se la vuelve a sugerir (como «no es» del celular; se puede deshacer)."""
+        """Esa cara no es esa persona: no se la vuelve a sugerir (como «no es» del celular) y, si tenía puesto ese
+        nombre (estaba mal), queda sin nombre. Todo junto se deshace de una vez."""
         with self._lock:
             c = self._c()
-            if c.execute("SELECT 1 FROM noes WHERE cara = ? AND persona = ?", (int(face_id), int(person))).fetchone():
+            had = [b for b in self.snapshot([int(face_id)]) if b[1] == int(person)]
+            known = bool(c.execute("SELECT 1 FROM noes WHERE cara = ? AND persona = ?",
+                                   (int(face_id), int(person))).fetchone())
+            if known and not had:
                 return False
-            c.execute("INSERT INTO noes VALUES (?, ?)", (int(face_id), int(person)))
+            if had:
+                c.execute("UPDATE caras SET persona = NULL WHERE id = ?", (int(face_id),))
+            if not known:
+                c.execute("INSERT INTO noes VALUES (?, ?)", (int(face_id), int(person)))
             c.commit()
-            self.push_undo([], [(int(face_id), int(person))])
+            self.push_undo(had, [] if known else [(int(face_id), int(person))])
             self.changed()
             return True
 
