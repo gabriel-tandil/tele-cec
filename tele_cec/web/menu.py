@@ -255,7 +255,7 @@ class MenuWeb:
             files = await asyncio.to_thread(act.date_sort, files)  # de la más vieja (como en la TV, sin elegir con 2)
         videos = sum(1 for f in files if photos.is_video(f))
         from ..controller.menu import _count_text  # noqa: PLC0415
-        return {"what": flt.name(), "mode": flt.mode(), "total": len(files),
+        return {"what": flt.name(), "mode": flt.mode(), "total": len(files), "photos": len(files) - videos, "videos": videos,
                 "count": _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt),
                 "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in files[:PHOTO_PREVIEW]]}
 

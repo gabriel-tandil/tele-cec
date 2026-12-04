@@ -1100,6 +1100,10 @@ async def main() -> int:
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:q=perro"}))
             r = json.loads(body)
             check("Falta el buscador" in r.get("error", "") or "total" in r, f"con texto sin el buscador: lo dice: {r}")
+            _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:date=1900..2099"}))
+            r = json.loads(body)
+            check("error" in r or (r["photos"] + r["videos"] == r["total"]),
+                  f"lo encontrado dice cuántas fotos y cuántos videos (para preguntar qué ver en la TV): {r}")
             _, _, body = await http(port, "GET", "/api/fotos/mapa?" + up.urlencode({"path": "/etc"}))
             check("error" in json.loads(body), "mapa de una carpeta que no es de Fotos: no")
             _, _, body = await http(port, "GET", "/api/fotos/mapa?" + up.urlencode({"path": str(tmp_r), "z": "x"}))

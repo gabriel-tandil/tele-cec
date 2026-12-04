@@ -817,7 +817,8 @@ function sitesPage(app) {
 }
 
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
-// fechas y qué se ve (fotos y videos, solo fotos, solo videos). Lo encontrado en miniatura y «▶ Ver en la TV».
+// fechas y lugar. Lo encontrado en miniatura y «▶ Ver en la TV», que pregunta qué ver (solo fotos, fotos y videos o
+// solo videos), como en la TV.
 function filterPage(app, root, focus) {
   // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
   const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], match: 1, pq: "", near: null, lq: "", res: null, init: false});
@@ -998,18 +999,6 @@ function filterPage(app, root, focus) {
         const box = (a, b) => { const d = el("div", "dsel"); d.append(a, b); return d; };
         parts.push(el("div", "sect", "Desde"), box(m1, y1), el("div", "sect", "Hasta (si querés)"), box(m2, y2));
       }
-      // Qué se ve
-      const kinds = el("div", "seg");
-      [["mixed", "Fotos y videos"], ["photos", "Solo fotos"], ["videos", "Solo videos"]].forEach(([k, t]) => {
-        const b = el("button", st.kind === k ? "on" : "", t);
-        b.addEventListener("click", () => {
-          st.kind = k;
-          kinds.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-          sync();
-        });
-        kinds.appendChild(b);
-      });
-      parts.push(el("div", "sect", "Qué"), kinds);
       const go = el("button", "go", "Ver qué hay");
       go.style.flex = "1";
       go.addEventListener("click", () => { if (q) q.blur(); run(); });
@@ -1024,7 +1013,6 @@ function filterPage(app, root, focus) {
 
       const mode = (noPlace) => {  // (noPlace: sin el lugar, para el mapa)
         const p = new URLSearchParams();
-        if (st.kind !== "mixed") p.set("kind", st.kind);
         if (st.y1) {
           const ym = (y, m) => m ? `${y}-${m}` : `${y}`;
           p.set("date", st.y2 ? `${ym(st.y1, st.m1)}..${ym(st.y2, st.m2)}` : ym(st.y1, st.m1));
@@ -1072,7 +1060,22 @@ function filterPage(app, root, focus) {
         head.appendChild(tx);
         if (r.total) {
           const tv = el("button", "go", "▶ Ver en la TV");
-          tv.addEventListener("click", async () => { buzz(); const x = await openApp(app, {folder: root, mode: r.mode}); if (x.ok) back(); });
+          // Qué ver, al empezar (como en la TV): solo fotos, fotos y videos o solo videos
+          const n = (k, one, many) => `${k.toLocaleString("es-AR")} ${k === 1 ? one : many}`;
+          const play = (kind) => async () => {
+            const p = new URLSearchParams(r.mode.replace(/^filter:/, ""));
+            if (kind === "mixed") p.delete("kind"); else p.set("kind", kind);
+            const x = await openApp(app, {folder: root, mode: "filter:" + p.toString()});
+            if (x.ok) back();
+          };
+          tv.addEventListener("click", () => {
+            const opts = [];
+            if (r.photos) opts.push([`Solo fotos (${n(r.photos, "foto", "fotos")})`, play("photos")]);
+            if (r.photos && r.videos) opts.push([`Fotos y videos (${r.count})`, play("mixed")]);
+            if (r.videos) opts.push([`Solo videos (${n(r.videos, "video", "videos")})`, play("videos")]);
+            if (opts.length === 1) { buzz(); opts[0][1](); return; }   // (solo fotos o solo videos: no hay qué elegir)
+            optionsSheet("¿Qué ver en la TV?", r.what, opts);
+          });
           head.appendChild(tv);
         }
         const grid = el("div", "sgrid");
