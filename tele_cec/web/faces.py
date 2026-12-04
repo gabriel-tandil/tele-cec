@@ -200,19 +200,41 @@ def _draw(lab: FaceLabeler, face: int, kind: str, path: str, box: tuple, with_bo
     return out.getvalue()
 
 
+OLD_FRAMES = (0.1, 0.3, 0.5, 0.7, 0.9)   # los videos indexados en la notebook con cinco cuadros
+
+
+def video_fracs(names: list[str]) -> tuple[float, ...]:
+    """En qué parte del video está cada cuadro, según los cuadros que tiene en la base (<video>__N.jpg): con más de
+    tres, los cinco de la notebook (10, 30, 50, 70 y 90 %); si no, los del indexador (15, 50 y 85 %)."""
+    from ..apps import photoindex_worker as w  # noqa: PLC0415
+    ns = [frame_number(x) for x in names]
+    return OLD_FRAMES if max(ns, default=0) > len(w.FRAMES) else w.FRAMES
+
+
+def frame_number(rel: str) -> int:
+    try:
+        return int(rel.rsplit("__", 1)[1].split(".")[0])
+    except (IndexError, ValueError):
+        return 0
+
+
 def _video_frame(lab: FaceLabeler, face: int, path: str):
-    """El cuadro N del video (como los saca el indexador: al 15, 50 u 85 %, a 448 px)."""
+    """El cuadro N del video, como lo sacó quien lo indexó (ver video_fracs), a 448 px."""
     import subprocess  # noqa: PLC0415
     from PIL import Image  # noqa: PLC0415
     from ..apps import photoindex_worker as w  # noqa: PLC0415
     with lab.db._lock:
-        row = lab.db._c().execute("SELECT a.rel FROM caras c JOIN archivos a ON a.id = c.archivo WHERE c.id = ?",
-                                  (face,)).fetchone()
-    try:
-        n = int(row[0].rsplit("__", 1)[1].split(".")[0]) if row else 0
-    except (IndexError, ValueError):
-        n = 0
-    if not 1 <= n <= len(w.FRAMES):
+        c = lab.db._c()
+        row = c.execute("SELECT a.rel FROM caras c JOIN archivos a ON a.id = c.archivo WHERE c.id = ?",
+                        (face,)).fetchone()
+        if not row:
+            return None
+        video = row[0].rsplit("__", 1)[0]
+        names = [x[0] for x in c.execute("SELECT rel FROM archivos WHERE tipo = 'video' AND rel > ? AND rel < ?",
+                                         (video + "__", video + "__:"))]
+    fracs = video_fracs(names)
+    n = frame_number(row[0])
+    if not 1 <= n <= len(fracs):
         return None
     try:
         dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
@@ -222,8 +244,8 @@ def _video_frame(lab: FaceLabeler, face: int, path: str):
     if dur <= 0:
         return None
     fix: list[str] = []
-    data = w._frame(path, dur * w.FRAMES[n - 1], fix)
+    data = w._frame(path, dur * fracs[n - 1], fix)
     if not data:
         fix = w._color_fix(path)
-        data = w._frame(path, dur * w.FRAMES[n - 1], fix) if fix else b""
+        data = w._frame(path, dur * fracs[n - 1], fix) if fix else b""
     return Image.open(io.BytesIO(data)).convert("RGB") if data else None

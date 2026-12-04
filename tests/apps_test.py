@@ -5784,6 +5784,10 @@ echo '</mame>'
 
         class FakeCtlF:
             activities = {"fotos": pd}
+        check(fw_mod.video_fracs(["v.mp4__1.jpg", "v.mp4__2.jpg", "v.mp4__3.jpg"]) == (0.15, 0.5, 0.85)
+              and fw_mod.video_fracs(["v.mp4__1.jpg", "v.mp4__4.jpg"]) == (0.1, 0.3, 0.5, 0.7, 0.9)
+              and fw_mod.frame_number("a__b.mp4__5.jpg") == 5 and fw_mod.frame_number("raro") == 0,
+              "el cuadro de cada cara: con cinco cuadros (los de la notebook) al 10, 30, 50, 70 y 90 %; con tres, al 15, 50 y 85 %")
         fw = fw_mod.FacesWeb(FakeCtlF())  # type: ignore[arg-type]
         st_, body_, ct_, _h = await fw.get("/api/caras/personas", {})
         check(st_ == 200 and json.loads(body_)[0][1] == "Persona A" and fdb.touched > 0,
