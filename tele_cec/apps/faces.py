@@ -140,6 +140,7 @@ class FaceDB:
         self.dir = Path(os.path.expanduser(str(folder or DEFAULT_DIR)))
         self.root = str(root).rstrip("/") or "/"
         self._lock = threading.RLock()
+        self.alone_s: float | None = None   # cuánto tardó lo de «sin nadie más» la última vez (para el registro)
         self._conn: sqlite3.Connection | None = None
         self._people: tuple | None = None      # (sello, lista) de people()
         self._named: tuple | None = None       # (sello, ids, archivos, personas, vectores, cortes) para suggest
@@ -397,7 +398,9 @@ class FaceDB:
                 if not out:
                     return set()
             if alone and out:
+                t0 = time.monotonic()
                 out -= self._files_with_others(c, cuts, ok_faces)
+                self.alone_s = time.monotonic() - t0  # (para el registro de los filtros, ver photos.filter_files)
         return out or set()
 
     def _files_with_others(self, c: sqlite3.Connection, ids: Any, ok_faces: set[int]) -> set[str]:

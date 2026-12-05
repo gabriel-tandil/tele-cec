@@ -739,18 +739,42 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         texto, las más parecidas de las que pasan lo demás; sin texto, en el orden de la primera condición. None si
         el buscador no anda."""
         lists: list[list[str]] = []
+        # Cuánto tarda cada paso, al registro (para ver si conviene achicar con lo rápido antes de lo lento: ver
+        # PENDIENTES.md). Cada filtro hoy recorre toda la carpeta; solo el texto busca entre lo que pasó lo demás.
+        took: list[str] = []
+        t_all = time.monotonic()
+
+        async def step(name: str, fn, *args) -> None:
+            t0 = time.monotonic()
+            got = await asyncio.to_thread(fn, folder, *args)
+            lists.append(got)
+            took.append(f"{name} {time.monotonic() - t0:.2f} s ({len(got)})")
         if flt.people:
-            lists.append(await asyncio.to_thread(self.people_files, folder, flt.people, flt.levels(), flt.alone))
+            fdb = getattr(self, "faces", None)
+            if fdb is not None:
+                fdb.alone_s = None
+            await step("personas", self.people_files, flt.people, flt.levels(), flt.alone)
+            alone_s = getattr(fdb, "alone_s", None)
+            if flt.alone and isinstance(alone_s, float):
+                took[-1] += f" [sin nadie más {alone_s:.2f} s]"
         if flt.days:
-            lists.append(await asyncio.to_thread(self.day_files, folder, *flt.days))
+            await step("viaje", self.day_files, *flt.days)
         if flt.dated:
             assert flt.start and flt.end
-            lists.append(await asyncio.to_thread(self.date_files, folder, flt.start, flt.end))
+            await step("fechas", self.date_files, flt.start, flt.end)
         if flt.near:
-            lists.append(await asyncio.to_thread(self.place_files, folder, flt.near))
+            await step("lugar", self.place_files, flt.near)
+        t0 = time.monotonic()
         allowed = None
         for lst in lists[1:] if not flt.q else lists:
             allowed = set(lst) if allowed is None else allowed & set(lst)
+        if len(lists) > 1:
+            took.append(f"cruzar {time.monotonic() - t0:.2f} s")
+
+        def report(n: int | None) -> None:
+            if len(took) > 1 or flt.q:
+                log.info("Filtro: %s · total %.2f s (%s)", " · ".join(took), time.monotonic() - t_all,
+                         "sin buscador" if n is None else f"quedan {n}")
         if flt.q:
             kind = flt.kind
             exts = self.exts
@@ -761,12 +785,18 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 if kind == "photos":
                     return os.path.splitext(path)[1].lower() in exts
                 return kind != "videos" or is_video(path)
-            return await self.search_files(folder, flt.q, None if allowed is None and kind == "mixed" else keep,
-                                           only=allowed)
+            t0 = time.monotonic()
+            found = await self.search_files(folder, flt.q, None if allowed is None and kind == "mixed" else keep,
+                                            only=allowed)
+            took.append(f"texto {time.monotonic() - t0:.2f} s" + (f" (entre {len(allowed)})" if allowed is not None else ""))
+            report(None if found is None else len(found))
+            return found
         files = lists[0] if lists else []
         if allowed is not None:
             files = [f for f in files if f in allowed]
-        return self.only_kind(files, flt.kind)
+        files = self.only_kind(files, flt.kind)
+        report(len(files))
+        return files
 
     def trip_list(self, folder: Path) -> list[dict[str, Any]]:
         """Los viajes (ver trips.py), del más nuevo al más viejo: [{"trip": Trip, "photos": n, "videos": n}] con
