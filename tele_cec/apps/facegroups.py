@@ -29,6 +29,8 @@ from pathlib import Path
 log = logging.getLogger("actividades")
 
 IGNORE = "(ignorar)"   # (como en faces.py)
+NOT_FACE = "(no es una cara)"
+SPECIAL = (IGNORE, NOT_FACE)
 
 THRESHOLD = 0.487
 NEIGHBORS = 40
@@ -151,7 +153,7 @@ def per_person(folder: Path) -> int:
     c = _connect(folder)
     try:
         named = c.execute("SELECT c.id, c.archivo, c.persona, c.vector FROM caras c JOIN personas p ON p.id = c.persona "
-                          "WHERE p.nombre != ?", (IGNORE,)).fetchall()
+                          "WHERE p.nombre NOT IN (?, ?)", SPECIAL).fetchall()
         unnamed = c.execute("SELECT id, archivo, vector FROM caras WHERE persona IS NULL").fetchall()
     finally:
         c.close()
@@ -199,7 +201,7 @@ def order(folder: Path) -> int:
         rows = c.execute("SELECT g.grupo, c.vector FROM grupos g JOIN caras c ON c.id = g.cara "
                          "WHERE c.persona IS NULL").fetchall()
         named = c.execute("SELECT c.persona, c.vector FROM caras c JOIN personas p ON p.id = c.persona "
-                          "WHERE p.nombre != ? ORDER BY c.persona", (IGNORE,)).fetchall()
+                          "WHERE p.nombre NOT IN (?, ?) ORDER BY c.persona", SPECIAL).fetchall()
     finally:
         c.close()
     gr = np.zeros(0, np.int64)
@@ -236,8 +238,8 @@ def review(folder: Path) -> int:
     c = _connect(folder)
     try:
         r = c.execute("SELECT c.id, p.nombre, a.id, a.tipo, a.rel, c.x1, c.y1, c.x2, c.y2, c.puntaje, c.vector FROM caras c "
-                      "JOIN personas p ON p.id = c.persona JOIN archivos a ON a.id = c.archivo WHERE p.nombre != ? "
-                      "ORDER BY a.rel", (IGNORE,)).fetchall()
+                      "JOIN personas p ON p.id = c.persona JOIN archivos a ON a.id = c.archivo WHERE p.nombre NOT IN (?, ?) "
+                      "ORDER BY a.rel", SPECIAL).fetchall()
         groups_of = dict(c.execute("SELECT cara, grupo FROM grupos"))
     finally:
         c.close()

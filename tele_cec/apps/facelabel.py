@@ -17,7 +17,7 @@ import json
 import os
 from typing import Any
 
-from .faces import IGNORE, FaceDB
+from .faces import NOT_FACE, SPECIAL, FaceDB
 
 PAGE = 15          # grupos por página
 SAMPLE = 40        # caras que se muestran de cada grupo (repartidas)
@@ -63,7 +63,7 @@ class FaceLabeler:
     def _named(self):
         """(vectores, personas, archivos, ids, {persona: nombre}) de las caras con nombre (sin «(ignorar)»)."""
         ids, arch, per, vec, _cuts = self.db._named_vectors()
-        names = dict(self._c().execute("SELECT id, nombre FROM personas WHERE nombre != ?", (IGNORE,)).fetchall())
+        names = dict(self._c().execute("SELECT id, nombre FROM personas WHERE nombre NOT IN (?, ?)", SPECIAL).fetchall())
         return vec, per, arch, ids, {int(p): names[int(p)] for p in set(per.tolist()) if int(p) in names}
 
     def _order_faces(self, rows: list, mode: str) -> list[int]:
@@ -288,7 +288,7 @@ class FaceLabeler:
             if not x:
                 return {"error": "Esa cara ya no está"}
             who = [y[0] for y in c.execute("SELECT DISTINCT p.nombre FROM caras c JOIN personas p ON p.id = c.persona "
-                                           "WHERE c.archivo = ? AND p.nombre != ? ORDER BY 1", (x[0], IGNORE))]
+                                           "WHERE c.archivo = ? AND p.nombre NOT IN (?, ?) ORDER BY 1", (x[0], *SPECIAL))]
             sug = self.suggested(i, x[0], x[3]) if with_sug else None
         return {"rel": x[2].rsplit("__", 1)[0] if x[1] == "video" else x[2], "video": x[1] == "video", "quienes": who,
                 "nombre": x[3], "sug": sug}
@@ -439,7 +439,7 @@ class FaceLabeler:
             i = int(d["i"])
             x = c.execute("SELECT c.persona, p.nombre FROM caras c JOIN personas p ON p.id = c.persona WHERE c.id = ?",
                           (i,)).fetchone()
-            if not x or x[1] == IGNORE:
+            if not x or x[1] in SPECIAL:
                 raise ValueError("esa cara no tiene nombre")
             known = c.execute("SELECT 1 FROM noes WHERE cara = ? AND persona = ?", (i, x[0])).fetchone()
             self.db.push_undo(self.db.snapshot([i]), [] if known else [(i, x[0])])

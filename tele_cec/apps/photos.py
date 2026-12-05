@@ -124,6 +124,13 @@ class Filter:
     who: str = ""                         # sus nombres, para mostrarlo («Persona A y Persona B»)
     match: int = faces.MATCH_DEFAULT      # qué caras cuentan: solo las confirmadas, o también las parecidas (ver faces)
     alone: bool = False                   # y nadie más: ninguna otra cara, ni desconocida (ver faces.files_with)
+    matches: tuple[int, ...] = ()         # qué caras cuentan, una por persona (si difieren; si no, vale match)
+
+    def levels(self) -> list[int]:
+        """Qué caras cuentan de cada persona, en el orden de people (matches, o match para todas)."""
+        if len(self.matches) == len(self.people) and self.people:
+            return list(self.matches)
+        return [self.match] * len(self.people)
 
     @property
     def empty(self) -> bool:
@@ -163,13 +170,18 @@ class Filter:
             parts["people"] = ",".join(str(p) for p in self.people)
             if self.who:
                 parts["who"] = self.who
-            if self.match != faces.MATCH_DEFAULT:
-                parts["match"] = str(self.match)
+            lv = self.levels()
+            if len(set(lv)) > 1:
+                parts["levels"] = ",".join(str(x) for x in lv)
+            elif lv[0] != faces.MATCH_DEFAULT:
+                parts["match"] = str(lv[0])
             if self.alone:
                 parts["alone"] = "1"
         return f"{FILTER}:" + urllib.parse.urlencode(parts)
 
     def replace(self, **kw: Any) -> Filter:
+        if "people" in kw and "matches" not in kw:   # otras personas: los niveles de las de antes no valen
+            kw["matches"] = ()
         return dataclasses.replace(self, **kw)
 
     def parts_text(self, kind: bool = True) -> list[str]:
@@ -177,7 +189,9 @@ class Filter:
         out = [f"«{self.q}»"] if self.q else []
         if self.people:
             who = self.who or (f"{len(self.people)} personas" if len(self.people) > 1 else "una persona")
-            short = faces.MATCH_SHORT[self.match] if 0 <= self.match < len(faces.MATCH_SHORT) else ""
+            lv = self.levels()
+            # (con niveles distintos, who ya los dice al lado de cada nombre: ver people_filter)
+            short = "" if len(set(lv)) > 1 else (faces.MATCH_SHORT[lv[0]] if 0 <= lv[0] < len(faces.MATCH_SHORT) else "")
             if self.alone:
                 short = f"{short}, {faces.ALONE_SHORT}" if short else faces.ALONE_SHORT
             out.append(f"{who} ({short})" if short else who)
@@ -257,6 +271,14 @@ def parse_filter(mode: str | None) -> Filter | None:
             if not (m_.isdigit() and int(m_) < len(faces.MATCH_CUTS)):
                 return None
             match = int(m_)
+        matches: tuple[int, ...] = ()
+        if people and qs.get("levels"):
+            lv_ = qs["levels"][0].split(",")
+            if len(lv_) != len(people) or not all(x.isdigit() and int(x) < len(faces.MATCH_CUTS) for x in lv_):
+                return None
+            matches = tuple(int(x) for x in lv_)
+            if len(set(matches)) == 1:
+                match, matches = matches[0], ()
         alone = False
         if people and qs.get("alone"):
             if qs["alone"][0] not in ("0", "1"):
@@ -265,7 +287,7 @@ def parse_filter(mode: str | None) -> Filter | None:
         if kind not in MODES or (dates is None and not q and near is None and days is None and not people):
             return None
         return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where, days=days, trip=trip,
-                      people=people, who=who, match=match, alone=alone)
+                      people=people, who=who, match=match, alone=alone, matches=matches)
     m = re.fullmatch(DATE + r":([0-9.\-]+)(?::(photos|mixed|videos))?", mode)
     if m:
         dates = _parse_dates(m.group(1))
@@ -274,6 +296,20 @@ def parse_filter(mode: str | None) -> Filter | None:
     if m and m.group(2).strip():
         return Filter(m.group(1), q=" ".join(m.group(2).split())[:200])
     return None
+
+
+def people_filter(base: Filter, people: list[tuple[int, str, int]], alone: bool = False) -> Filter:
+    """El filtro `base` con esas personas: [(id, nombre, qué caras cuentan)]. Con el mismo nivel para todas queda en
+    match («Persona A y Persona B (solo ✓)»); si difieren, en matches, y cada nombre lleva el suyo al lado
+    («Persona A (solo ✓) y Persona B»)."""
+    ids = tuple(p[0] for p in people)
+    levels = [p[2] for p in people]
+    if len(set(levels)) <= 1:
+        return base.replace(people=ids, who=faces.people_text([p[1] for p in people]),
+                            match=levels[0] if levels else faces.MATCH_DEFAULT, matches=(), alone=alone)
+    names = [f"{n} ({faces.MATCH_SHORT[m]})" if faces.MATCH_SHORT[m] else n for _i, n, m in people]
+    return base.replace(people=ids, who=faces.people_text(names), match=faces.MATCH_DEFAULT,
+                        matches=tuple(levels), alone=alone)
 
 
 def date_mode(start: YM, end: YM | None = None, kind: str = "mixed", q: str = "") -> str:
@@ -704,7 +740,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         el buscador no anda."""
         lists: list[list[str]] = []
         if flt.people:
-            lists.append(await asyncio.to_thread(self.people_files, folder, flt.people, flt.match, flt.alone))
+            lists.append(await asyncio.to_thread(self.people_files, folder, flt.people, flt.levels(), flt.alone))
         if flt.days:
             lists.append(await asyncio.to_thread(self.day_files, folder, *flt.days))
         if flt.dated:
@@ -815,10 +851,10 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         """Si se puede filtrar por personas (está la base de caras y no se apagó con [apps.fotos] faces = false)."""
         return bool(self.cfg.get("faces", True)) and self.faces.available()
 
-    def people_files(self, folder: Path, people: tuple[int, ...], match: int = faces.MATCH_DEFAULT,
+    def people_files(self, folder: Path, people: tuple[int, ...], match: int | list[int] = faces.MATCH_DEFAULT,
                      alone: bool = False) -> list[str]:
-        """Las de la lista de esa carpeta donde están todas esas personas (match: qué caras cuentan, ver faces;
-        alone: y ninguna otra cara)."""
+        """Las de la lista de esa carpeta donde están todas esas personas (match: qué caras cuentan, una para todas o
+        una por persona, ver faces; alone: y ninguna otra cara)."""
         files = self.mode_files(folder, "mixed")
         have = self.faces.files_with(people, match, alone) if self.faces_on() else set()
         return [f for f in files if f in have]

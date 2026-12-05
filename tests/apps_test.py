@@ -4583,9 +4583,21 @@ echo '</mame>'
     check([dos_f in fdb.files_with([1], m_, alone=True) for m_ in range(4)] == [False, True, True, True]
           and dos_f not in fdb.files_with([2], 3, alone=True),
           "sin nadie más: una cara sin nombre que se le parece cuenta como ella (según cuáles caras cuentan)")
+    check(fdb.files_with([1, 2], [2, 3]) == fdb.files_with([1, 2], 3) and dos_f in fdb.files_with([1], [1])
+          and dos_f not in fdb.files_with([1], [0], alone=True) and fdb.files_with([1, 2], [0]) == fdb.files_with([1, 2]),
+          "un nivel por persona (si no coinciden con las personas, el de siempre)")
+    fdb.not_face([unk2])
+    check(dos_f in fdb.files_with([1], 0, alone=True) and [p_["name"] for p_ in fdb.people()] == ["Persona A", "Persona B"]
+          and fdb.people_in(dos_f) == ["Persona A"] and faces_mod.face_text(faces_mod.NOT_FACE) == "",
+          "«No es una cara» no cuenta como otra cara (ni es una persona)")
+    fdb.ignore([unk2])
+    check(dos_f not in fdb.files_with([1], 3, alone=True), "«No es nadie» sí cuenta como otra cara")
+    fdb.undo()
+    check(dos_f in fdb.files_with([1], 0, alone=True), "deshacer vuelve a «No es una cara»")
     fc_.execute("DELETE FROM caras WHERE archivo = 7")
     fc_.execute("DELETE FROM archivos WHERE id = 7")
     fc_.commit()
+    fdb._undo.clear()   # (lo de esta foto de prueba ya no se deshace)
     (fdir / "por_persona.npz").unlink()
     fm_ = photos_mod.Filter(people=(1,), who="Persona A", match=3)
     check(photos_mod.parse_filter(fm_.mode()) == fm_ and "match=3" in fm_.mode()
@@ -4599,6 +4611,15 @@ echo '</mame>'
           and photos_mod.parse_filter("filter:people=1&alone=2") is None
           and photos_mod.parse_filter("filter:q=x&alone=1") == photos_mod.Filter(q="x"),
           f"el filtro guarda «sin nadie más»: {fs_.mode()} · {fs_.name()}")
+    fl_ = photos_mod.parse_filter("filter:people=1,2&levels=0,3")
+    check(fl_ is not None and fl_.matches == (0, 3) and fl_.levels() == [0, 3]
+          and photos_mod.parse_filter("filter:people=1,2&levels=3,3") == photos_mod.Filter(people=(1, 2), match=3)
+          and photos_mod.parse_filter("filter:people=1,2&levels=0") is None
+          and photos_mod.parse_filter("filter:people=1,2&levels=0,9") is None
+          and fl_.replace(people=(4, 5)).levels() == [1, 1] and fl_.replace(people=(4, 5)).matches == ()
+          and photos_mod.people_filter(photos_mod.Filter(), [(1, "Persona A", 0), (2, "Persona B", 0)]).name()
+          == "Persona A y Persona B (solo ✓)",
+          f"un nivel por persona en el filtro (levels=, solo si difieren): {fl_}")
     fa = fdb.faces_of(playa_f)[0]
     sug_a = fdb.suggest(fa["id"])
     check(sug_a[0][1] == "Persona A" and sug_a[0][2] > sug_a[1][2] + 0.3,
@@ -5307,19 +5328,18 @@ echo '</mame>'
         ctl._menu_items, ctl._menu_sel, ctl._picker_all = rows, rows.index(prow), rows
         await ctl.a_menu("ok")
         ov = ctl.overlay
-        check(ctl._menu_mode == "people" and [it["name"] for it in ov.items] == ["Persona A", "Persona B"]
+        check(ctl._menu_mode == "people" and [it["name"] for it in ov.items] == ["Sin nadie más: no", "Persona A", "Persona B"]
               and ov.hint.startswith("2–9 buscar un nombre")
-              and ov.items[0]["sub"] == "4 fotos y videos" and "Amarillo marcar" in ov.hint and ctl._menu_sel == 0,
-              f"la lista de personas: {ov.items}")
+              and ov.items[1]["sub"] == "4 fotos y videos" and "Amarillo marcar" in ov.hint and ctl._menu_sel == 1,
+              f"la lista de personas («Sin nadie más» arriba, resaltada la primera persona): {ov.items}")
         await ctl.a_menu("ok")
-        check(ctl._people.get("matchask") and len(ov.items) == 5 and ov.items[1]["name"].startswith("✓ ")
-              and ov.items[4]["name"] == "Sin nadie más: no"
+        check(ctl._people.get("matchask") and len(ov.items) == 4 and ov.items[1]["name"].startswith("✓ ")
               and ctl._menu_sel == 1 and "Persona A · ¿Cuáles fotos?" in ov.title and not switched_p
-              and all(it["icon"].endswith("retratos/5.jpg") for it in ov.items),
+              and "ver sus fotos" in ov.hint and all(it["icon"].endswith("retratos/5.jpg") for it in ov.items),
               f"OK en una persona: antes, cuáles fotos (la de siempre marcada): {ov.title} {[it['name'] for it in ov.items]}")
         await ctl.a_menu("back")
-        check(not ctl._people.get("matchask") and ctl._menu_mode == "people" and ctl._menu_sel == 0
-              and ov.items[0]["name"] == "Persona A", "Atrás vuelve a la lista, en la misma persona")
+        check(not ctl._people.get("matchask") and ctl._menu_mode == "people" and ctl._menu_sel == 1
+              and ov.items[1]["name"] == "Persona A", "Atrás vuelve a la lista, en la misma persona")
         await ctl.a_menu("ok")
         await ctl.a_menu("down")
         await ctl.a_menu("down")
@@ -5327,28 +5347,42 @@ echo '</mame>'
         await asyncio.sleep(0)
         await ov.hide()
         await ctl.people_open(root)
-        await ctl.a_menu("options")
+        await ctl.a_menu("options")   # amarillo: antes de marcarla, cuáles fotos de esa persona
+        check(ctl._people.get("matchask") == {"id": 1, "then": "mark"} and "Persona A · ¿Cuáles fotos?" in ov.title
+              and "OK marcarla" in ov.hint, f"el amarillo pregunta cuáles fotos de esa persona: {ov.title} · {ov.hint}")
+        await ctl.a_menu("down")
+        await ctl.a_menu("ok")        # Persona A: también «?»
+        check(not ctl._people.get("matchask") and ov.items[1]["name"] == "✓ Persona A" and ctl._menu_sel == 1
+              and ov.items[1]["sub"] == "4 fotos y videos · también «?»" and not switched_p[1:],
+              f"queda marcada, con su nivel abajo (sin abrir nada): {ov.items[1]}")
         await ctl.a_menu("down")
         await ctl.a_menu("options")
+        await ctl.a_menu("up")
+        await ctl.a_menu("ok")        # Persona B: solo ✓
         check(all("retratos/" in it["icon"] for it in ov.items if it.get("person")), f"cada persona con su cara: {[it['icon'] for it in ov.items]}")
         check([it["name"] for it in ov.items if it.get("person")] == ["✓ Persona A", "✓ Persona B"]
-              and "marcadas: Persona A y Persona B" in ov.title
-              and "donde están juntas" in ov.hint, f"el amarillo marca varias: {ov.title}")
+              and ov.items[2]["sub"].endswith("· solo ✓") and "marcadas: Persona A y Persona B" in ov.title
+              and "donde están juntas" in ov.hint, f"el amarillo marca varias, cada una con su nivel: {ov.title}")
         await ctl.a_menu("pick:9")
         check(ov.items[0]["kind"] == "empty" and "wxyz" in ov.title, f"2–9 buscan un nombre (T9): {ov.title}")
         await ctl.a_menu("pick:0")
         await ctl.a_menu("pick:7")
-        check(len(ov.items) == 2 and ctl._people["t9"] == "7", "0 borra la última letra")
+        check(len(ov.items) == 2 and ctl._people["t9"] == "7", "0 borra la última letra (y con letras, sin «Sin nadie más»)")
+        await ctl.a_menu("ok")   # con marcadas: directo, cada una con lo suyo
+        await asyncio.sleep(0)
+        both_p = photos_mod.people_filter(photos_mod.Filter(), [(1, "Persona A", 2), (2, "Persona B", 0)])
+        check(len(switched_p) == 2 and switched_p[1] == both_p.mode() and "levels=2%2C0" in both_p.mode()
+              and both_p.name() == "Persona A (también «?») y Persona B (solo ✓)",
+              f"OK con varias marcadas abre directo, con el nivel de cada una: {switched_p[1:]} · {both_p.name()}")
+        await ov.hide()
+        await ctl.people_open(root)
+        await ctl.a_menu("up")
+        await ctl.a_menu("ok")   # «Sin nadie más»: se prende, sin abrir, y queda en esa fila
+        check(ov.items[0]["name"] == "✓ Sin nadie más: sí" and ctl._menu_sel == 0 and "sin nadie más" in ov.title
+              and not ctl._people.get("matchask") and len(switched_p) == 2,
+              f"«Sin nadie más» en la lista de personas, OK lo prende: {ov.title} {ov.items[0]}")
+        await ctl.a_menu("down")
         await ctl.a_menu("ok")
-        check("Persona A y Persona B · ¿Cuáles fotos?" in ov.title, f"cuáles, de las dos: {ov.title}")
-        for _ in range(3):
-            await ctl.a_menu("down")
-        await ctl.a_menu("ok")   # «Sin nadie más»: se prende, y queda en la misma fila
-        check(ctl._people.get("matchask") and ov.items[4]["name"] == "✓ Sin nadie más: sí" and ctl._menu_sel == 4
-              and "sin nadie más" in ov.title and not ctl._people["base"].alone,
-              f"OK en «Sin nadie más» lo prende sin abrir: {ov.title} {ov.items[4]}")
-        for _ in range(3):
-            await ctl.a_menu("up")
         await ctl.a_menu("ok")
         await asyncio.sleep(0)
         await ov.hide()
@@ -5366,14 +5400,14 @@ echo '</mame>'
         await ov.hide()
         pd.mode, pd.paused = photos_mod.Filter("photos", q="perro", people=(1, 2), who="Persona A y Persona B").mode(), False  # type: ignore[misc]
         await ctl.people_open(root, fotos=pd)
-        check(ov.items[0].get("clear") and ov.items[1]["name"] == "✓ Persona A"
+        check(ov.items[0].get("clear") and ov.items[2]["name"] == "✓ Persona A"
               and ctl._menu_sel == 0,
               f"sobre unas personas: «✕ Sin personas» y ellas ya marcadas: {ov.items[:2]}")
         await ctl.a_menu("ok")
         await asyncio.sleep(0)
         await ov.hide()
-        check(switched_p == [photos_mod.Filter(people=(1,), who="Persona A", match=3).mode(),
-                             "filter:people=1%2C2&who=Persona+A+y+Persona+B&alone=1",
+        check(switched_p == [photos_mod.Filter(people=(1,), who="Persona A", match=3).mode(), both_p.mode(),
+                             photos_mod.Filter(people=(1,), who="Persona A", alone=True).mode(),
                              "filter:kind=photos&date=2019&q=perro&people=2&who=Persona+B",
                              "filter:kind=photos&q=perro"],
               f"OK abre las personas; sobre otro filtro lo deja; ✕ las saca: {switched_p}")
@@ -5525,6 +5559,17 @@ echo '</mame>'
             await ctl.a_menu("ok")
             check(fdb.people_in(playa_f) == ["Persona A", "Persona B"] and "Se deshizo" in ov.status_text,
                   "«Deshacer lo último» lo vuelve atrás")
+            await ctl.a_menu("ok")
+            nf_at = next(i for i, it in enumerate(ov.items) if it.get("notface"))
+            check(ov.items[nf_at]["name"] == "No es una cara" and any(it.get("ignore") for it in ov.items),
+                  f"«No es una cara», aparte de «No es nadie»: {[it['name'] for it in ov.items]}")
+            for _ in range(nf_at):
+                await ctl.a_menu("down")
+            await ctl.a_menu("ok")
+            check(ov.image_lines[1] == "▸ 2 · no es una cara" and "no es una cara" in ov.status_text
+                  and fdb.people_in(playa_f) == ["Persona A"],
+                  f"…y se sigue viendo en la foto, así: {ov.image_lines} · {ov.status_text}")
+            check(fdb.undo() == 1 and fdb.people_in(playa_f) == ["Persona A", "Persona B"], "(deshecho)")
             await ctl.a_menu("ok")
             for ch in "xy":
                 await ctl.menu_char(ch)

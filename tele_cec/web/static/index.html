@@ -93,6 +93,7 @@
     border-radius: 6px; background: rgba(0,0,0,0.6); color: #fff; }
   .shead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 12px 6px 0; }
   .shead .sub { color: var(--muted); font-size: 14px; }
+  .shead .sub div { white-space: normal; overflow: visible; text-overflow: clip; }   /* qué se ve: entero, en renglones */
   .mapbox { position: relative; margin: 6px 2px 0; border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.06); }
   .mapbox img { display: block; width: 100%; height: auto; touch-action: none; user-select: none;
     -webkit-user-drag: none; cursor: grab; }
@@ -116,6 +117,7 @@
   .seg button { flex: none; padding: 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 600;
     border: 2px solid var(--chip-line); color: var(--muted); }
   .seg button.on { background: var(--sel-bg); color: var(--sel-text); border-color: var(--sel-bg); }
+  .seg button .lvl { margin-left: 6px; font-size: 12px; font-weight: 500; opacity: .7; }
   .seg button.pic { display: inline-flex; align-items: center; gap: 7px; padding: 3px 12px 3px 3px; }
   .seg button.pic img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--chip-line); }
   .detail { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; align-items: center; margin: 4px 6px 8px; }
@@ -846,9 +848,13 @@ async function playKindAsk(app, root, mode, r, done) {
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
 // fechas, lugar y qué se ve. Lo encontrado en miniatura y «▶ Ver en la TV», que pregunta qué ver (solo fotos, fotos y
 // videos o solo videos) si no se eligió solo fotos o solo videos, como en la TV.
+// Qué caras cuentan de una persona (Filter.match, ver apps/faces.py): para elegirlo, abajo del nombre elegido y en «who».
+const LEVEL_NAMES = ["Solo las confirmadas (✓)", "Las confirmadas y las muy parecidas", "También las de «?»", "También las de «?» y «??»"];
+const LEVEL_SHORT = ["solo ✓", "✓ y muy parecidas", "también «?»", "también «??»"];
+const MATCH_SHORT = ["solo ✓", "", "también «?»", "también «?» y «??»"];
 function filterPage(app, root, focus) {
   // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
-  const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], match: 1, alone: false, pq: "", near: null, lq: "", res: null, init: false});
+  const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], levels: {}, alone: false, pq: "", near: null, lq: "", res: null, init: false});
   let st = fresh();
   const self = {
     title: app.name,
@@ -930,34 +936,36 @@ function filterPage(app, root, focus) {
               im.loading = "lazy";
               b.append(im);
             }
+            const on = st.people.includes(p.id);
             b.append(p.name);
+            if (on) b.append(el("small", "lvl", LEVEL_SHORT[st.levels[p.id] ?? 1]));
             b.title = p.sub;
+            // Tocar: cuáles fotos de esa persona (y queda elegida); tocar una elegida: cambiarlo o sacarla
             b.addEventListener("click", () => {
-              buzz();
-              st.people = st.people.includes(p.id) ? st.people.filter((x) => x !== p.id) : st.people.concat([p.id]);
-              showPeople();
-              sync();
+              const pick = (m) => () => {
+                if (!st.people.includes(p.id)) st.people = st.people.concat([p.id]);
+                st.levels[p.id] = m;
+                showPeople();
+                sync();
+              };
+              const now = on ? (st.levels[p.id] ?? 1) : -1;
+              const opts = LEVEL_NAMES.map((t, m) => [(m === now ? "✓ " : "") + t, pick(m)]);
+              if (on) opts.push([`✕ Sacar a ${p.name}`, () => {
+                st.people = st.people.filter((x) => x !== p.id);
+                delete st.levels[p.id];
+                showPeople();
+                sync();
+              }]);
+              optionsSheet(`¿Cuáles fotos de ${p.name}?`, "Qué caras cuentan como suyas", opts);
             });
             return b;
           }));
         };
         pin.addEventListener("input", () => { st.pq = pin.value; showPeople(); });
         showPeople();
-        // Cuáles caras cuentan: con el nombre puesto (✓), o también las sin nombre que se parecen (sin «?», «?», «??»)
-        const matches = el("div", "seg");
-        [[0, "Solo ✓"], [1, "✓ y muy parecidas"], [2, "También «?»"], [3, "También «??»"]].forEach(([m, t]) => {
-          const b = el("button", st.match === m ? "on" : "", t);
-          b.addEventListener("click", () => {
-            buzz();
-            st.match = m;
-            matches.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-            sync();
-          });
-          matches.appendChild(b);
-        });
         // Sin nadie más: solo donde están las elegidas y ninguna otra cara (ni desconocidos)
         const alone = el("div", "seg");
-        const ab = el("button", st.alone ? "on" : "", "Sin nadie más");
+        const ab = el("button", st.alone ? "on" : "", "Sin nadie más (ninguna otra cara)");
         ab.title = "Solo las fotos donde están las elegidas y ninguna otra cara (ni desconocidos)";
         ab.addEventListener("click", () => {
           buzz();
@@ -968,8 +976,7 @@ function filterPage(app, root, focus) {
         alone.appendChild(ab);
         const label = el("a", "facelink", "Ponerles nombre a las caras o cambiar con qué cara se ve cada una →");
         label.href = "/caras";
-        parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips,
-                   el("div", "sect", "Cuáles fotos de esas personas"), matches, alone, label);
+        parts.push(el("div", "sect", "Personas (varias: donde están juntas)"), pin, pchips, alone, label);
       }
       // El lugar: uno de la lista (los que tienen fotos, buscando por nombre) o una zona del mapa
       const places = r0.places || [];
@@ -1070,10 +1077,16 @@ function filterPage(app, root, focus) {
         }
         if (st.q.trim()) p.set("q", st.q.trim());
         if (st.people.length) {
-          const names = st.people.map((id) => (people.find((x) => x.id === id) || {}).name).filter(Boolean);
+          // Como people_filter (apps/photos.py): con el mismo nivel, match; si difieren, levels y cada nombre con el suyo
+          const lv = st.people.map((id) => st.levels[id] ?? 1), same = lv.every((x) => x === lv[0]);
+          const names = st.people.map((id, i) => {
+            const n = (people.find((x) => x.id === id) || {}).name || "?";
+            return same || !MATCH_SHORT[lv[i]] ? n : `${n} (${MATCH_SHORT[lv[i]]})`;
+          });
           p.set("people", st.people.join(","));
           p.set("who", names.length > 1 ? names.slice(0, -1).join(", ") + " y " + names[names.length - 1] : names.join(""));
-          if (st.match !== 1) p.set("match", String(st.match));
+          if (!same) p.set("levels", lv.join(","));
+          else if (lv[0] !== 1) p.set("match", String(lv[0]));
           if (st.alone) p.set("alone", "1");
         }
         if (st.near && !noPlace) {

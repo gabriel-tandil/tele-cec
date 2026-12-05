@@ -9,7 +9,8 @@ Tablas:
       (/mnt/fotosRemotas). En los videos rel es «<video>__N.jpg» (uno de sus cuadros): el video es lo de antes de «__».
   caras(id, archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona): la caja en píxeles de la foto ya girada
       (EXIF) y achicada a 1600 de lado; vector: 128 float32 normalizados; recorte: JPEG de 112×112.
-  personas(id, nombre): «(ignorar)» es la de las caras que no son de nadie (desconocidos, errores).
+  personas(id, nombre): «(ignorar)» es la de las caras que no son de nadie (desconocidos) y «(no es una cara)» la
+  de los errores del detector (ver SPECIAL).
   grupos(cara, grupo), noes(cara, persona), revisados(clave): los usa el etiquetado del celular.
   retratos(persona, cara): la cara elegida para mostrar a esa persona (si no hay, se elige sola una que se vea bien).
 
@@ -36,7 +37,9 @@ log = logging.getLogger(__name__)
 
 DEFAULT_DIR = "~/.local/share/tele-cec/caras"
 DB_FILE = "caras.sqlite"
-IGNORE = "(ignorar)"   # la persona de las caras que no son de nadie
+IGNORE = "(ignorar)"   # la persona de las caras que no son de nadie («No es nadie»: desconocidos)
+NOT_FACE = "(no es una cara)"   # la de los errores del detector («No es una cara»: una mancha, un cuadro…)
+SPECIAL = (IGNORE, NOT_FACE)    # las dos: no son personas (no se listan, no se sugieren ni enseñan a reconocer)
 TOP_K = 10             # el parecido con una persona: el promedio de sus caras más parecidas (estas)
 MAX_PEOPLE = 10        # en un filtro, como mucho
 UNDO_MAX = 200
@@ -98,7 +101,7 @@ def guess_text(name: str, score: float) -> str:
 def face_text(name: str, sug: tuple | None = None) -> str:
     """Quién es una cara: «Fulano ✓» si tiene ese nombre puesto; si no, a quién se parece (guess_text); «» si nada.
     sug: (persona, nombre, parecido) de suggest()."""
-    if name == IGNORE:
+    if name in SPECIAL:
         return ""
     if name:
         return f"{name} ✓"
@@ -211,7 +214,7 @@ class FaceDB:
                 return self._people[1]
             rows = self._c().execute(
                 "SELECT p.id, p.nombre, a.tipo, a.rel FROM caras c JOIN personas p ON p.id = c.persona "
-                "JOIN archivos a ON a.id = c.archivo WHERE p.nombre != ?", (IGNORE,)).fetchall()
+                "JOIN archivos a ON a.id = c.archivo WHERE p.nombre NOT IN (?, ?)", SPECIAL).fetchall()
         per: dict[int, set[str]] = {}
         names: dict[int, str] = {}
         for pid, name, tipo, rel in rows:
@@ -339,7 +342,7 @@ class FaceDB:
                 return []
             c = self._c()
             unnamed = {i for (i,) in c.execute("SELECT id FROM caras WHERE persona IS NULL")}
-            alive = {i for (i,) in c.execute("SELECT id FROM personas WHERE nombre != ?", (IGNORE,))}
+            alive = {i for (i,) in c.execute("SELECT id FROM personas WHERE nombre NOT IN (?, ?)", SPECIAL)}
             noes = set(c.execute("SELECT cara, persona FROM noes")) if self._has_table("noes") else set()
             out = []
             for i, a, ps, ss in zip(ids, arch, per, sim):
@@ -353,32 +356,38 @@ class FaceDB:
             self._guess = (stamp, out)
             return out
 
-    def files_with(self, ids: list[int] | tuple[int, ...], match: int = MATCH_DEFAULT,
+    def files_with(self, ids: list[int] | tuple[int, ...], match: int | list[int] | tuple[int, ...] = MATCH_DEFAULT,
                    alone: bool = False) -> set[str]:
         """Las fotos y videos (rutas reales) donde están TODAS esas personas: con el nombre puesto y, según match
-        (ver MATCH_CUTS), también las caras sin nombre que se les parecen. alone: y nadie más, ni siquiera una cara
-        desconocida o «no es nadie»: cada cara (de todos los cuadros, en un video) tiene que ser de una de ellas
-        (con el nombre puesto o, según match, sin nombre y parecida)."""
+        (ver MATCH_CUTS; uno para todas o uno por persona, en el orden de ids), también las caras sin nombre que se
+        les parecen. alone: y nadie más, ni siquiera una cara desconocida o «no es nadie» (las «no es una cara» no
+        cuentan): cada cara (de todos los cuadros, en un video) tiene que ser de una de ellas (con el nombre puesto
+        o, según su match, sin nombre y parecida)."""
         if not self.available() or not ids:
             return set()
-        cut = MATCH_CUTS[match] if 0 <= match < len(MATCH_CUTS) else MATCH_CUTS[MATCH_DEFAULT]
+        ids = [int(p) for p in ids]
+        levels = list(match) if isinstance(match, (list, tuple)) else [match] * len(ids)
+        if len(levels) != len(ids):
+            levels = [MATCH_DEFAULT] * len(ids)
+        cuts: dict[int, float | None] = {}
+        for pid, m in zip(ids, levels):
+            cuts.setdefault(pid, MATCH_CUTS[m] if 0 <= m < len(MATCH_CUTS) else MATCH_CUTS[MATCH_DEFAULT])
         guessed: dict[int, set[int]] = {}
         ok_faces: set[int] = set()   # (alone) las caras sin nombre que cuentan como una de ellas
-        if cut is not None:
-            want = {int(p) for p in ids}
+        if any(cut is not None for cut in cuts.values()):
             for i, a, pid, sc in self.guesses():
-                if sc >= cut:
+                cut = cuts.get(pid)
+                if cut is not None and sc >= cut:
                     guessed.setdefault(pid, set()).add(a)
-                    if pid in want:
-                        ok_faces.add(i)
+                    ok_faces.add(i)
         out: set[str] | None = None
         with self._lock:
             c = self._c()
-            for pid in dict.fromkeys(ids):
+            for pid in cuts:
                 rows = c.execute(
                     "SELECT DISTINCT a.tipo, a.rel FROM caras c JOIN archivos a ON a.id = c.archivo "
-                    "WHERE c.persona = ?", (int(pid),)).fetchall()
-                extra = list(guessed.get(int(pid), ()))
+                    "WHERE c.persona = ?", (pid,)).fetchall()
+                extra = list(guessed.get(pid, ()))
                 for k in range(0, len(extra), 500):
                     part = extra[k:k + 500]
                     rows += c.execute(f"SELECT tipo, rel FROM archivos WHERE id IN ({','.join('?' * len(part))})",
@@ -388,14 +397,14 @@ class FaceDB:
                 if not out:
                     return set()
             if alone and out:
-                out -= self._files_with_others(c, ids, ok_faces)
+                out -= self._files_with_others(c, cuts, ok_faces)
         return out or set()
 
-    def _files_with_others(self, c: sqlite3.Connection, ids: list[int] | tuple[int, ...],
-                           ok_faces: set[int]) -> set[str]:
+    def _files_with_others(self, c: sqlite3.Connection, ids: Any, ok_faces: set[int]) -> set[str]:
         """(files_with, con alone) Las fotos y videos que tienen alguna cara que no es de esas personas: con otro
-        nombre (o «no es nadie»), o sin nombre y que no está en ok_faces."""
+        nombre (o «no es nadie»), o sin nombre y que no está en ok_faces. Las «no es una cara» no cuentan."""
         want = {int(p) for p in ids}
+        want |= {p for (p,) in c.execute("SELECT id FROM personas WHERE nombre = ?", (NOT_FACE,))}
         bad: set[int] = set()
         for i, a, pid in c.execute("SELECT id, archivo, persona FROM caras"):
             if a in bad:
@@ -452,7 +461,7 @@ class FaceDB:
 
     def people_in(self, path: str) -> list[str]:
         """Los nombres de las personas de esa foto o video (sin repetir ni «(ignorar)»), de izquierda a derecha."""
-        names = [f["name"] for f in self.faces_of(path) if f["name"] and f["name"] != IGNORE]
+        names = [f["name"] for f in self.faces_of(path) if f["name"] and f["name"] not in SPECIAL]
         return list(dict.fromkeys(names))
 
     def people_seen(self, path: str, quick: bool = True) -> list[str]:
@@ -461,7 +470,7 @@ class FaceDB:
         out: dict[str, str] = {}
         for f in self.faces_of(path):
             if f["name"]:
-                if f["name"] != IGNORE:
+                if f["name"] not in SPECIAL:
                     out[f["name"]] = face_text(f["name"])
                 continue
             try:
@@ -481,7 +490,7 @@ class FaceDB:
         out: dict[str, str] = {}
         for f in self.faces_of(path):
             if f["name"]:
-                if f["name"] != IGNORE:   # (si antes se lo había adivinado en otra cara, queda el confirmado)
+                if f["name"] not in SPECIAL:   # (si antes se lo había adivinado en otra cara, queda el confirmado)
                     out[f["name"]] = f["name"] if cut is None else face_text(f["name"])
                 continue
             if cut is None:
@@ -514,7 +523,7 @@ class FaceDB:
         # Sin los vectores primero (rápido); los vectores se reusan de la vez anterior (una cara no cambia de vector:
         # al ponerle nombre a una, solo se piden las nuevas, en vez de volver a leer todas: segundos en una Pi).
         rows = c.execute("SELECT c.id, c.archivo, c.persona FROM caras c JOIN personas p ON p.id = c.persona "
-                         "WHERE p.nombre != ? ORDER BY c.persona, c.id", (IGNORE,)).fetchall()
+                         "WHERE p.nombre NOT IN (?, ?) ORDER BY c.persona, c.id", SPECIAL).fetchall()
         ids = np.array([r[0] for r in rows], np.int64)
         arch = np.array([r[1] for r in rows], np.int64)
         per = np.array([r[2] for r in rows], np.int64)
@@ -676,6 +685,10 @@ class FaceDB:
     def ignore(self, face_ids: list[int]) -> int:
         """No son de nadie (desconocidos, errores del detector)."""
         return self.name(face_ids, IGNORE)
+
+    def not_face(self, face_ids: list[int]) -> int:
+        """No son caras (errores del detector): no cuentan como «otra cara» al filtrar «sin nadie más»."""
+        return self.name(face_ids, NOT_FACE)
 
     def unname(self, face_ids: list[int]) -> int:
         with self._lock:
