@@ -34,7 +34,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .. import apps as activities_mod
-from ..apps import resume
+from ..apps import photodates, photoplaces, placenames, resume
+from ..apps.folders import describe_folder
 from ..apps.netflix.cdp import CDPError
 from ..apps.photos import valid_mode
 from ..keys import parse_key
@@ -649,7 +650,6 @@ class WebRemote:
         """Lo que la página muestra de una foto o un video (bloquea un poco: en un hilo): nombre, carpeta, número
         (con info de la presentación), quiénes, fecha, lugar, si es ★, la dirección para mirarlo (sin límite de
         tamaño: se trae de a pedazos) y para bajarlo (solo hasta share_max_mb). id: para saber si cambió."""
-        from ..apps import photodates, placenames  # noqa: PLC0415
         raw = str(info["path"]) if info else str(path)
         video = path.suffix.lower() in activities_mod.VIDEO_EXT
         out: dict[str, Any] = {"id": hashlib.sha1(raw.encode()).hexdigest()[:16], "name": path.name, "where": "",
@@ -661,8 +661,8 @@ class WebRemote:
                                "fav": False}
         try:
             out["fav"] = bool(act.is_favorite(raw))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.debug("Celular: no pude ver si %s es favorita", raw, exc_info=True)
         if isinstance(act, activities_mod.PhotosActivity):
             lines = act.describe_photo(info or {"path": str(path)}).split("\n")
             out["where"] = lines[0]
@@ -672,18 +672,16 @@ class WebRemote:
                 parts = photodates.date_parts(raw, photodates.dates().date_of(raw))
                 if parts:
                     out["date"], out["ago"] = photodates.date_text(parts)
-            except Exception:  # noqa: BLE001  (sin fecha: el resto igual)
+            except Exception:  # (sin fecha: el resto igual)
                 log.debug("Celular: no pude leer la fecha de %s", raw, exc_info=True)
             try:
-                from ..apps import photoplaces  # noqa: PLC0415
                 gps = photoplaces.places().known([raw]).get(raw)
                 names = placenames.names()
                 found = names.nearest(*gps) if gps and names.available() else None
                 out["place"] = found[0] if found else ""
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.debug("Celular: no pude leer el lugar de %s", raw, exc_info=True)
         else:  # Videos: la carpeta, contada desde la configurada
-            from ..apps.folders import describe_folder  # noqa: PLC0415
             base = next((Path(r) for r in act.roots() if path.is_relative_to(Path(r).resolve())), None)
             where = describe_folder(base) if base else str(path.parent)
             try:
