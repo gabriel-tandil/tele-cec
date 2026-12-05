@@ -4925,8 +4925,27 @@ echo '</mame>'
                     check(photomap_mod.MapMaker(cache_dir=tcache)._fetch(5, 1, 2) == b"\x89PNG nuevo"
                           and old_tile.read_bytes() == b"\x89PNG nuevo" and not old_tile.with_suffix(".tmp").exists(),
                           "con uno nuevo bueno: lo reemplaza")
+                    # Los mosaicos sueltos del celular: el guardado (sin pedirlo) o pedido (y guardado); inválidos, no.
+                    fresh_t = tcache / "6" / "3" / "4.png"
+                    fresh_t.parent.mkdir(parents=True)
+                    fresh_t.write_bytes(b"\x89PNG guardado")
+                    photomap_mod.MapMaker.__init__.__defaults__ = (tcache, photomap_mod.TILES)
+                    asked_t: list = []
+
+                    def net(req, *a, **k):
+                        asked_t.append(req.full_url)
+                        return FakeResp(b"\x89PNG de internet")
+                    ureq.urlopen = net  # type: ignore[assignment]
+                    t1 = await photomap_mod.tile(6, 3, 4)
+                    t2 = await photomap_mod.tile(7, 5, 9)
+                    t3 = await photomap_mod.tile(7, 5, 9)
+                    bad = [await photomap_mod.tile(*zxy) for zxy in ((2, 0, 0), (19, 0, 0), (5, 32, 0), (5, 0, -1))]
+                    check(t1 == b"\x89PNG guardado" and t2 == t3 == b"\x89PNG de internet"
+                          and asked_t == ["https://tile.openstreetmap.org/7/5/9.png"] and bad == [None] * 4,
+                          f"celular: un mosaico suelto, el guardado o pedido una vez (y fuera del mundo, nada): {asked_t}")
                 finally:
                     ureq.urlopen = real_urlopen
+                    photomap_mod.MapMaker.__init__.__defaults__ = (None, photomap_mod.TILES)
                 from tele_cec.apps import mapview as mapview_mod
                 fake_gps.update({sfiles[0]: (-41.13, -71.30), sfiles[2]: (-41.135, -71.305), sfiles[3]: (-37.3, -59.1)})
                 for f_ in sfiles:
@@ -4940,6 +4959,9 @@ echo '</mame>'
                 mst.lat, mst.lon, mst.zoom = mst.places[0][1], mst.places[0][2], 12
                 check([p_[0] for p_ in mst.places] == ["Bariloche"],
                       f"la lista: solo los lugares de lo que se ve en el mapa: {mst.places}")
+                nd = mapview_mod.near_dots(mst)
+                check(len(nd) == 1 and nd[0][2] == 2 and abs(nd[0][0] + 41.1325) < 0.01,
+                      f"celular: los círculos de las fotos de la zona (los de lejos no): {nd}")
                 check(mapview_mod.inside(mst) == 2 and mapview_mod.where(mst) == "Bariloche"
                       and 3 < mapview_mod.radius_km(mst) < 10, f"en el círculo: {mapview_mod.inside(mst)}, "
                       f"{mapview_mod.radius_km(mst):.1f} km")

@@ -308,17 +308,25 @@ class MenuWeb:
                 mapview.go(st, int(query["go"]))
         except ValueError:
             return {"error": "Pedido inválido"}
-        tiles = str(act.cfg.get("map_tiles") or photomap.TILES)
-        out, failed = await asyncio.to_thread(mapview.render, st, LOG_DIR / "celular", tiles)
+        extra: dict[str, Any]
+        if query.get("tiles") == "1":
+            # El celular arma el mapa con los mosaicos sueltos (/api/fotos/mosaico, ya precargando alrededor de lo
+            # que se ve): acá solo van los círculos de las fotos de la zona (y de un poco más, para arrastrar).
+            dots = await asyncio.to_thread(mapview.near_dots, st)
+            extra = {"dots": dots, "size": list(mapview.SIZE), "circle": mapview.CIRCLE, "status": st.reading}
+        else:
+            tiles = str(act.cfg.get("map_tiles") or photomap.TILES)
+            out, failed = await asyncio.to_thread(mapview.render, st, LOG_DIR / "celular", tiles)
+            self._map_png = out
+            extra = {"img": f"/api/fotos/mapa.png?v={st.n}",
+                     "status": "Sin conexión: faltan partes del mapa" if failed else st.reading}
         n = await asyncio.to_thread(mapview.inside, st)
         name = await asyncio.to_thread(mapview.where, st)
-        self._map_png = out
-        return {"img": f"/api/fotos/mapa.png?v={st.n}", "lat": round(st.lat, 6), "lon": round(st.lon, 6),
+        return {**extra, "lat": round(st.lat, 6), "lon": round(st.lon, 6),
                 "z": st.zoom, "where": name, "count": n, "km": mapview.km_text(mapview.radius_km(st)),
                 "km_n": round(mapview.radius_km(st), 2),
                 "count_text": _count_n(n, act.unit), "mode": mapview.view_filter(st).mode() if n else "",
-                "places": [{"name": p, "count": c} for p, _la, _lo, c in st.places],
-                "status": "Sin conexión: faltan partes del mapa" if failed else st.reading}
+                "places": [{"name": p, "count": c} for p, _la, _lo, c in st.places]}
 
     async def photo_trips(self, query: dict[str, str]) -> dict[str, Any]:
         """Los viajes armados solos (del más nuevo al más viejo), con el modo para verlos en la TV."""
@@ -351,6 +359,17 @@ class MenuWeb:
 
     def photo_map_png(self) -> Path | None:
         return self._map_png
+
+    async def photo_map_tile(self, query: dict[str, str]) -> bytes | None:
+        """Un mosaico del mapa para el celular (el guardado en la Pi o pedido a internet, que queda guardado)."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or not act.cfg.get("places", True):
+            return None
+        try:
+            z, x, y = int(query.get("z", "")), int(query.get("x", "")), int(query.get("y", ""))
+        except ValueError:
+            return None
+        return await photomap.tile(z, x, y, str(act.cfg.get("map_tiles") or photomap.TILES))
 
     # ---------------------------------------------------------------- Radio
     async def radio(self) -> dict[str, Any]:

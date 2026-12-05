@@ -1108,6 +1108,12 @@ async def main() -> int:
             check("error" in json.loads(body), "mapa de una carpeta que no es de Fotos: no")
             _, _, body = await http(port, "GET", "/api/fotos/mapa?" + up.urlencode({"path": str(tmp_r), "z": "x"}))
             check("error" in json.loads(body), f"mapa: un pedido raro o sin ubicaciones: lo dice ({json.loads(body)})")
+            st_, _, _ = await http(port, "GET", "/api/fotos/mosaico?" + up.urlencode({"z": "2", "x": "0", "y": "0"}))
+            st2_, _, _ = await http(port, "GET", "/api/fotos/mosaico?" + up.urlencode({"z": "x"}))
+            check(st_ == 404 and st2_ == 404, f"un mosaico del mapa fuera de los zoom permitidos o raro: 404 ({st_}, {st2_})")
+            _, _, body = await http(port, "GET", "/api/fotos/mapa?" + up.urlencode({"path": str(tmp_r), "tiles": "1"}))
+            check("error" in json.loads(body) or "dots" in json.loads(body),
+                  f"el mapa armado en el celular: los círculos (o por qué no hay mapa): {json.loads(body)}")
             st_, _, _ = await http(port, "GET", "/api/fotos/miniatura?" + up.urlencode({"p": "/etc/passwd"}))
             check(st_ == 404, f"miniatura de algo que no es de Fotos: 404 ({st_})")
             check(server.valid_mode("search:mixed:perro") and not server.valid_mode("search:otra:perro"),

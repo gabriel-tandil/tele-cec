@@ -262,6 +262,12 @@ class WebRemote:
                 if data is None:
                     return 404, b"", "text/plain", {}
                 return 200, data, "image/png", {"Cache-Control": "no-store"}
+            if path == "/api/fotos/mosaico":  # un mosaico del mapa (el celular los acomoda y precarga alrededor)
+                data = await self.menu.photo_map_tile(query)
+                if not data:
+                    return 404, b"", "text/plain", {}
+                kind = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"
+                return 200, data, kind, {"Cache-Control": "max-age=604800"}
             if path == "/api/games":
                 return _json(await self.menu.games())
             if path == "/api/radio":

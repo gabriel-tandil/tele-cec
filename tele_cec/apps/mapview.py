@@ -158,6 +158,21 @@ def render(st: MapState, out_dir: Path, tiles: str = photomap.TILES) -> tuple[Pa
     return out, maker.failed
 
 
+def near_dots(st: MapState, reach: float = 1.5, most: int = 500) -> list[list[float]]:
+    """Los círculos de las fotos (latitud, longitud, cuántas) a este zoom, de lo que se ve y de alrededor (hasta
+    `reach` veces el ancho y el alto desde el medio): el celular los dibuja sobre los mosaicos."""
+    x, y = photomap.to_pixels(st.lat, st.lon, st.zoom)
+    world = photomap.TILE * 2 ** st.zoom
+    out = []
+    for lat, lon, count in photomap.bubbles(st.points, st.zoom):
+        px, py = photomap.to_pixels(lat, lon, st.zoom)
+        dx = (px - x + world / 2) % world - world / 2  # (dando la vuelta al mundo)
+        if abs(dx) <= SIZE[0] * reach and abs(py - y) <= SIZE[1] * reach:
+            out.append([round(lat, 6), round(lon, 6), count])
+    out.sort(key=lambda d: -d[2])
+    return out[:most]
+
+
 def view_filter(st: MapState, kind_default: str = "mixed"):
     """El filtro para mirar las fotos de la zona elegida (con lo demás que se estaba mirando)."""
     from .photos import Filter  # noqa: PLC0415

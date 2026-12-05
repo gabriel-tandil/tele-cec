@@ -10,6 +10,7 @@ map_tiles cambia de dónde salen).
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import math
@@ -28,6 +29,7 @@ TILE = 256
 KEEP_S = 30 * 24 * 3600     # cuánto se usa un mosaico guardado antes de volver a pedirlo
 MIN_ZOOM, MAX_ZOOM, START_ZOOM = 3, 18, 15
 SIZE = (1280, 800)
+_tile_pool: ThreadPoolExecutor | None = None   # el celular pide mosaicos sueltos: de a dos a internet, como pide OSM
 
 
 def to_pixels(lat: float, lon: float, zoom: int) -> tuple[float, float]:
@@ -45,14 +47,22 @@ class MapMaker:
         self.tiles = tiles
         self.failed = 0   # mosaicos que no se pudieron bajar en el último mapa
 
-    def _fetch(self, z: int, x: int, y: int) -> bytes | None:
-        """Un mosaico: el guardado (si es de este mes) o pedido a OpenStreetMap."""
+    def fresh(self, z: int, x: int, y: int) -> bytes | None:
+        """El mosaico guardado, si es de este mes (si no, None: hay que pedirlo)."""
         path = self.cache_dir / str(z) / str(x) / f"{y}.png"
         try:
             if time.time() - path.stat().st_mtime < KEEP_S:
                 return path.read_bytes()
         except OSError:
             pass
+        return None
+
+    def _fetch(self, z: int, x: int, y: int) -> bytes | None:
+        """Un mosaico: el guardado (si es de este mes) o pedido a OpenStreetMap."""
+        data = self.fresh(z, x, y)
+        if data is not None:
+            return data
+        path = self.cache_dir / str(z) / str(x) / f"{y}.png"
         url = self.tiles.format(z=z, x=x, y=y)
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -149,6 +159,26 @@ class MapMaker:
         tw = d.textlength(credit)
         d.rectangle([w - tw - 16, h - 24, w, h], fill=(255, 255, 255))
         d.text((w - tw - 8, h - 20), credit, fill=(40, 40, 40))
+
+
+def valid_tile(z: int, x: int, y: int) -> bool:
+    return MIN_ZOOM <= z <= MAX_ZOOM and 0 <= x < 2 ** z and 0 <= y < 2 ** z
+
+
+async def tile(z: int, x: int, y: int, tiles: str = TILES) -> bytes | None:
+    """Un mosaico suelto (para el mapa del celular, que los acomoda él): el guardado o, si no está o es viejo,
+    pedido a internet en un grupo aparte de dos hilos (así no se piden más de dos a la vez ni se traban los
+    demás trabajos que van a hilos)."""
+    global _tile_pool
+    if not valid_tile(z, x, y):
+        return None
+    maker = MapMaker(tiles=tiles)
+    data = await asyncio.to_thread(maker.fresh, z, x, y)
+    if data is not None:
+        return data
+    if _tile_pool is None:
+        _tile_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mosaicos")
+    return await asyncio.get_running_loop().run_in_executor(_tile_pool, maker._fetch, z, x, y)
 
 
 def _font(px: int):
