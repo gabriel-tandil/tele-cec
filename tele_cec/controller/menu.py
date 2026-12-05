@@ -2453,7 +2453,7 @@ class MenuMixin:
         """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK mira las fotos
         de la resaltada; con el amarillo se marcan varias y OK mira las fotos donde están todas juntas. 2–9 buscan
         un nombre (T9) y el 0 borra la última letra. Antes de abrir, «¿Cuáles fotos?»: solo las caras confirmadas o
-        también las parecidas (Filter.match). Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
+        también las parecidas (Filter.match), y si «sin nadie más» (Filter.alone: ninguna otra cara). Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
         mira), sobre la presentación: lo buscado, las fechas y lo demás siguen igual."""
         act = self.activities["fotos"]
         assert isinstance(act, activities_mod.PhotosActivity)
@@ -2492,11 +2492,23 @@ class MenuMixin:
                       "sub": sub} for i, (name, sub) in enumerate(zip(faces_mod.MATCH_NAMES, (
                           "Las que tienen el nombre puesto", "También las sin nombre que se le parecen mucho",
                           "Y las que quizás sean", "Y las que se le parecen un poco")))]
+            alone = bool(st.get("alone"))
+            solo = len(ids_) == 1
+            items.append({"kind": "toggle", "path": str(root), "icon": face_icon or "personas.svg", "enabled": True,
+                          "current": alone, "alone": True,
+                          "name": ("✓ " if alone else "") + ("Sin nadie más: sí" if alone else "Sin nadie más: no"),
+                          "sub": ("Solo donde " + ("está sola, sin ninguna otra cara" if solo
+                                                   else "están ellas, sin ninguna otra cara")
+                                  + " (ni desconocidos) · OK cambia")})
             st["items"] = items
-            self._menu_items, self._menu_sel = items, base.match
+            sel = st.get("matchsel")
+            sel = base.match if sel is None else sel
+            st["matchsel"] = None
+            self._menu_items, self._menu_sel = items, sel
             who = st["matchask"][1]
-            await self.overlay.show(items, base.match, title=f"Fotos · {who} · ¿Cuáles fotos?", numbers=False,
-                                    hint="▲ ▼ elegir · OK ver · Atrás volver")
+            await self.overlay.show(items, sel, title=f"Fotos · {who} · ¿Cuáles fotos?"
+                                    + (f" · {faces_mod.ALONE_SHORT}" if alone else ""), numbers=False,
+                                    hint="▲ ▼ elegir · OK ver (o cambiar «Sin nadie más») · Atrás volver")
             self._menu_restart_timer()
             return
         shown = [r for r in rows if not seq or seq in t9_digits(r["name"])]
@@ -2549,11 +2561,17 @@ class MenuMixin:
                 self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
                 await self.overlay.select(self._menu_sel)
                 self._menu_restart_timer()
+            elif sub == "ok" and item.get("alone"):   # «Sin nadie más»: se prende o se apaga, y se elige igual
+                st["alone"] = not st.get("alone")
+                st["matchsel"] = self._menu_sel
+                await self._people_render()
             elif sub == "ok" and "match" in item:
                 ids, who, keep = st["matchask"]
                 st["matchask"] = None
-                flt = st["base"].replace(people=tuple(ids), who=who, match=item["match"])
-                log.info("Menú: Fotos de %s (%s)", who, faces_mod.MATCH_NAMES[item["match"]])
+                alone = bool(st.get("alone"))
+                flt = st["base"].replace(people=tuple(ids), who=who, match=item["match"], alone=alone)
+                log.info("Menú: Fotos de %s (%s%s)", who, faces_mod.MATCH_NAMES[item["match"]],
+                         f", {faces_mod.ALONE_SHORT}" if alone else "")
                 await self._fotos_reopen(str(st["root"]), flt.mode(),
                                          f"Buscando «{flt.q}»…" if flt.q else f"Abriendo las fotos de {who}…")
             elif sub == "close":
@@ -2603,6 +2621,7 @@ class MenuMixin:
             names = {r["id"]: r["name"] for r in st.get("rows") or []}
             who = faces_mod.people_text([names[i] for i in ids if i in names])
             st["matchask"] = (ids, who, cur)   # antes de abrir: ¿cuáles fotos? (solo las ✓, o también las parecidas)
+            st["alone"], st["matchsel"] = st["base"].alone, None   # y si «sin nadie más» (lo del filtro, para cambiarlo)
             await self._people_render()
         elif sub == "close":
             await self.menu_close()

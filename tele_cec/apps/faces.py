@@ -54,6 +54,7 @@ MATCH_CUTS = (None, SURE, MAYBE, FLOOR)
 MATCH_NAMES = ("Solo las confirmadas (✓)", "Las confirmadas y las muy parecidas", "También las de «?»",
                "También las de «?» y «??»")
 MATCH_SHORT = ("solo ✓", "", "también «?»", "también «?» y «??»")   # al lado de los nombres, en el filtro
+ALONE_SHORT = "sin nadie más"   # filtrar por personas, sin ninguna otra cara (Filter.alone), al lado de los nombres
 PER_PERSON_FILE = "por_persona.npz"
 # Todas las tablas (las mismas que crea faceindex_worker.py, que no importa tele_cec): para una base nueva o vieja.
 SCHEMA = """
@@ -352,17 +353,24 @@ class FaceDB:
             self._guess = (stamp, out)
             return out
 
-    def files_with(self, ids: list[int] | tuple[int, ...], match: int = MATCH_DEFAULT) -> set[str]:
+    def files_with(self, ids: list[int] | tuple[int, ...], match: int = MATCH_DEFAULT,
+                   alone: bool = False) -> set[str]:
         """Las fotos y videos (rutas reales) donde están TODAS esas personas: con el nombre puesto y, según match
-        (ver MATCH_CUTS), también las caras sin nombre que se les parecen."""
+        (ver MATCH_CUTS), también las caras sin nombre que se les parecen. alone: y nadie más, ni siquiera una cara
+        desconocida o «no es nadie»: cada cara (de todos los cuadros, en un video) tiene que ser de una de ellas
+        (con el nombre puesto o, según match, sin nombre y parecida)."""
         if not self.available() or not ids:
             return set()
         cut = MATCH_CUTS[match] if 0 <= match < len(MATCH_CUTS) else MATCH_CUTS[MATCH_DEFAULT]
         guessed: dict[int, set[int]] = {}
+        ok_faces: set[int] = set()   # (alone) las caras sin nombre que cuentan como una de ellas
         if cut is not None:
-            for _i, a, pid, sc in self.guesses():
+            want = {int(p) for p in ids}
+            for i, a, pid, sc in self.guesses():
                 if sc >= cut:
                     guessed.setdefault(pid, set()).add(a)
+                    if pid in want:
+                        ok_faces.add(i)
         out: set[str] | None = None
         with self._lock:
             c = self._c()
@@ -379,7 +387,28 @@ class FaceDB:
                 out = got if out is None else out & got
                 if not out:
                     return set()
+            if alone and out:
+                out -= self._files_with_others(c, ids, ok_faces)
         return out or set()
+
+    def _files_with_others(self, c: sqlite3.Connection, ids: list[int] | tuple[int, ...],
+                           ok_faces: set[int]) -> set[str]:
+        """(files_with, con alone) Las fotos y videos que tienen alguna cara que no es de esas personas: con otro
+        nombre (o «no es nadie»), o sin nombre y que no está en ok_faces."""
+        want = {int(p) for p in ids}
+        bad: set[int] = set()
+        for i, a, pid in c.execute("SELECT id, archivo, persona FROM caras"):
+            if a in bad:
+                continue
+            if (pid not in want) if pid is not None else (i not in ok_faces):
+                bad.add(a)
+        rows: list[tuple[str, str]] = []
+        part_ids = list(bad)
+        for k in range(0, len(part_ids), 500):
+            part = part_ids[k:k + 500]
+            rows += c.execute(f"SELECT tipo, rel FROM archivos WHERE id IN ({','.join('?' * len(part))})",
+                              part).fetchall()
+        return {self.real_path(t, r) for t, r in rows}
 
     # ------------------------------------------------------------ las caras de un archivo
     def _file_rows(self, path: str) -> list[tuple[int, str, str]]:

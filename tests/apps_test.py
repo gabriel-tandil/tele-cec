@@ -4561,12 +4561,44 @@ echo '</mame>'
           "si se dijo «no es Persona A», no cuenta (ni pasa a la siguiente, que se parece poco)")
     fdb._c().execute("DELETE FROM noes")
     fdb._c().commit()
+    img_f = str(pf_root / "2020" / "11" / "IMG_20201101_090000.jpg")
+    check(fdb.files_with([1], alone=True) == {img_f} and fdb.files_with([2], alone=True) == set()
+          and fdb.files_with([1, 2], alone=True) == {playa_f, vid_f, str(pf_root / "otra" / "carpeta.jpg")}
+          and abuela_f not in fdb.files_with([1], 3, alone=True),
+          f"sin nadie más: ninguna otra cara (en un video, de ningún cuadro; ni «no es nadie»): "
+          f"{fdb.files_with([1], alone=True)}")
+    fc_ = fdb._c()
+    fc_.execute("INSERT INTO archivos VALUES (7, 'foto', '2019/dos.jpg', 0, 1, NULL)")
+    fc_.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona) "
+                "VALUES (7, 0, 0, 1, 1, 0.9, ?, NULL, 1)", (fvec(1),))
+    unk2 = fc_.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona) "
+                       "VALUES (7, 2, 0, 3, 1, 0.9, ?, NULL, NULL)", (fvec(None),)).lastrowid
+    fc_.commit()
+    dos_f = str(pf_root / "2019" / "dos.jpg")
+    check(dos_f in fdb.files_with([1]) and dos_f not in fdb.files_with([1], alone=True),
+          "sin nadie más: una cara desconocida la saca")
+    np_f.savez(fdir / "pp.tmp.npz", ids=np_f.array([unk["id"], unk2]), arch=np_f.array([5, 7]),
+               per=np_f.array([[1, 2], [1, 2]]), sim=np_f.array([[0.3, 0.2], [0.7, 0.3]], np_f.float32))
+    (fdir / "pp.tmp.npz").replace(fdir / "por_persona.npz")
+    check([dos_f in fdb.files_with([1], m_, alone=True) for m_ in range(4)] == [False, True, True, True]
+          and dos_f not in fdb.files_with([2], 3, alone=True),
+          "sin nadie más: una cara sin nombre que se le parece cuenta como ella (según cuáles caras cuentan)")
+    fc_.execute("DELETE FROM caras WHERE archivo = 7")
+    fc_.execute("DELETE FROM archivos WHERE id = 7")
+    fc_.commit()
     (fdir / "por_persona.npz").unlink()
     fm_ = photos_mod.Filter(people=(1,), who="Persona A", match=3)
     check(photos_mod.parse_filter(fm_.mode()) == fm_ and "match=3" in fm_.mode()
           and "match" not in fm_.replace(match=1).mode() and fm_.name() == "Persona A (también «?» y «??»)"
           and photos_mod.parse_filter("filter:people=1&match=9") is None,
           f"el filtro guarda cuáles caras cuentan (por defecto no se escribe): {fm_.mode()} · {fm_.name()}")
+    fs_ = photos_mod.Filter(people=(1, 2), who="Persona A y Persona B", alone=True)
+    check(photos_mod.parse_filter(fs_.mode()) == fs_ and "alone=1" in fs_.mode()
+          and "alone" not in fs_.replace(alone=False).mode() and fs_.name() == "Persona A y Persona B (sin nadie más)"
+          and fs_.replace(match=0).name() == "Persona A y Persona B (solo ✓, sin nadie más)"
+          and photos_mod.parse_filter("filter:people=1&alone=2") is None
+          and photos_mod.parse_filter("filter:q=x&alone=1") == photos_mod.Filter(q="x"),
+          f"el filtro guarda «sin nadie más»: {fs_.mode()} · {fs_.name()}")
     fa = fdb.faces_of(playa_f)[0]
     sug_a = fdb.suggest(fa["id"])
     check(sug_a[0][1] == "Persona A" and sug_a[0][2] > sug_a[1][2] + 0.3,
@@ -5280,7 +5312,8 @@ echo '</mame>'
               and ov.items[0]["sub"] == "4 fotos y videos" and "Amarillo marcar" in ov.hint and ctl._menu_sel == 0,
               f"la lista de personas: {ov.items}")
         await ctl.a_menu("ok")
-        check(ctl._people.get("matchask") and len(ov.items) == 4 and ov.items[1]["name"].startswith("✓ ")
+        check(ctl._people.get("matchask") and len(ov.items) == 5 and ov.items[1]["name"].startswith("✓ ")
+              and ov.items[4]["name"] == "Sin nadie más: no"
               and ctl._menu_sel == 1 and "Persona A · ¿Cuáles fotos?" in ov.title and not switched_p
               and all(it["icon"].endswith("retratos/5.jpg") for it in ov.items),
               f"OK en una persona: antes, cuáles fotos (la de siempre marcada): {ov.title} {[it['name'] for it in ov.items]}")
@@ -5308,6 +5341,14 @@ echo '</mame>'
         check(len(ov.items) == 2 and ctl._people["t9"] == "7", "0 borra la última letra")
         await ctl.a_menu("ok")
         check("Persona A y Persona B · ¿Cuáles fotos?" in ov.title, f"cuáles, de las dos: {ov.title}")
+        for _ in range(3):
+            await ctl.a_menu("down")
+        await ctl.a_menu("ok")   # «Sin nadie más»: se prende, y queda en la misma fila
+        check(ctl._people.get("matchask") and ov.items[4]["name"] == "✓ Sin nadie más: sí" and ctl._menu_sel == 4
+              and "sin nadie más" in ov.title and not ctl._people["base"].alone,
+              f"OK en «Sin nadie más» lo prende sin abrir: {ov.title} {ov.items[4]}")
+        for _ in range(3):
+            await ctl.a_menu("up")
         await ctl.a_menu("ok")
         await asyncio.sleep(0)
         await ov.hide()
@@ -5332,7 +5373,7 @@ echo '</mame>'
         await asyncio.sleep(0)
         await ov.hide()
         check(switched_p == [photos_mod.Filter(people=(1,), who="Persona A", match=3).mode(),
-                             "filter:people=1%2C2&who=Persona+A+y+Persona+B",
+                             "filter:people=1%2C2&who=Persona+A+y+Persona+B&alone=1",
                              "filter:kind=photos&date=2019&q=perro&people=2&who=Persona+B",
                              "filter:kind=photos&q=perro"],
               f"OK abre las personas; sobre otro filtro lo deja; ✕ las saca: {switched_p}")
