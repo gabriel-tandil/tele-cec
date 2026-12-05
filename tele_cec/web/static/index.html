@@ -1180,7 +1180,8 @@ function filterPage(app, root, focus) {
 // acercan y alejan; los lugares con más fotos van directo. «▶ Ver en la TV» muestra las de la zona del medio (el círculo azul).
 // El mapa lo arma el celular con los mosaicos sueltos (/api/fotos/mosaico: los que la Pi tiene guardados o pide a
 // OpenStreetMap), como un mapa de internet: se cargan los que se ven y una franja alrededor, así al arrastrar ya
-// están; al acercar o alejar, los del zoom anterior quedan agrandados o achicados abajo hasta que llegan los nuevos.
+// están; con el mapa quieto, también los del zoom de al lado (+ y −). Al acercar o alejar, los del zoom anterior
+// quedan agrandados o achicados abajo hasta que llegan los nuevos.
 // La Pi dice cuántas fotos hay en el círculo, los lugares y los círculos naranjas (dónde hay fotos) de la zona.
 const MAP_TILE = 256, MAP_MIN_Z = 3, MAP_MAX_Z = 18;
 const MAP_PRELOAD = 0.5;   // la franja precargada alrededor de lo que se ve, en partes del ancho y el alto
@@ -1257,7 +1258,7 @@ function mapPage(app, root, opts) {
             img = new Image();
             img.alt = "";
             img.decoding = "async";
-            img.onload = () => { img.dataset.ok = "1"; dropBack(); };
+            img.onload = () => { img.dataset.ok = "1"; dropBack(); preloadZooms(); };
             img.onerror = () => { failed++; img.style.visibility = "hidden"; img.dataset.ok = "1"; mapStatus(); dropBack(); };
             img.src = tileUrl(view.z, ((tx_ % n) + n) % n, ty);
             tiles.front.set(key, img);
@@ -1281,6 +1282,40 @@ function mapPage(app, root, opts) {
         }
         tiles.back.forEach((img) => img.remove());
         tiles.back.clear();
+      }
+      // Con todo lo de este zoom ya cargado (y el mapa quieto un momento), de fondo los del zoom de al lado (+ y −)
+      // de lo que se ve: así acercar o alejar ya los tiene. Se piden de a uno, sin apurar a los del mapa.
+      const early = new Set(), queue = [];
+      let zoomTimer = 0, loading = 0;
+      function preloadZooms() {
+        clearTimeout(zoomTimer);
+        zoomTimer = setTimeout(() => {
+          if (!view || drag || [...tiles.front.values()].some((img) => !img.dataset.ok)) return;
+          const s = scale(), w = box.clientWidth / s / 2, h = box.clientHeight / s / 2;
+          queue.length = 0;
+          for (const z of [view.z + 1, view.z - 1]) {
+            if (z < MAP_MIN_Z || z > MAP_MAX_Z) continue;
+            const k = 2 ** (z - view.z), n = 2 ** z, cx = view.x * k, cy = view.y * k;
+            for (let ty = Math.max(0, Math.floor((cy - h) / MAP_TILE)); ty <= Math.min(n - 1, Math.floor((cy + h) / MAP_TILE)); ty++)
+              for (let x_ = Math.floor((cx - w) / MAP_TILE); x_ <= Math.floor((cx + w) / MAP_TILE); x_++) {
+                const key = `${z}/${((x_ % n) + n) % n}/${ty}`;
+                if (!early.has(key)) queue.push(key);
+              }
+          }
+          nextEarly();
+        }, 600);
+      }
+      function nextEarly() {
+        while (loading < 2 && queue.length) {
+          const key = queue.shift();
+          if (early.has(key)) continue;
+          early.add(key);
+          const [z, x_, y_] = key.split("/");
+          const img = new Image();
+          loading++;
+          img.onload = img.onerror = () => { loading--; if (stack[stack.length - 1] === page) nextEarly(); };
+          img.src = tileUrl(z, x_, y_);
+        }
       }
       function setZoom(z) {  // los mosaicos de ahora pasan abajo (agrandados o achicados) hasta que lleguen los nuevos
         z = Math.max(MAP_MIN_Z, Math.min(MAP_MAX_Z, z));
@@ -1343,6 +1378,7 @@ function mapPage(app, root, opts) {
         zone.style.width = zone.style.height = zs + "px";
         layout();
         mapStatus();
+        preloadZooms();
         tx.textContent = `${r.where ? "Cerca de " + r.where : "En el círculo"}: ${r.count_text} (a ${r.km})`;
         tv.disabled = !r.count;
         // Los lugares con más fotos de lo que se ve: cambian al mover o acercar el mapa.
@@ -1379,6 +1415,7 @@ function mapPage(app, root, opts) {
         const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y, s = scale();
         drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
         if (drag.moved < 10) return;
+        queue.length = 0;
         view = {x: drag.vx - dx / s, y: Math.max(0, Math.min(MAP_TILE * 2 ** view.z, drag.vy - dy / s)), z: view.z};
         later();
       });
