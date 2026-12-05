@@ -8,7 +8,7 @@ los nombres al costado («Fulano ✓» si se lo puso; sin nombre, a quién se pa
   las personas más parecidas (con cuánto se parecen)
   escribir otro nombre con los números (como en un celular viejo) o el teclado: las personas con esas letras y
       «Nueva persona»
-  No es Fulano (la sugerida, sin nombre: no se la vuelve a sugerir) · No es nadie (desconocido) · No es una cara
+  No es Fulano (la sugerida, sin nombre: no se la vuelve a sugerir) · No es nadie conocido · No es una cara
   (un error del detector: no cuenta al filtrar «sin nadie más») · Sacar el nombre ·
   Deshacer lo último
 Los nombres quedan en la base de caras (ver apps/faces.py); el celular tiene el etiquetado completo.
@@ -44,8 +44,8 @@ def _nice_name(text: str) -> str:
 
 
 def _special_text(name: str | None) -> str:
-    """«no es nadie» o «no es una cara» para esas dos marcas; «» para las demás."""
-    return {faces_mod.IGNORE: "no es nadie", faces_mod.NOT_FACE: "no es una cara"}.get(name or "", "")
+    """«nadie conocido» o «no es una cara» para esas dos marcas; «» para las demás."""
+    return {faces_mod.IGNORE: "nadie conocido", faces_mod.NOT_FACE: "no es una cara"}.get(name or "", "")
 
 class FacesMenuMixin:
     """Mezclado en Controller (usa overlay, activities, _menu_* de MenuMixin)."""
@@ -211,7 +211,7 @@ class FacesMenuMixin:
                 row(f"No es {face['name']}", "Le saca el nombre y no se lo vuelve a sugerir para esta cara",
                     notthis=face["person"], pname=face["name"])
         if face["name"] != faces_mod.IGNORE:
-            row("No es nadie", "Una persona desconocida", ignore=True)
+            row("No es nadie conocido", "Una persona desconocida", ignore=True)
         if face["name"] != faces_mod.NOT_FACE:
             row("No es una cara", "Un error: una mancha, un dibujo, un cuadro… (no cuenta como «otra cara»)",
                 notface=True)
@@ -309,7 +309,7 @@ class FacesMenuMixin:
             note = f"Cara {st['sel'] + 1}: {item['new']} (persona nueva)"
         elif item.get("ignore"):
             await asyncio.to_thread(db.ignore, [face["id"]])
-            note = f"Cara {st['sel'] + 1}: no es nadie"
+            note = f"Cara {st['sel'] + 1}: nadie conocido"
         elif item.get("notface"):
             await asyncio.to_thread(db.not_face, [face["id"]])
             note = f"Cara {st['sel'] + 1}: no es una cara"

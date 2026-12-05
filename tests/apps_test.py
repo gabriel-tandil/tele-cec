@@ -4565,7 +4565,7 @@ echo '</mame>'
     check(fdb.files_with([1], alone=True) == {img_f} and fdb.files_with([2], alone=True) == set()
           and fdb.files_with([1, 2], alone=True) == {playa_f, vid_f, str(pf_root / "otra" / "carpeta.jpg")}
           and abuela_f not in fdb.files_with([1], 3, alone=True),
-          f"sin nadie más: ninguna otra cara (en un video, de ningún cuadro; ni «no es nadie»): "
+          f"sin nadie más: ninguna otra cara (en un video, de ningún cuadro; ni «nadie conocido»): "
           f"{fdb.files_with([1], alone=True)}")
     fc_ = fdb._c()
     fc_.execute("INSERT INTO archivos VALUES (7, 'foto', '2019/dos.jpg', 0, 1, NULL)")
@@ -4591,7 +4591,7 @@ echo '</mame>'
           and fdb.people_in(dos_f) == ["Persona A"] and faces_mod.face_text(faces_mod.NOT_FACE) == "",
           "«No es una cara» no cuenta como otra cara (ni es una persona)")
     fdb.ignore([unk2])
-    check(dos_f not in fdb.files_with([1], 3, alone=True), "«No es nadie» sí cuenta como otra cara")
+    check(dos_f not in fdb.files_with([1], 3, alone=True), "«Nadie conocido» sí cuenta como otra cara")
     fdb.undo()
     check(dos_f in fdb.files_with([1], 0, alone=True), "deshacer vuelve a «No es una cara»")
     fc_.execute("DELETE FROM caras WHERE archivo = 7")
@@ -5542,7 +5542,7 @@ echo '</mame>'
             await ctl.a_menu("ok")
             names_n = [it["name"] for it in ov.items]
             check(ctl._menu_mode == "facename" and names_n[0] == "Persona A" and "Otra persona…" in names_n
-                  and names_n.index("No es Persona B") < names_n.index("No es nadie") < names_n.index("Sacar el nombre")
+                  and names_n.index("No es Persona B") < names_n.index("No es nadie conocido") < names_n.index("Sacar el nombre")
                   < names_n.index("▶ Ver las fotos de Persona B") and ctl._menu_sel == 0 and ov.typing,
                   f"OK en una cara con nombre: primero cambiarlo (por si está mal); ver sus fotos, abajo: {names_n}")
             await ctl.a_menu("pick:7")  # «p»
@@ -5562,7 +5562,7 @@ echo '</mame>'
             await ctl.a_menu("ok")
             nf_at = next(i for i, it in enumerate(ov.items) if it.get("notface"))
             check(ov.items[nf_at]["name"] == "No es una cara" and any(it.get("ignore") for it in ov.items),
-                  f"«No es una cara», aparte de «No es nadie»: {[it['name'] for it in ov.items]}")
+                  f"«No es una cara», aparte de «No es nadie conocido»: {[it['name'] for it in ov.items]}")
             for _ in range(nf_at):
                 await ctl.a_menu("down")
             await ctl.a_menu("ok")

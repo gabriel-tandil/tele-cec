@@ -45,7 +45,7 @@ MAX_PEOPLE = 10        # en un filtro, como mucho
 UNDO_MAX = 200
 BACKUPS_KEPT = 14      # respaldos diarios de los nombres que se guardan
 # Quién parece ser una cara sin nombre, según el parecido con la persona más parecida (medido con las caras ya
-# nombradas: 9 de cada 10 dan 0,62 o más; de las marcadas «no es nadie», solo 1 de cada 7):
+# nombradas: 9 de cada 10 dan 0,62 o más; de las marcadas «nadie conocido», solo 1 de cada 7):
 SURE = 0.62            # desde acá: solo el nombre
 MAYBE = 0.52           # desde acá: «Fulano ?»
 FLOOR = 0.42           # desde acá: «Fulano ??»; menos, no se dice
@@ -360,7 +360,7 @@ class FaceDB:
                    alone: bool = False) -> set[str]:
         """Las fotos y videos (rutas reales) donde están TODAS esas personas: con el nombre puesto y, según match
         (ver MATCH_CUTS; uno para todas o uno por persona, en el orden de ids), también las caras sin nombre que se
-        les parecen. alone: y nadie más, ni siquiera una cara desconocida o «no es nadie» (las «no es una cara» no
+        les parecen. alone: y nadie más, ni siquiera una cara desconocida o «nadie conocido» (las «no es una cara» no
         cuentan): cada cara (de todos los cuadros, en un video) tiene que ser de una de ellas (con el nombre puesto
         o, según su match, sin nombre y parecida)."""
         if not self.available() or not ids:
@@ -402,7 +402,7 @@ class FaceDB:
 
     def _files_with_others(self, c: sqlite3.Connection, ids: Any, ok_faces: set[int]) -> set[str]:
         """(files_with, con alone) Las fotos y videos que tienen alguna cara que no es de esas personas: con otro
-        nombre (o «no es nadie»), o sin nombre y que no está en ok_faces. Las «no es una cara» no cuentan."""
+        nombre (o «nadie conocido»), o sin nombre y que no está en ok_faces. Las «no es una cara» no cuentan."""
         want = {int(p) for p in ids}
         want |= {p for (p,) in c.execute("SELECT id FROM personas WHERE nombre = ?", (NOT_FACE,))}
         bad: set[int] = set()
