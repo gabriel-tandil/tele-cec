@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -42,6 +43,8 @@ def icon_url(icon: str) -> str:
 
 
 PHOTO_PREVIEW = 150   # cuántas miniaturas manda al celular un filtro de Fotos
+LIST_PAGE = 500      # «solo en el celular»: de a cuántas manda la lista de un filtro
+LIST_KEEP_S = 900    # y cuánto se guarda la lista armada (para las páginas siguientes)
 MAP_STATE_S = 120     # el mapa del celular: cuánto se guardan los puntos (dónde hay fotos) entre un toque y otro
 
 
@@ -58,6 +61,7 @@ class MenuWeb:
         self._lock = asyncio.Lock()
         self._map_states: dict[str, tuple[float, mapview.MapState]] = {}   # el mapa de Fotos del celular
         self._map_png: Path | None = None
+        self._lists: dict[tuple, tuple[float, list[str], str, int]] = {}   # «solo en el celular»: las listas armadas
 
     def invalidate(self) -> None:
         self._at = 0.0
@@ -258,6 +262,54 @@ class MenuWeb:
         return {"what": flt.name(), "mode": flt.mode(), "total": len(files), "photos": len(files) - videos, "videos": videos,
                 "count": _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt),
                 "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in files[:PHOTO_PREVIEW]]}
+
+    async def photo_list(self, query: dict[str, str]) -> dict[str, Any]:
+        """«Solo en el celular»: toda la lista de un filtro de Fotos, en el orden en que la mostraría la TV, de a
+        páginas (offset, limit ≤ LIST_PAGE). Al azar: mezclada con `seed` (vuelve en la respuesta: las páginas
+        siguientes la mandan para que sea la misma mezcla). La lista armada se guarda un rato (varias páginas)."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or act.command:
+            return {"error": "No hay Fotos"}
+        root = self.allowed_folder("fotos", query.get("path", ""))
+        if root is None or not root.is_dir():
+            return {"error": "Esa carpeta no está entre las configuradas"}
+        photos = activities_mod.photos
+        mode = query.get("mode") or ""
+        flt = photos.parse_filter(mode)
+        if flt is None:
+            return {"error": "Elegí personas, fechas, un lugar o escribí qué buscar"}
+        try:
+            offset = max(0, int(query.get("offset") or 0))
+            limit = max(1, min(LIST_PAGE, int(query.get("limit") or LIST_PAGE)))
+            seed = int(query.get("seed") or 0)
+        except ValueError:
+            return {"error": "Pedido inválido"}
+        self.ctl.power.last_activity = time.monotonic()
+        key = (str(root), flt.mode(), seed)
+        cached = self._lists.get(key)
+        if cached is None or time.monotonic() - cached[0] > LIST_KEEP_S:
+            if flt.q and not act.searcher.installed():
+                return {"error": act.searcher.missing_text()}
+            files = await act.filter_files(root, flt)
+            if files is None:
+                return {"error": act.searcher.error or "No se pudo buscar"}
+            order, files = await asyncio.to_thread(act.ordered, files, flt.mode())
+            if order == "random":
+                seed = seed or random.randrange(1, 2 ** 31)
+                key = (str(root), flt.mode(), seed)
+                files = list(files)
+                random.Random(seed).shuffle(files)
+            else:
+                seed = 0
+            if len(self._lists) > 4:
+                self._lists.clear()
+            self._lists[key] = (time.monotonic(), files, order, seed)
+            cached = self._lists[key]
+        _t, files, order, seed = cached
+        part = files[offset:offset + limit]
+        return {"what": flt.name(), "mode": flt.mode(), "total": len(files), "offset": offset, "order": order,
+                "seed": seed, "delay_s": float(act.cfg.get("delay_s", 8) or 8),
+                "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in part]}
 
     async def photo_map(self, query: dict[str, str]) -> dict[str, Any]:
         """El mapa de las fotos para el celular: lat, lon y z (o tap=x,y: centrar donde se tocó, en partes del

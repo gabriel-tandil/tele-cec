@@ -692,13 +692,22 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     def arrange(self, files: list[str], mode: str) -> list[str]:
         """Ordena la presentación según el orden elegido (o el de siempre para ese modo): deja order_now y
         random_order (la mezcla la hace open, para empezar por la foto que se veía)."""
+        order, out = self.ordered(files, mode)
+        self.order_now = order
+        self.random_order = order == "random" and len(files) > 1
+        return out
+
+    def ordered(self, files: list[str], mode: str) -> tuple[str, list[str]]:
+        """(el orden, la lista ordenada) como la arma la presentación, sin tocar nada de la que se ve (también para
+        mirar «solo en el celular»). Al azar vuelve sin mezclar: la mezcla la hace quien la usa."""
         order = self.order or self.default_order(mode, files)
         if order == "relevance" and not parse_search_mode(mode):
             order = self.default_order(mode, files)  # «por parecido» sin una búsqueda: el de siempre de ese modo
         if len(files) < 2:
             order = self.order or "folder"
-        self.order_now = order
-        self.random_order = order == "random" and len(files) > 1
+        return order, self._ordered(files, mode, order)
+
+    def _ordered(self, files: list[str], mode: str, order: str) -> list[str]:
         if order in ("oldest", "newest"):
             return self.date_sort(files, newest=order == "newest")
         if order == "folder" and mode not in MODES:  # (en los otros modos mode_files ya viene carpeta por carpeta)

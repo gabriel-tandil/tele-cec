@@ -76,6 +76,7 @@ STATE_TTL_S = 0.8       # varios celulares mirando: el estado se arma como mucho
 OUTPUTS_TTL_S = 6.0     # las salidas de sonido cambian poco (pw-dump y bluetoothctl tardan un poco)
 HEADER = "x-tele-cec"
 SHARE_MAX_MB = 150.0  # Fotos: lo más grande que se baja al celular ([web] share_max_mb)
+FRAME_PX = 1280      # el espejo, «cuadro fijo»: el ancho del cuadro de un video
 CHUNK = 256 * 1024   # un archivo grande se manda de a pedazos (no entero en memoria)
 
 # Teclas que acepta la página (las del control remoto que dibuja).
@@ -135,6 +136,7 @@ class WebRemote:
         self._qr_warned = False
         self._thumbs: dict[str, bytes] = {}   # miniaturas de Fotos (para los resultados de una búsqueda)
         self._thumb_lock = asyncio.Lock()
+        self._mirror_info: tuple[tuple[str, int], float, dict[str, Any]] | None = None  # los datos de lo que se ve
         self.server: asyncio.AbstractServer | None = None
         self._state: dict[str, Any] | None = None
         self._state_at = 0.0
@@ -299,8 +301,16 @@ class WebRemote:
                 return _json(await self.music.queue())
             if path == "/api/fotos/actual":  # la foto que se ve en la TV, para bajarla al celular
                 return _json(await self.photo_current())
-            if path == "/api/fotos/archivo":  # el archivo de una foto (solo imágenes de las carpetas de Fotos)
+            if path == "/api/fotos/archivo":  # el archivo de una foto (o, para mirar con view=1, de un video de Videos)
                 return await self.photo_file(query, headers)
+            if path == "/api/espejo":  # lo que se ve en la TV (Fotos o Videos), para seguirlo en el celular
+                return _json(await self.mirror())
+            if path == "/api/espejo/cuadro":  # un cuadro de un video (el modo «cuadro fijo» del espejo)
+                return await self.mirror_frame(query)
+            if path == "/api/fotos/datos":  # los datos de una foto (fecha, lugar, quiénes…): «solo en el celular»
+                return _json(await self.photo_data(query))
+            if path == "/api/fotos/lista":  # toda la lista de un filtro, de a páginas: «solo en el celular»
+                return _json(await self.menu.photo_list(query))
             if path == "/api/music/art":
                 art = await self.music.art(query)
                 if art is None:
@@ -352,8 +362,10 @@ class WebRemote:
             return _json({"ok": ok} if ok else {"ok": False, "error": "Esa búsqueda ya no estaba"})
         if path == "/api/fotos/ocultar-lugar":  # Viajes: ocultar (o volver a mostrar) los viajes a un lugar
             return _json(await self.menu.photo_hide_place(str(data.get("place") or ""), bool(data.get("hidden", True))))
-        if path == "/api/fotos/favorite":  # la foto que se ve en la TV: guardarla en Favoritas (o sacarla)
-            return _json(await self.photo_favorite())
+        if path == "/api/fotos/favorite":  # la foto que se ve en la TV (o la de `path`): a Favoritas (o sacarla)
+            return _json(await self.photo_favorite(str(data.get("path") or "")))
+        if path == "/api/espejo/control":  # el espejo: anterior, siguiente o pausa de lo que se ve en la TV
+            return _json(await self.mirror_control(str(data.get("do") or "")))
         if path == "/api/search":
             return _json(await self.search(str(data.get("app") or ""), str(data.get("text") or "")))
         if path == "/api/text":
@@ -575,19 +587,31 @@ class WebRemote:
         return {"ok": True}
 
     # ---------------------------------------------------------------- Fotos: favoritas
-    async def photo_favorite(self) -> dict[str, Any]:
+    async def photo_favorite(self, path: str = "") -> dict[str, Any]:
+        """★ de Fotos: la que se ve en la TV o, con `path`, esa (la que se mira «solo en el celular")."""
         act = self.ctl.activities.get("fotos")
-        if not isinstance(act, activities_mod.PhotosActivity) or not act.running():
-            return {"ok": False, "error": "Fotos no está abierto"}
-        info = await act.photo_info()
-        if not info:
-            return {"ok": False, "error": "No se sabe qué foto se está viendo"}
-        added = await asyncio.to_thread(act.toggle_favorite, info["path"])
+        if not isinstance(act, activities_mod.PhotosActivity):
+            return {"ok": False, "error": "No hay Fotos"}
+        if path:
+            found = await asyncio.to_thread(self._photo_path, act, path)
+            if found is None:
+                return {"ok": False, "error": "Esa foto no está entre las carpetas de Fotos"}
+            path = path if act.is_favorite(path) else str(found[0])
+        else:
+            if not act.running():
+                return {"ok": False, "error": "Fotos no está abierto"}
+            info = await act.photo_info()
+            if not info:
+                return {"ok": False, "error": "No se sabe qué foto se está viendo"}
+            path = info["path"]
+        added = await asyncio.to_thread(act.toggle_favorite, path)
         if added is None:
             return {"ok": False, "error": "No se pudo guardar la lista de favoritas"}
-        await act.refresh_corner()
+        self._mirror_info = None  # (el espejo vuelve a leer si es ★)
+        if act.running():
+            await act.refresh_corner()
         n = len(act.favorites())
-        log.info("Celular: %s %s", "guardo en Favoritas" if added else "saco de Favoritas", Path(info["path"]).name)
+        log.info("Celular: %s %s", "guardo en Favoritas" if added else "saco de Favoritas", Path(path).name)
         return {"ok": True, "added": added, "count": n,
                 "message": f"★ Guardada en Favoritas ({n})" if added else f"Sacada de Favoritas ({n})"}
 
@@ -611,14 +635,173 @@ class WebRemote:
         path, size = found
         if size > self.share_max:
             log.info("Celular: %s es demasiado grande para compartir (%s)", path.name, _size_text(size))
-            return {"ok": False, "error": f"El archivo es demasiado grande para compartir ({_size_text(size)}; "
-                                          f"el límite es {_size_text(self.share_max)})"}
-        lines = act.describe_photo(info).split("\n")
+            return {"ok": False, "error": self._too_big(size)}
+        d = await asyncio.to_thread(self._media_info, act, path, size, info)
         log.info("Celular: muestro para bajar %s", path.name)
-        pos = next((x for x in lines[2:] if x.startswith("Foto ")), "")   # (antes puede ir «Personas: …»)
-        return {"ok": True, "name": path.name, "where": lines[0], "pos": pos,
-                "size": size, "video": path.suffix.lower() in activities_mod.VIDEO_EXT,
+        return {"ok": True, "name": d["name"], "where": d["where"], "pos": d["pos"], "size": size, "video": d["video"],
                 "url": "/api/fotos/archivo?" + urllib.parse.urlencode({"p": str(path)})}
+
+    def _too_big(self, size: int) -> str:
+        return (f"El archivo es demasiado grande para compartir ({_size_text(size)}; "
+                f"el límite es {_size_text(self.share_max)})")
+
+    def _media_info(self, act: Any, path: Path, size: int, info: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Lo que la página muestra de una foto o un video (bloquea un poco: en un hilo): nombre, carpeta, número
+        (con info de la presentación), quiénes, fecha, lugar, si es ★, la dirección para mirarlo (sin límite de
+        tamaño: se trae de a pedazos) y para bajarlo (solo hasta share_max_mb). id: para saber si cambió."""
+        from ..apps import photodates, placenames  # noqa: PLC0415
+        raw = str(info["path"]) if info else str(path)
+        video = path.suffix.lower() in activities_mod.VIDEO_EXT
+        out: dict[str, Any] = {"id": hashlib.sha1(raw.encode()).hexdigest()[:16], "name": path.name, "where": "",
+                               "pos": "", "people": "", "date": "", "ago": "", "place": "", "video": video,
+                               "size": size, "dl_ok": size <= self.share_max,
+                               "dl_error": "" if size <= self.share_max else self._too_big(size),
+                               "url": "/api/fotos/archivo?" + urllib.parse.urlencode({"p": str(path), "view": "1"}),
+                               "dl": "/api/fotos/archivo?" + urllib.parse.urlencode({"p": str(path), "dl": "1"}),
+                               "fav": False}
+        try:
+            out["fav"] = bool(act.is_favorite(raw))
+        except Exception:  # noqa: BLE001
+            pass
+        if isinstance(act, activities_mod.PhotosActivity):
+            lines = act.describe_photo(info or {"path": str(path)}).split("\n")
+            out["where"] = lines[0]
+            out["pos"] = next((x for x in lines[2:] if x.startswith("Foto ")), "")
+            out["people"] = act.people_line(raw).removeprefix("Personas: ")
+            try:
+                parts = photodates.date_parts(raw, photodates.dates().date_of(raw))
+                if parts:
+                    out["date"], out["ago"] = photodates.date_text(parts)
+            except Exception:  # noqa: BLE001  (sin fecha: el resto igual)
+                log.debug("Celular: no pude leer la fecha de %s", raw, exc_info=True)
+            try:
+                from ..apps import photoplaces  # noqa: PLC0415
+                gps = photoplaces.places().known([raw]).get(raw)
+                names = placenames.names()
+                found = names.nearest(*gps) if gps and names.available() else None
+                out["place"] = found[0] if found else ""
+            except Exception:  # noqa: BLE001
+                log.debug("Celular: no pude leer el lugar de %s", raw, exc_info=True)
+        else:  # Videos: la carpeta, contada desde la configurada
+            from ..apps.folders import describe_folder  # noqa: PLC0415
+            base = next((Path(r) for r in act.roots() if path.is_relative_to(Path(r).resolve())), None)
+            where = describe_folder(base) if base else str(path.parent)
+            try:
+                rel = path.parent.relative_to(base.resolve()) if base else None
+            except ValueError:
+                rel = None
+            if rel is not None and str(rel) != ".":
+                where += " › " + " › ".join(rel.parts)
+            out["where"] = where
+        return out
+
+    @staticmethod
+    def _video_path(act: Any, raw: str) -> tuple[Path, int] | None:
+        """Un video de las carpetas de Videos (y su tamaño); si no, None."""
+        try:
+            path = Path(raw).resolve()
+            if path.suffix.lower() not in activities_mod.VIDEO_EXT or not path.is_file():
+                return None
+            size = path.stat().st_size
+            roots = [Path(r).resolve() for r in act.roots()]
+        except (OSError, RuntimeError, ValueError):
+            return None
+        if not any(path.is_relative_to(r) for r in roots) or size <= 0:
+            return None
+        return path, size
+
+    def _view_path(self, raw: str) -> tuple[Path, int] | None:
+        """Para mirar en el celular: de las carpetas de Fotos o un video de las de Videos."""
+        fotos, videos = self.ctl.activities.get("fotos"), self.ctl.activities.get("videos")
+        found = None
+        if isinstance(fotos, activities_mod.PhotosActivity):
+            found = self._photo_path(fotos, raw)
+        if found is None and isinstance(videos, activities_mod.VideosActivity):
+            found = self._video_path(videos, raw)
+        return found
+
+    # ---------------------------------------------------------------- el espejo: ver en el celular lo de la TV
+    async def mirror(self) -> dict[str, Any]:
+        """Lo que se ve en la TV, para que el celular lo siga (lo pregunta cada segundo, solo con el espejo abierto):
+        kind = fotos, videos o nada; los datos de la foto o el video y, si es un video, por dónde va (time, en
+        segundos, a la hora `at` del servidor) y si está en pausa."""
+        ctl = self.ctl
+        cur = ctl.current_app() if not ctl.power.asleep else None
+        act = ctl.activities.get(cur) if cur in ("fotos", "videos") else None
+        if act is None or not act.running():
+            return {"kind": "nada", "text": "La TV no está mostrando Fotos ni Videos"}
+        if isinstance(act, activities_mod.PhotosActivity):
+            info = await act.photo_info()
+            if not info:
+                return {"kind": "nada", "text": "Esperando la foto…"}
+            found = await asyncio.to_thread(self._photo_path, act, info["path"])
+        else:
+            raw = await act.current_path()
+            info = None
+            found = await asyncio.to_thread(self._video_path, act, raw) if raw else None
+        if found is None:
+            return {"kind": "nada", "text": "Lo que se ve en la TV no se puede mostrar acá"}
+        key = (str(found[0]), found[1])
+        cached = self._mirror_info
+        if cached is None or cached[0] != key or time.monotonic() - cached[1] > 10:
+            d = await asyncio.to_thread(self._media_info, act, found[0], found[1], info)
+            self._mirror_info = (key, time.monotonic(), d)
+        else:
+            d = dict(cached[2])
+            if info and info.get("total"):  # el número puede cambiar (otra vuelta de la lista)
+                d["pos"] = f"Foto {info['index']:,} de {info['total']:,}".replace(",", ".")
+        out = {"kind": cur, **d}
+        if d["video"] and getattr(act, "backend", "mpv") == "mpv":
+            pos, paused = await act.mpv.get("time-pos"), await act.mpv.get("pause")
+            out.update({"time": float(pos or 0), "paused": bool(paused), "at": time.time()})
+        elif isinstance(act, activities_mod.PhotosActivity):
+            out["paused"] = bool(act.paused)
+        return out
+
+    async def mirror_control(self, do: str) -> dict[str, Any]:
+        """El espejo: «prev», «next» o «pause» sobre lo que se ve en la TV (en Videos, prev y next van 10 s)."""
+        ctl = self.ctl
+        cur = ctl.current_app()
+        act = ctl.activities.get(cur) if cur in ("fotos", "videos") else None
+        if act is None or not act.running() or do not in ("prev", "next", "pause"):
+            return {"ok": False, "error": "La TV no está mostrando Fotos ni Videos"}
+        ctl.power.note_key()
+        log.info("Celular (espejo): %s en %s", do, act.name)
+        if cur == "fotos":
+            await ctl.a_fotos({"prev": "previous", "next": "next", "pause": "pause"}[do])
+        elif do == "pause":
+            await act.play_pause()
+        else:
+            await act.seek(-10 if do == "prev" else 10)
+        self._mirror_info = None if do != "pause" else self._mirror_info
+        return {"ok": True}
+
+    async def mirror_frame(self, query: dict[str, str]) -> tuple[int, bytes, str, dict[str, str]]:
+        """Un cuadro JPEG (~1280 px) de un video de Fotos o de Videos, en el segundo t."""
+        found = await asyncio.to_thread(self._view_path, query.get("p", ""))
+        if found is None or found[0].suffix.lower() not in activities_mod.VIDEO_EXT:
+            return 404, b"", "text/plain", {}
+        try:
+            t = max(0.0, float(query.get("t") or 0))
+        except ValueError:
+            t = 0.0
+        async with self._thumb_lock:
+            data = await asyncio.to_thread(_video_frame, found[0], t)
+        if not data:
+            return 404, b"", "text/plain", {}
+        return 200, data, "image/jpeg", {"Cache-Control": "no-store"}
+
+    async def photo_data(self, query: dict[str, str]) -> dict[str, Any]:
+        """Los datos de una foto o video de Fotos (para mirarla «solo en el celular»)."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity):
+            return {"ok": False, "error": "No hay Fotos"}
+        raw = query.get("p", "")
+        found = await asyncio.to_thread(self._photo_path, act, raw)
+        if found is None:
+            return {"ok": False, "error": "Esa foto no está entre las carpetas de Fotos"}
+        d = await asyncio.to_thread(self._media_info, act, found[0], found[1], {"path": raw})
+        return {"ok": True, **d}
 
     @staticmethod
     def _photo_path(act: Any, raw: str) -> tuple[Path, int] | None:
@@ -661,12 +844,17 @@ class WebRemote:
         """El archivo, de a pedazos y con Range (para ver un video en el celular sin bajarlo entero)."""
         act = self.ctl.activities.get("fotos")
         found = None
-        if isinstance(act, activities_mod.PhotosActivity):
+        # view=1 (el espejo, «solo en el celular»): para mirar, sin límite de tamaño (se trae de a pedazos lo que se
+        # mira) y también los videos de Videos; bajarlo (dl=1) sigue con el límite.
+        view = query.get("view") == "1" and not query.get("dl")
+        if view:
+            found = await asyncio.to_thread(self._view_path, query.get("p", ""))
+        elif isinstance(act, activities_mod.PhotosActivity):
             found = await asyncio.to_thread(self._photo_path, act, query.get("p", ""))  # puede estar en Samba
         if found is None:
             return 404, "Ese archivo no se puede bajar\n".encode(), "text/plain; charset=utf-8", {}
         path, size = found
-        if size > self.share_max:
+        if size > self.share_max and not view:
             return 413, "Demasiado grande para compartir\n".encode(), "text/plain; charset=utf-8", {}
         extra = {"Content-Disposition": _disposition("attachment" if query.get("dl") else "inline", path.name),
                  "Cache-Control": "private, max-age=3600", "Accept-Ranges": "bytes"}
@@ -857,6 +1045,7 @@ class WebRemote:
                 return {"ok": False, "error": "No se está viendo ningún video"}
         if self.menu.allowed_folder("videos", path) is None:
             return {"ok": False, "error": "Ese video no está entre las carpetas de Videos"}
+        self._mirror_info = None
         added = await asyncio.to_thread(act.toggle_favorite, path)
         if added is None:
             return {"ok": False, "error": "No se pudo guardar la lista de favoritos"}
@@ -1044,6 +1233,19 @@ def _make_thumb(path: Path) -> bytes | None:
     except Exception:  # noqa: BLE001
         log.debug("Miniatura: no pude con %s", path, exc_info=True)
         return None
+
+
+def _video_frame(path: Path, t: float) -> bytes | None:
+    """Un cuadro JPEG de un video en el segundo t (con ffmpeg), de hasta FRAME_PX de ancho. None si no se puede."""
+    if not shutil.which("ffmpeg"):
+        return None
+    try:
+        out = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1",
+                              "-vf", f"scale='min({FRAME_PX},iw)':-2", "-f", "image2", "-c:v", "mjpeg", "-q:v", "4",
+                              "pipe:1"], capture_output=True, timeout=30, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out or None
 
 
 def _disposition(kind: str, name: str) -> str:

@@ -1057,6 +1057,81 @@ async def main() -> int:
                       f"más grande que [web] share_max_mb: lo dice: {r2}")
                 st, _, _ = await http(port, "GET", r["url"])
                 check(st == 413, f"y tampoco se baja por la dirección: {st}")
+                view = r["url"] + "&view=1"
+                st, hd, data = await http(port, "GET", view, headers={"Range": "bytes=0-99"})
+                st2, _, _ = await http(port, "GET", view + "&dl=1")
+                check(st == 206 and data == vid[:100] and st2 == 413,
+                      f"para mirar (view=1, el espejo): sin límite, de a pedazos; para bajarlo, sí: {st} {st2}")
+
+                print("Ver en el celular lo que se ve en la TV (el espejo)")
+                cur_b = ctl.cur
+                did: list = []
+
+                async def fake_a_fotos(arg):
+                    did.append(arg)
+                ctl.a_fotos = fake_a_fotos
+                ctl.cur = None
+                _, _, body = await http(port, "GET", "/api/espejo")
+                check(json.loads(body)["kind"] == "nada", f"sin Fotos ni Videos en la TV: lo dice ({body!r})")
+                ctl.cur = "fotos"
+                shown[0] = str(pic)
+                _, _, body = await http(port, "GET", "/api/espejo")
+                m = json.loads(body)
+                check(m["kind"] == "fotos" and m["name"] == "Cumpleaños 1.jpg" and m["pos"] == "Foto 3 de 9"
+                      and m["where"].endswith("Viaje ñandú") and not m["video"] and m["dl_ok"] and "view=1" in m["url"]
+                      and len(m["id"]) == 16, f"la foto que se ve, con sus datos: {m}")
+                shown[0] = str(sub / "video.mp4")
+
+                class FakeMpv:
+                    async def get(self, prop):
+                        return {"time-pos": 12.5, "pause": True}.get(prop)
+                real_mpv = (fotos.mpv, fotos.use_mpv)
+                fotos.mpv, fotos.use_mpv = FakeMpv(), (lambda *a: True)
+                try:
+                    _, _, body = await http(port, "GET", "/api/espejo")
+                    m2 = json.loads(body)
+                finally:
+                    fotos.mpv, fotos.use_mpv = real_mpv
+                check(m2["video"] and m2["time"] == 12.5 and m2["paused"] and m2["id"] != m["id"] and not m2["dl_ok"]
+                      and "demasiado grande" in m2["dl_error"],
+                      f"un video: por dónde va, si está en pausa y que es muy grande para bajarlo (pero se mira): {m2}")
+                _, _, body = await http(port, "POST", "/api/espejo/control", {"do": "next"}, H)
+                _, _, body2 = await http(port, "POST", "/api/espejo/control", {"do": "borrar"}, H)
+                check(json.loads(body)["ok"] and did == ["next"] and not json.loads(body2)["ok"],
+                      f"◀ ⏯ ▶ desde el espejo (y nada más): {did}")
+                st, _, _ = await http(port, "GET", "/api/espejo/cuadro?" + urllib.parse.urlencode({"p": str(pic), "t": "1"}))
+                st2, _, _ = await http(port, "GET", "/api/espejo/cuadro?" + urllib.parse.urlencode({"p": str(outside)}))
+                check(st == 404 and st2 == 404, f"el cuadro fijo: solo de videos de las carpetas ({st} {st2})")
+                _, _, body = await http(port, "GET", "/api/fotos/datos?" + urllib.parse.urlencode({"p": str(pic)}))
+                _, _, body2 = await http(port, "GET", "/api/fotos/datos?" + urllib.parse.urlencode({"p": str(outside)}))
+                check(json.loads(body)["ok"] and json.loads(body)["name"] == "Cumpleaños 1.jpg" and not json.loads(body2)["ok"],
+                      "solo en el celular: los datos de una foto (de las carpetas, nada más)")
+                _, _, body = await http(port, "POST", "/api/fotos/favorite", {"path": str(pic)}, H)
+                _, _, body2 = await http(port, "POST", "/api/fotos/favorite", {"path": str(outside)}, H)
+                r3 = json.loads(body)
+                check(r3["ok"] and r3["added"] and fotos.is_favorite(str(pic)) and not json.loads(body2)["ok"],
+                      f"★ de la que se mira solo en el celular (de las carpetas, nada más): {r3}")
+                await http(port, "POST", "/api/fotos/favorite", {"path": str(pic)}, H)
+                ten = [str(sub / f"f{i}.jpg") for i in range(10)]
+
+                async def fake_ff(root_, flt_):
+                    return list(ten)
+                real_ff, real_order = fotos.filter_files, fotos.order
+                fotos.filter_files, fotos.order = fake_ff, "random"
+                try:
+                    q0 = {"path": str(tmp_r), "mode": "filter:date=2000..2010", "limit": 4}
+                    _, _, b1 = await http(port, "GET", "/api/fotos/lista?" + urllib.parse.urlencode(q0))
+                    l1 = json.loads(b1)
+                    pages = [p_["path"] for p_ in l1["items"]]
+                    while len(pages) < l1["total"]:
+                        _, _, bn = await http(port, "GET", "/api/fotos/lista?" + urllib.parse.urlencode(
+                            {**q0, "offset": len(pages), "seed": l1["seed"]}))
+                        pages += [p_["path"] for p_ in json.loads(bn)["items"]]
+                finally:
+                    fotos.filter_files, fotos.order = real_ff, real_order
+                check(l1["total"] == 10 and l1["order"] == "random" and l1["seed"] and sorted(pages) == sorted(ten)
+                      and len(set(pages)) == 10, f"al azar: mezclada una vez, las páginas sin repetir ni perder: {pages}")
+                ctl.cur = cur_b
             finally:
                 web.share_max_mb = real_max
             check(server._size_text(100 * 1024 * 1024) == "100 MB" and server._size_text(3554611) == "3,4 MB"
@@ -1085,6 +1160,20 @@ async def main() -> int:
                   f"buscar y filtrar: de qué años hay fotos y si está el buscador (o por qué no): {r}")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": "/etc"}))
             check("error" in json.loads(body), "una carpeta que no es de Fotos: no")
+            li = "/api/fotos/lista?"
+            _, _, body = await http(port, "GET", li + up.urlencode({"path": str(tmp_r), "mode": "filter:date=1900..2099"}))
+            r = json.loads(body)
+            if "error" not in r:
+                got_l = list(r["items"])
+                _, _, body = await http(port, "GET", li + up.urlencode({"path": str(tmp_r), "mode": "filter:date=1900..2099",
+                                                                        "offset": 1, "limit": 1, "seed": r["seed"]}))
+                r2 = json.loads(body)
+                check(r["total"] == len(got_l) and r["delay_s"] > 0 and (not got_l or r2["items"] == got_l[1:2]),
+                      f"solo en el celular: la lista del filtro, de a páginas, siempre la misma: {r} {r2}")
+            else:
+                check("error" in r, f"solo en el celular: la lista (o por qué no): {r}")
+            _, _, body = await http(port, "GET", li + up.urlencode({"path": "/etc", "mode": "filter:date=1900..2099"}))
+            check("error" in json.loads(body), "la lista de una carpeta que no es de Fotos: no")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:kind=photos"}))
             check(json.loads(body).get("error") == "Elegí personas, fechas, un lugar o escribí qué buscar",
                   "sin personas, fechas, lugar ni texto: lo pide")

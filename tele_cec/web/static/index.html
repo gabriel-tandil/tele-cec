@@ -93,6 +93,7 @@
     border-radius: 6px; background: rgba(0,0,0,0.6); color: #fff; }
   .shead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 12px 6px 0; }
   .shead .sub { color: var(--muted); font-size: 14px; }
+  .shead .hbtns { display: grid; gap: 6px; }
   .shead .sub div { white-space: normal; overflow: visible; text-overflow: clip; }   /* qué se ve: entero, en renglones */
   .mapbox { position: relative; margin: 6px 2px 0; border-radius: 12px; overflow: hidden; background: #e1e1dc;
     aspect-ratio: 16 / 10; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
@@ -228,6 +229,25 @@
   .ph-hint { color: var(--muted); font-size: 13px; text-align: center; margin-top: 10px; }
   a.go.ph-dl { display: flex; justify-content: center; align-items: center; gap: 8px; text-decoration: none; margin-top: 12px; }
   a.go.ph-dl svg.i { width: 22px; height: 22px; }
+  /* Ver en el celular (el espejo de la TV o «solo en el celular»): la foto o el video, sus datos y los botones */
+  .vw-box { position: relative; display: grid; place-items: center; min-height: 40vh; margin: 2px -6px 10px;
+    border-radius: 14px; background: #000; color: var(--muted); font-size: 14px; overflow: hidden; touch-action: pan-y; }
+  .vw-box > img, .vw-box > video { grid-area: 1 / 1; display: block; max-width: 100%; max-height: 68vh; object-fit: contain;
+    transition: opacity .35s; -webkit-touch-callout: default; }
+  .vw-box > video { width: 100%; }
+  .vw-box > .vw-msg { grid-area: 1 / 1; padding: 20px; text-align: center; }
+  .vw-box > .vw-tag { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 8px; font-size: 12px;
+    background: rgba(0,0,0,0.6); color: #fff; pointer-events: none; }
+  .vw-info { margin: 0 4px; }
+  .vw-info .np-title { font-size: 17px; }
+  .vw-info .ln { color: var(--muted); font-size: 14px; margin-top: 3px; }
+  .vw-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px 0 4px; }
+  .vw-bar button, .vw-bar a { min-width: 48px; height: 48px; padding: 0 12px; border-radius: 12px; display: grid;
+    place-items: center; background: rgba(255,255,255,0.08); color: var(--text); font-weight: 700; text-decoration: none; }
+  .vw-bar button.on { background: var(--sel-bg); color: var(--sel-text); }
+  .vw-bar button:disabled { opacity: .4; }
+  .vw-bar svg.i { width: 24px; height: 24px; }
+  .vw-bar .txt { font-size: 14px; }
   .opts button { padding: 14px; text-align: left; border-radius: 12px; background: rgba(255,255,255,0.06); font-weight: 600; }
   .opts button:active { background: var(--sel-bg); color: var(--sel-text); }
   /* pantalla completa (arriba a la derecha) */
@@ -370,6 +390,7 @@
   <div class="rhead">
     <span class="lbl">Control remoto</span>
     <button id="rGet" hidden aria-label="Bajar la foto al celular" data-tip="Bajar al celular la foto o el video que se ve en la TV, para guardarlo o compartirlo"><svg class="i"><use href="#i-dl"/></svg></button>
+    <button id="rMirror" hidden aria-label="Ver en el celular lo que se ve en la TV" data-tip="Ver en el celular lo que se ve en la TV (Fotos o Videos), siguiéndola"><svg class="i"><use href="#i-phone"/></svg></button>
     <button id="rType" hidden aria-label="Escribir en la TV" data-tip="Escribir en la TV con el teclado del celular"><svg class="i"><use href="#i-keyboard"/></svg></button>
     <button id="rClose" aria-label="Cerrar el control" data-tip="Cerrar el control (el botoncito redondo lo vuelve a abrir)"><svg class="i"><use href="#i-down"/></svg></button>
   </div>
@@ -720,6 +741,7 @@ function tapActivity(it) {
   if (it.current) {
     const options = [];
     if (it.option) options.push([it.chip, () => openOption(it)]);
+    if (it.id === "fotos" || it.id === "videos") options.push(["📱 Ver en el celular lo que se ve", openMirror]);
     if (it.id === "fotos") {
       options.push(["⤓ Bajar al celular lo que se ve", photoSheet]);
       options.push(["★ Guardar esta foto en Favoritas", async () => {
@@ -792,6 +814,262 @@ async function photoSheet() {
   }, () => { if (r.video) { try { media.pause(); media.removeAttribute("src"); media.load(); } catch (e) {} } });
 }
 
+// Ver en el celular: una pantalla para mirar fotos y videos, con dos fuentes.
+// - «tv» (el espejo): sigue lo que se ve en la TV en Fotos o Videos (pregunta /api/espejo cada segundo). Los videos van
+//   sincronizados (mudos; 🔊 para oírlos, por ejemplo con auriculares) o, con el botón, como un cuadro fijo que se
+//   refresca. ◀ ⏯ ▶ y deslizar manejan la TV.
+// - «phone» (solo en el celular, desde Buscar y filtrar): la lista del filtro en el orden de la TV, que pasa sola cada
+//   delay_s (los videos, enteros y con sonido); la TV no se toca. «Mandarla a la TV» abre ese filtro en la TV.
+// Las fotos son el original (se precarga la siguiente y se cambia cuando llegó, sin quedar en blanco).
+const VW_SYNC_S = 1.5;   // un video del espejo más corrido que esto respecto de la TV se acomoda
+function viewerPage(app, opts) {
+  opts = opts || {};
+  const tvMode = !opts.list;
+  return {
+    title: tvMode ? "En la TV" : "En el celular",
+    mirror: tvMode,
+    render(body, page) {
+      try { if (tvMode) localStorage.setItem("vw.on", "1"); } catch (e) {}
+      const box = el("div", "vw-box");
+      const tag = el("div", "vw-tag");
+      const msg = el("div", "vw-msg spin", "Cargando…");
+      box.append(msg);
+      const info = el("div", "vw-info");
+      const bar = el("div", "vw-bar");
+      const mk = (glyph, label, fn) => {
+        const b = el("button");
+        if (glyph) b.appendChild(svg(glyph)); else b.appendChild(el("span", "txt", label));
+        b.setAttribute("aria-label", label); b.title = label;
+        b.addEventListener("click", () => { buzz(); fn(b); });
+        return b;
+      };
+      const bPrev = mk("prev", "Anterior", () => go(-1));
+      const bPlay = mk("pause", "Pausa", () => togglePause());
+      const bNext = mk("next", "Siguiente", () => go(1));
+      const bFav = mk("star-o", "Favoritas", () => fav());
+      const bDl = el("a");
+      bDl.appendChild(svg("dl")); bDl.setAttribute("aria-label", "Descargar"); bDl.title = "Descargar el original";
+      bDl.addEventListener("click", (ev) => {
+        if (!cur || !cur.dl_ok) { ev.preventDefault(); toast((cur && cur.dl_error) || "No se puede bajar", 4000); return; }
+        buzz(); toast(cur.video ? "Bajando el video…" : "Bajando la foto…");
+      });
+      const bSound = mk("mute", "Sonido", () => setMuted(!muted));
+      const bMode = mk("", "Cuadro fijo", () => { frameMode = !frameMode; savePref(); shown = null; paint(); });
+      const bTv = mk("", "▶ Mandarla a la TV", async () => {
+        const x = await openApp(app, {folder: opts.root, mode: opts.mode});
+        if (x.ok) back();
+      });
+      bar.append(bPrev, bPlay, bNext, bFav, bDl, bSound);
+      if (tvMode) bar.append(bMode); else bar.append(bTv);
+      body.replaceChildren(box, info, bar);
+
+      let cur = null, shown = null, video = null, img = null, paused = false, frameAt = 0;
+      let frameMode = false, muted = tvMode;
+      try { frameMode = localStorage.getItem("vw.frame") === "1"; } catch (e) {}
+      const savePref = () => { try { localStorage.setItem("vw.frame", frameMode ? "1" : ""); } catch (e) {} };
+      const alive = () => stack[stack.length - 1] === page;
+      const pathOf = (d) => new URLSearchParams(d.url.split("?")[1] || "").get("p") || "";
+
+      function setMuted(m) {
+        muted = m;
+        if (video) { video.muted = m; if (!m) video.play().catch(() => {}); }
+        bSound.replaceChildren(svg(m ? "mute" : "speaker"));
+        bSound.classList.toggle("on", !m);
+      }
+      function setPlayIcon() { bPlay.replaceChildren(svg(paused ? "play" : "pause")); }
+      function infoLines(d) {
+        const lines = [];
+        if (d.date) lines.push(d.date + (d.ago ? " · " + d.ago : ""));
+        if (d.place) lines.push("📍 " + d.place);
+        if (d.people) lines.push("👤 " + d.people);
+        lines.push([d.where, d.pos].filter(Boolean).join(" · "));
+        info.replaceChildren(el("div", "np-title", d.name), ...lines.filter(Boolean).map((t) => el("div", "ln", t)));
+        bFav.replaceChildren(svg(d.fav ? "star" : "star-o"));
+        bFav.classList.toggle("on", !!d.fav);
+        bDl.href = d.dl; bDl.download = d.name;
+        bDl.style.opacity = d.dl_ok ? "" : ".4";
+      }
+      function clearMedia() {
+        if (video) { try { video.pause(); video.removeAttribute("src"); video.load(); } catch (e) {} video.remove(); video = null; }
+      }
+      // Lo que se ve: una foto (precargada, se cambia al llegar), un video (en la TV: sincronizado o cuadro fijo).
+      function paint() {
+        const d = cur;
+        if (!d) return;
+        const key = d.id + (d.video && tvMode && frameMode ? ":cuadro" : "");
+        bSound.style.display = d.video && !(tvMode && frameMode) ? "" : "none";
+        bMode.style.display = d.video ? "" : "none";
+        bMode.querySelector(".txt").textContent = frameMode ? "▶ Sincronizado" : "▣ Cuadro fijo";
+        if (shown === key) return;
+        shown = key;
+        infoLines(d);
+        if (d.video && !(tvMode && frameMode)) {
+          clearMedia();
+          if (img) { img.remove(); img = null; }
+          msg.remove(); tag.remove();
+          video = el("video");
+          video.playsInline = true; video.muted = muted; video.preload = "auto";
+          if (!tvMode) video.controls = true;
+          video.src = d.url;
+          video.addEventListener("loadedmetadata", () => {
+            if (tvMode) follow(true);
+            else video.play().catch(() => { setMuted(true); video.play().catch(() => {}); });
+          }, {once: true});
+          video.addEventListener("error", () => {
+            if (!alive() || shown !== key) return;
+            if (tvMode) { toast("Este video no se puede reproducir acá: muestro un cuadro", 3500); frameMode = true; shown = null; paint(); }
+            else { box.replaceChildren(el("div", "vw-msg", "Este video no se puede reproducir acá")); schedule(3000); }
+          });
+          if (!tvMode) video.addEventListener("ended", () => { if (alive() && !paused) go(1); });
+          box.replaceChildren(video);
+          return;
+        }
+        clearMedia();
+        const src = d.video ? `/api/espejo/cuadro?p=${encodeURIComponent(pathOf(d))}&t=${Math.floor(liveTime())}` : d.url;
+        if (d.video) frameAt = Date.now();
+        swapImage(src, d.video ? "Video en la TV · cuadro fijo" : "");
+      }
+      function swapImage(src, label) {
+        const next = el("img");
+        next.alt = cur ? cur.name : "";
+        next.style.opacity = "0";
+        next.addEventListener("load", () => {
+          if (!alive()) return;
+          msg.remove();
+          const old = img;
+          img = next;
+          requestAnimationFrame(() => { next.style.opacity = "1"; });
+          if (old) setTimeout(() => old.remove(), 400);
+          if (label) { tag.textContent = label; box.appendChild(tag); } else tag.remove();
+        }, {once: true});
+        next.addEventListener("error", () => { if (alive() && !img) { msg.classList.remove("spin"); msg.textContent = "No se pudo traer la foto"; } }, {once: true});
+        next.src = src;
+        if (!img && !box.contains(msg)) box.prepend(msg);
+        box.appendChild(next);
+      }
+      const liveTime = () => !cur || cur.time == null ? 0 : cur.time + (cur.paused ? 0 : Date.now() / 1000 - cur.at);
+      // El video del espejo sigue a la TV: el mismo segundo y la misma pausa.
+      function follow(force) {
+        if (!video || !cur || cur.time == null) return;
+        const want = liveTime();
+        if (force || Math.abs(video.currentTime - want) > VW_SYNC_S) { try { video.currentTime = want; } catch (e) {} }
+        if (cur.paused && !video.paused) video.pause();
+        if (!cur.paused && video.paused) video.play().catch(() => { if (!muted) { setMuted(true); video.play().catch(() => {}); } });
+      }
+
+      // ---- fuente «tv»: preguntar qué se ve
+      async function pollTv() {
+        if (!alive()) {  // se fue de la pantalla: el espejo queda apagado (no ofrece retomarlo)
+          clearMedia();
+          if (!stack.some((x) => x === page)) { try { localStorage.removeItem("vw.on"); } catch (e) {} }
+          return;
+        }
+        if (document.visibilityState === "visible") {
+          const t0 = Date.now() / 1000;
+          const d = await get("/api/espejo");
+          if (!alive()) { clearMedia(); return; }
+          if (d && d.kind && d.kind !== "nada") {
+            d.lag = Math.max(0, (Date.now() / 1000 - t0) / 2);  // (la mitad de la ida y vuelta)
+            d.at = Date.now() / 1000 - d.lag;   // cuándo era ese `time`, con el reloj del celular (no el de la Pi)
+            cur = d;
+            paused = !!d.paused; setPlayIcon();
+            paint();
+            if (d.video && !frameMode) follow(false);
+            if (d.video && frameMode && Date.now() - frameAt > 5000 && !d.paused) { shown = null; paint(); }
+          } else if (d && d.kind === "nada") {
+            cur = null; shown = null; clearMedia();
+            if (img) { img.remove(); img = null; }
+            tag.remove();
+            msg.classList.remove("spin"); msg.textContent = d.text || "La TV no está mostrando Fotos ni Videos";
+            box.replaceChildren(msg);
+            info.replaceChildren();
+          }
+        }
+        setTimeout(pollTv, 1000);
+      }
+
+      // ---- fuente «phone»: la lista del filtro
+      const L = {items: [], total: 0, seed: 0, delay: 8, ix: 0, loading: false};
+      let timer = 0;
+      function schedule(ms) {
+        clearTimeout(timer);
+        if (!paused) timer = setTimeout(() => { if (alive()) go(1); }, ms);
+      }
+      async function loadMore() {
+        if (L.loading || (L.total && L.items.length >= L.total)) return;
+        L.loading = true;
+        const p = new URLSearchParams({path: opts.root, mode: opts.mode, offset: L.items.length});
+        if (L.seed) p.set("seed", L.seed);
+        const r = await get("/api/fotos/lista?" + p.toString());
+        L.loading = false;
+        if (!alive()) return;
+        if (r.error) { msg.classList.remove("spin"); msg.textContent = r.error; box.replaceChildren(msg); return false; }
+        L.total = r.total; L.seed = r.seed; L.delay = r.delay_s || 8;
+        L.items.push(...r.items);
+        return true;
+      }
+      async function showAt(ix) {
+        if (ix >= L.items.length && L.items.length < L.total) await loadMore();
+        if (!L.items.length) { msg.classList.remove("spin"); msg.textContent = "No hay nada para mostrar"; box.replaceChildren(msg); return; }
+        L.ix = ((ix % L.items.length) + L.items.length) % L.items.length;
+        const it = L.items[L.ix];
+        const url = "/api/fotos/archivo?" + new URLSearchParams({p: it.path, view: "1"}).toString();
+        cur = {id: it.path, name: it.name, video: it.video, url, dl: url.replace("view=1", "dl=1"), dl_ok: true,
+               pos: `${(L.ix + 1).toLocaleString("es-AR")} de ${L.total.toLocaleString("es-AR")}`};
+        paint();
+        if (!it.video) schedule(L.delay * 1000);
+        else clearTimeout(timer);
+        const d = await get("/api/fotos/datos?p=" + encodeURIComponent(it.path));
+        if (!alive() || !cur || cur.id !== it.path || !d.ok) return;
+        Object.assign(cur, d, {id: it.path, url, pos: cur.pos});
+        infoLines(cur);
+        const nx = L.items[L.ix + 1];  // la siguiente, precargada
+        if (nx && !nx.video) new Image().src = "/api/fotos/archivo?" + new URLSearchParams({p: nx.path, view: "1"}).toString();
+        if (L.items.length - L.ix < 20) loadMore();
+      }
+
+      // ---- los botones y el dedo
+      async function go(step) {
+        if (tvMode) {
+          await post("/api/espejo/control", {do: step < 0 ? "prev" : "next"});
+          return;
+        }
+        showAt(L.ix + step);
+      }
+      async function togglePause() {
+        if (tvMode) { await post("/api/espejo/control", {do: "pause"}); return; }
+        paused = !paused; setPlayIcon();
+        if (video) { if (paused) video.pause(); else video.play().catch(() => {}); }
+        else if (paused) clearTimeout(timer); else schedule(L.delay * 1000);
+      }
+      async function fav() {
+        if (!cur) return;
+        const x = tvMode ? (cur.kind === "videos" ? await post("/api/videos/favorite", {}) : await post("/api/fotos/favorite", {}))
+          : await post("/api/fotos/favorite", {path: cur.id});
+        if (x && x.ok) { toast(x.message || (x.added ? "★ Guardada" : "Sacada")); cur.fav = !!x.added; infoLines(cur); }
+      }
+      let touch = null;
+      box.addEventListener("touchstart", (ev) => { if (ev.touches.length === 1) touch = {x: ev.touches[0].clientX, y: ev.touches[0].clientY}; }, {passive: true});
+      box.addEventListener("touchend", (ev) => {
+        if (!touch) return;
+        const t = ev.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+        touch = null;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) { buzz(); go(dx < 0 ? 1 : -1); }
+      }, {passive: true});
+
+      setMuted(muted);
+      setPlayIcon();
+      if (tvMode) pollTv();
+      else loadMore().then((ok) => { if (ok) showAt(0); });
+    },
+  };
+}
+// El espejo: abrirlo (desde el control, la fila de Fotos o Videos, o al volver a la página si estaba abierto).
+function openMirror() {
+  const app = ((ACTIVITIES.data || {}).items || []).find((x) => x.id === "fotos") || {id: "fotos", name: "Fotos"};
+  show(viewerPage(app));
+}
+
 // Navegador: escribir una dirección o qué buscar, y los sitios guardados
 function sitesPage(app) {
   return {
@@ -834,19 +1112,23 @@ function sitesPage(app) {
 // Fotos: «¿Qué ver en la TV?» (solo fotos, fotos y videos o solo videos) antes de abrir unas fotos filtradas, como
 // en la TV. r: lo que dio /api/fotos/filtro (photos, videos, count, what), si ya se tiene; si no, se pide. Si hay de
 // una sola clase, no pregunta. done(): después de abrirlas (p. ej. volver).
-async function playKindAsk(app, root, mode, r, done) {
+async function playKindAsk(app, root, mode, r, done, where) {
+  // where = "phone": verlas solo en el celular (viewerPage), sin tocar la TV
+  const open = async (m) => {
+    if (where === "phone") { show(viewerPage(app, {list: true, root, mode: m})); return; }
+    const x = await openApp(app, {folder: root, mode: m}); if (x.ok && done) done();
+  };
   const kindOf = new URLSearchParams(String(mode).replace(/^filter:/, "")).get("kind");
   // (sin filtro de lo que se ve, o «fotos y videos», pregunta; con solo fotos o solo videos ya elegido, no)
   if (!String(mode).startsWith("filter:") || kindOf === "photos" || kindOf === "videos") {
-    buzz(); const x = await openApp(app, {folder: root, mode}); if (x.ok && done) done(); return;
+    buzz(); await open(mode); return;
   }
   if (!r) r = await get(`/api/fotos/filtro?path=${encodeURIComponent(root)}&mode=${encodeURIComponent(mode)}`);
   const n = (k, one, many) => `${k.toLocaleString("es-AR")} ${k === 1 ? one : many}`;
   const play = (kind) => async () => {
     const p = new URLSearchParams(mode.replace(/^filter:/, ""));
     if (kind === "mixed") p.delete("kind"); else p.set("kind", kind);
-    const x = await openApp(app, {folder: root, mode: "filter:" + p.toString()});
-    if (x.ok && done) done();
+    await open("filter:" + p.toString());
   };
   const opts = [];
   if (r && !r.error && r.photos && r.videos) {
@@ -854,8 +1136,8 @@ async function playKindAsk(app, root, mode, r, done) {
     opts.push([`Fotos y videos (${r.count})`, play("mixed")]);
     opts.push([`Solo videos (${n(r.videos, "video", "videos")})`, play("videos")]);
   }
-  if (!opts.length) { buzz(); const x = await openApp(app, {folder: root, mode}); if (x.ok && done) done(); return; }
-  optionsSheet("¿Qué ver en la TV?", r.what, opts);
+  if (!opts.length) { buzz(); await open(mode); return; }
+  optionsSheet(where === "phone" ? "¿Qué ver en el celular?" : "¿Qué ver en la TV?", r.what, opts);
 }
 
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
@@ -1139,7 +1421,11 @@ function filterPage(app, root, focus) {
         if (r.total) {
           const tv = el("button", "go", "▶ Ver en la TV");
           tv.addEventListener("click", () => { buzz(); playKindAsk(app, root, r.mode, r, back); });   // qué ver, al empezar
-          head.appendChild(tv);
+          const ph = el("button", "ghost", "▶ Ver en el celular");
+          ph.addEventListener("click", () => { buzz(); playKindAsk(app, root, r.mode, r, null, "phone"); });
+          const btns = el("div", "hbtns");
+          btns.append(tv, ph);
+          head.appendChild(btns);
         }
         const grid = el("div", "sgrid");
         r.items.forEach((it) => {
@@ -1162,7 +1448,7 @@ function filterPage(app, root, focus) {
           }));
           grid.appendChild(b);
         });
-        if (r.total > r.items.length) grid.appendChild(el("div", "note", `… y ${r.total - r.items.length} más en la TV`));
+        if (r.total > r.items.length) grid.appendChild(el("div", "note", `… y ${r.total - r.items.length} más (en la TV o «Ver en el celular»)`));
         out.replaceChildren(head, grid);
       }
       sync();
@@ -2573,6 +2859,8 @@ function remoteAuto() {
   if (!state.text && !$("rText").hidden) remoteText(false);
   const app = (state.app && state.app.id) || "";
   $("rGet").hidden = app !== "fotos";
+  $("rMirror").hidden = app !== "fotos" && app !== "videos";
+  mirrorResume(app);
   // ★: «Me gusta» del tema en Tidal, o la foto a Favoritas (como el 1 del control, que en otras apps es otra cosa).
   const n = state.now, liked = app === "tidal" ? !!(n && n.tidal && n.liked) : app === "videos" && !!(n && n.fav);
   const fav = $("rFav");
@@ -2714,6 +3002,17 @@ function remoteText(open) {
   remoteSize();
 }
 $("rGet").addEventListener("click", () => { buzz(); photoSheet(); });
+$("rMirror").addEventListener("click", () => { buzz(); if (!(stack[stack.length - 1] || {}).mirror) openMirror(); });
+// Si el espejo quedó abierto la última vez y la TV sigue en Fotos o Videos, ofrece retomarlo (una vez por carga).
+function mirrorResume(app) {
+  if (mirrorResume.done || !(app === "fotos" || app === "videos")) return;
+  mirrorResume.done = true;
+  let was = false;
+  try { was = localStorage.getItem("vw.on") === "1"; } catch (e) {}
+  if (!was) return;
+  optionsSheet("¿Seguir viendo en el celular lo de la TV?", "La última vez estaba abierto", [["📱 Sí, verlo acá", openMirror],
+    ["No, ya no", () => { try { localStorage.removeItem("vw.on"); } catch (e) {} }]]);
+}
 $("rType").addEventListener("click", () => { buzz(); remoteText($("rText").hidden); });
 // 123: los números del control (1–9 y 0), en una fila que se despliega; queda como se dejó la última vez.
 function remoteNums(open) {
