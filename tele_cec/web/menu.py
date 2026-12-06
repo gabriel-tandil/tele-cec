@@ -220,9 +220,7 @@ class MenuWeb:
         photos = activities_mod.photos
         if not query.get("mode"):
             years = await asyncio.to_thread(act.date_years, root)
-            searching = act.searcher.installed()
-            if searching:
-                act.searcher.warm()
+            searching = act.searcher.installed()   # (se empieza a cargar recién al escribir: photo_search_warm)
             people = []
             if act.faces_on():
                 from ..controller.menu import people_rows  # noqa: PLC0415
@@ -269,6 +267,15 @@ class MenuWeb:
         if not isinstance(act, activities_mod.PhotosActivity) or not act.searcher.installed():
             return {"status": "apagado", "error": "No hay buscador"}
         return {"status": act.searcher.status(), "error": act.searcher.error}
+
+    def photo_search_warm(self) -> dict[str, Any]:
+        """El celular empezó a escribir qué buscar: el buscador se empieza a cargar de fondo (tarda hasta un minuto)."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or not act.searcher.installed():
+            return {"ok": False, "error": "No hay buscador"}
+        self.ctl.power.last_activity = time.monotonic()
+        act.searcher.warm()
+        return {"ok": True, "status": act.searcher.status()}
 
     async def photo_list(self, query: dict[str, str]) -> dict[str, Any]:
         """«Solo en el celular»: toda la lista de un filtro de Fotos, en el orden en que la mostraría la TV, de a

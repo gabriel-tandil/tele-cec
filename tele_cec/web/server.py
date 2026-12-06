@@ -367,6 +367,8 @@ class WebRemote:
             return _json(await self.menu.photo_hide_place(str(data.get("place") or ""), bool(data.get("hidden", True))))
         if path == "/api/fotos/favorite":  # la foto que se ve en la TV (o la de `path`): a Favoritas (o sacarla)
             return _json(await self.photo_favorite(str(data.get("path") or "")))
+        if path == "/api/fotos/buscador":  # se empezó a escribir qué buscar: cargar el buscador de fondo
+            return _json(self.menu.photo_search_warm())
         if path == "/api/espejo/control":  # el espejo: anterior, siguiente o pausa de lo que se ve en la TV
             return _json(await self.mirror_control(str(data.get("do") or "")))
         if path == "/api/search":

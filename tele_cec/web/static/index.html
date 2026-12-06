@@ -1147,6 +1147,7 @@ async function playKindAsk(app, root, mode, r, done, where) {
 const LEVEL_NAMES = ["Solo las confirmadas (✓)", "Las confirmadas y las muy parecidas", "También las de «?»", "También las de «?» y «??»"];
 const LEVEL_SHORT = ["solo ✓", "✓ y muy parecidas", "también «?»", "también «??»"];
 const MATCH_SHORT = ["solo ✓", "", "también «?»", "también «?» y «??»"];
+const SEARCH_PREP = "Preparando el buscador (tarda hasta un minuto). Podés seguir escribiendo.";
 function filterPage(app, root, focus) {
   // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
   const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], levels: {}, alone: false, pq: "", near: null, lq: "", res: null, init: false});
@@ -1174,7 +1175,7 @@ function filterPage(app, root, focus) {
         q.enterKeyHint = "search";
         q.autocomplete = "off";
         q.value = st.q;
-        q.addEventListener("input", () => { st.q = q.value; showChips(); });
+        q.addEventListener("input", () => { st.q = q.value; showChips(); if (q.value.trim()) warmSearch(); });
         q.addEventListener("keydown", (e) => { if (e.key === "Enter") { q.blur(); run(); } });
         const chips = el("div", "seg");
         // Las búsquedas anteriores: mientras se escribe, las que lo tienen (primero las que empiezan así).
@@ -1454,20 +1455,25 @@ function filterPage(app, root, focus) {
       sync();
       if (st.res) showResults(st.res);
       else if (st.near || st.people.length) run();
-      else if (!st.y1) {
-        const PREP = "Preparando el buscador (tarda hasta un minuto). Ya podés escribir.";
-        say(info, r0.search ? (r0.status === "listo" ? "Escribí qué buscar y/o elegí fechas" : PREP) : "Elegí desde qué fecha",
-          r0.search && r0.status !== "listo");
-        // Mientras se ve ese cartel, se pregunta cada 3 s si ya cargó (o si no arrancó), así la ruedita no queda girando.
-        const watch = async () => {
-          if (stack[stack.length - 1] !== page || info.textContent !== PREP) return;
-          const x = await get("/api/fotos/buscador");
-          if (stack[stack.length - 1] !== page || info.textContent !== PREP) return;
-          if (x.status === "listo") { r0.status = "listo"; say(info, "Buscador listo: escribí qué buscar y/o elegí fechas"); return; }
-          if (x.status === "apagado") { say(info, x.error || "El buscador no arrancó: se vuelve a intentar al buscar"); return; }
-          setTimeout(watch, 3000);
-        };
-        if (r0.search && r0.status !== "listo") setTimeout(watch, 3000);
+      else if (!st.y1) say(info, r0.search ? "Escribí qué buscar y/o elegí fechas" : "Elegí desde qué fecha");
+      if (st.q.trim()) warmSearch();
+      // El buscador por texto se empieza a cargar recién al escribir (tarda hasta un minuto y ocupa memoria: si solo se
+      // filtra por personas o fechas, no hace falta). Mientras, el cartel lo dice y se pregunta cada 3 s si ya cargó.
+      function warmSearch() {
+        if (!r0.search || r0.status === "listo" || warmSearch.on) return;
+        warmSearch.on = true;
+        post("/api/fotos/buscador", {}, true);
+        if (!out.childElementCount) { info.style.display = ""; say(info, SEARCH_PREP, true); }
+        setTimeout(watchSearch, 3000);
+      }
+      async function watchSearch() {
+        if (stack[stack.length - 1] !== page) return;
+        const x = await get("/api/fotos/buscador");
+        if (stack[stack.length - 1] !== page) return;
+        const showing = info.textContent === SEARCH_PREP;
+        if (x.status === "listo") { r0.status = "listo"; if (showing) say(info, "Buscador listo: tocá «Ver qué hay» (o Enter)"); return; }
+        if (x.status === "apagado") { warmSearch.on = false; if (showing) say(info, x.error || "El buscador no arrancó: se vuelve a intentar al buscar"); return; }
+        setTimeout(watchSearch, 3000);
       }
     },
   };
