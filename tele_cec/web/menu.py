@@ -263,6 +263,13 @@ class MenuWeb:
                 "count": _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt),
                 "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in files[:PHOTO_PREVIEW]]}
 
+    def photo_search_status(self) -> dict[str, Any]:
+        """El buscador por texto de Fotos: «listo», «preparando» o «apagado» (con el error, si no arrancó)."""
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or not act.searcher.installed():
+            return {"status": "apagado", "error": "No hay buscador"}
+        return {"status": act.searcher.status(), "error": act.searcher.error}
+
     async def photo_list(self, query: dict[str, str]) -> dict[str, Any]:
         """«Solo en el celular»: toda la lista de un filtro de Fotos, en el orden en que la mostraría la TV, de a
         páginas (offset, limit ≤ LIST_PAGE). Al azar: mezclada con `seed` (vuelve en la respuesta: las páginas

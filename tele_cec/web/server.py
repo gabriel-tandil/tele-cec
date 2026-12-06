@@ -310,6 +310,8 @@ class WebRemote:
                 return await self.mirror_frame(query)
             if path == "/api/fotos/datos":  # los datos de una foto (fecha, lugar, quiénes…): «solo en el celular»
                 return _json(await self.photo_data(query))
+            if path == "/api/fotos/buscador":  # si el buscador por texto ya cargó (el cartel de Buscar y filtrar)
+                return _json(self.menu.photo_search_status())
             if path == "/api/fotos/lista":  # toda la lista de un filtro, de a páginas: «solo en el celular»
                 return _json(await self.menu.photo_list(query))
             if path == "/api/music/art":

@@ -1160,6 +1160,9 @@ async def main() -> int:
                   f"buscar y filtrar: de qué años hay fotos y si está el buscador (o por qué no): {r}")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": "/etc"}))
             check("error" in json.loads(body), "una carpeta que no es de Fotos: no")
+            _, _, body = await http(port, "GET", "/api/fotos/buscador")
+            check(json.loads(body)["status"] in ("listo", "preparando", "apagado"),
+                  f"si el buscador ya cargó (para que el cartel no quede girando): {body!r}")
             li = "/api/fotos/lista?"
             _, _, body = await http(port, "GET", li + up.urlencode({"path": str(tmp_r), "mode": "filter:date=1900..2099"}))
             r = json.loads(body)

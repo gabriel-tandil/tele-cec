@@ -1454,9 +1454,21 @@ function filterPage(app, root, focus) {
       sync();
       if (st.res) showResults(st.res);
       else if (st.near || st.people.length) run();
-      else if (!st.y1) say(info, r0.search ? (r0.status === "listo" ? "Escribí qué buscar y/o elegí fechas"
-        : "Preparando el buscador (tarda hasta un minuto). Ya podés escribir.") : "Elegí desde qué fecha",
-        r0.search && r0.status !== "listo");
+      else if (!st.y1) {
+        const PREP = "Preparando el buscador (tarda hasta un minuto). Ya podés escribir.";
+        say(info, r0.search ? (r0.status === "listo" ? "Escribí qué buscar y/o elegí fechas" : PREP) : "Elegí desde qué fecha",
+          r0.search && r0.status !== "listo");
+        // Mientras se ve ese cartel, se pregunta cada 3 s si ya cargó (o si no arrancó), así la ruedita no queda girando.
+        const watch = async () => {
+          if (stack[stack.length - 1] !== page || info.textContent !== PREP) return;
+          const x = await get("/api/fotos/buscador");
+          if (stack[stack.length - 1] !== page || info.textContent !== PREP) return;
+          if (x.status === "listo") { r0.status = "listo"; say(info, "Buscador listo: escribí qué buscar y/o elegí fechas"); return; }
+          if (x.status === "apagado") { say(info, x.error || "El buscador no arrancó: se vuelve a intentar al buscar"); return; }
+          setTimeout(watch, 3000);
+        };
+        if (r0.search && r0.status !== "listo") setTimeout(watch, 3000);
+      }
     },
   };
   return self;
