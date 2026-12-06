@@ -265,6 +265,9 @@
     display: grid; place-items: center; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
   .fab:active { background: var(--sel-bg); color: var(--sel-text); }
   .fab svg.i { width: 28px; height: 28px; }
+  .fab { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .fab.moved { bottom: auto !important; right: auto; transition: left .2s, top .2s; }   /* lo puso el dedo en otro lado */
+  .fab.dragging { transition: none; box-shadow: 0 10px 34px rgba(0,0,0,.8); transform: scale(1.08); }
   body:has(#mini:not([hidden])) .fab { bottom: calc(var(--mini-h) + 24px + env(safe-area-inset-bottom)); }
   .dock button { touch-action: none; }
   .dock { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -3009,7 +3012,57 @@ $("remote").addEventListener("click", (ev) => {
   ev.stopPropagation();
 }, true);
 $("remote").addEventListener("contextmenu", (ev) => ev.preventDefault());  // el menú del celular al mantener apretado
-$("rbtn").addEventListener("click", () => { buzz(); remoteShow(!REMOTE.open); });
+$("rbtn").addEventListener("click", (ev) => {
+  if (FAB.justDragged) { FAB.justDragged = false; ev.preventDefault(); return; }  // (era un arrastre, no un toque)
+  buzz(); remoteShow(!REMOTE.open);
+});
+// El botón redondo del control se puede arrastrar con el dedo a otro lado (si tapa algo): al soltarlo se pega al borde
+// más cercano, izquierdo o derecho, y el celular se acuerda de dónde quedó (lado y altura). Un toque lo sigue abriendo.
+const FAB = {drag: null, justDragged: false};
+function fabPlace(pos) {
+  const b = $("rbtn"), w = b.offsetWidth || 54, h = b.offsetHeight || 54, m = 14;
+  if (!pos) { b.classList.remove("moved"); b.style.left = b.style.top = ""; return; }
+  const top = Math.max(m + 56, Math.min(window.innerHeight - h - m, pos.y * window.innerHeight));
+  b.classList.add("moved");
+  b.style.left = (pos.side === "left" ? m : window.innerWidth - w - m) + "px";
+  b.style.top = top + "px";
+}
+function fabSaved() {
+  try { const x = JSON.parse(localStorage.getItem("fab.pos") || "null"); return x && (x.side === "left" || x.side === "right") ? x : null; }
+  catch (e) { return null; }
+}
+$("rbtn").addEventListener("pointerdown", (ev) => {
+  const r = $("rbtn").getBoundingClientRect();
+  FAB.drag = {id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, dx: ev.clientX - r.left, dy: ev.clientY - r.top, moved: false};
+  try { $("rbtn").setPointerCapture(ev.pointerId); } catch (e) {}  // (el dedo puede salir del botón al arrastrar)
+});
+$("rbtn").addEventListener("pointermove", (ev) => {
+  const d = FAB.drag;
+  if (!d || d.id !== ev.pointerId) return;
+  if (!d.moved && Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 10) return;
+  const b = $("rbtn");
+  if (!d.moved) { d.moved = true; b.classList.add("moved", "dragging"); }
+  b.style.left = Math.max(0, Math.min(window.innerWidth - b.offsetWidth, ev.clientX - d.dx)) + "px";
+  b.style.top = Math.max(0, Math.min(window.innerHeight - b.offsetHeight, ev.clientY - d.dy)) + "px";
+});
+const fabDrop = (ev) => {
+  const d = FAB.drag;
+  if (!d || d.id !== ev.pointerId) return;
+  FAB.drag = null;
+  if (!d.moved) return;
+  const b = $("rbtn"), r = b.getBoundingClientRect();
+  b.classList.remove("dragging");
+  const pos = {side: r.left + r.width / 2 < window.innerWidth / 2 ? "left" : "right", y: r.top / window.innerHeight};
+  try { localStorage.setItem("fab.pos", JSON.stringify(pos)); } catch (e) {}
+  fabPlace(pos);
+  FAB.justDragged = true;
+  setTimeout(() => { FAB.justDragged = false; }, 400);
+  buzz();
+};
+$("rbtn").addEventListener("pointerup", fabDrop);
+$("rbtn").addEventListener("pointercancel", fabDrop);
+window.addEventListener("resize", () => fabPlace(fabSaved()));
+fabPlace(fabSaved());
 $("rClose").addEventListener("click", () => { buzz(); remoteShow(false); });
 // Escribir con el teclado del celular (en la actividad que lo permite: Netflix, YouTube, el Navegador, Tidal…).
 function remoteText(open) {
