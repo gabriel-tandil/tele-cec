@@ -220,7 +220,7 @@ class MenuWeb:
         photos = activities_mod.photos
         if not query.get("mode"):
             years = await asyncio.to_thread(act.date_years, root)
-            searching = act.searcher.installed()   # (se empieza a cargar recién al escribir: photo_search_warm)
+            searching = act.searcher.installed()   # (el celular lo carga al abrir la pantalla: photo_search_warm)
             people = []
             if act.faces_on():
                 from ..controller.menu import people_rows  # noqa: PLC0415
@@ -269,7 +269,7 @@ class MenuWeb:
         return {"status": act.searcher.status(), "error": act.searcher.error}
 
     def photo_search_warm(self) -> dict[str, Any]:
-        """El celular empezó a escribir qué buscar: el buscador se empieza a cargar de fondo (tarda hasta un minuto)."""
+        """El celular abrió Buscar y filtrar: el buscador se empieza a cargar de fondo (tarda hasta un minuto)."""
         act = self.ctl.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or not act.searcher.installed():
             return {"ok": False, "error": "No hay buscador"}

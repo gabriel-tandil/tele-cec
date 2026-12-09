@@ -1163,7 +1163,7 @@ async def main() -> int:
             st_w, _, _ = await http(port, "POST", "/api/fotos/buscador", {})
             check(st_w == 403, "cargar el buscador: sin el encabezado propio, no")
             _, _, body = await http(port, "POST", "/api/fotos/buscador", {}, H)
-            check("ok" in json.loads(body), f"al empezar a escribir: se carga el buscador (o dice que no hay): {body!r}")
+            check("ok" in json.loads(body), f"al abrir Buscar y filtrar: se carga el buscador (o dice que no hay): {body!r}")
             _, _, body = await http(port, "GET", "/api/fotos/buscador")
             check(json.loads(body)["status"] in ("listo", "preparando", "apagado"),
                   f"si el buscador ya cargó (para que el cartel no quede girando): {body!r}")

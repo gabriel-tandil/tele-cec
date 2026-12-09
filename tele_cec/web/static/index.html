@@ -1150,7 +1150,7 @@ async function playKindAsk(app, root, mode, r, done, where) {
 const LEVEL_NAMES = ["Solo las confirmadas (✓)", "Las confirmadas y las muy parecidas", "También las de «?»", "También las de «?» y «??»"];
 const LEVEL_SHORT = ["solo ✓", "✓ y muy parecidas", "también «?»", "también «??»"];
 const MATCH_SHORT = ["solo ✓", "", "también «?»", "también «?» y «??»"];
-const SEARCH_PREP = "Preparando el buscador (tarda hasta un minuto). Podés seguir escribiendo.";
+const SEARCH_PREP = "Preparando el buscador (tarda hasta un minuto). Ya se puede escribir.";
 function filterPage(app, root, focus) {
   // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
   const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], levels: {}, alone: false, pq: "", near: null, lq: "", res: null, init: false});
@@ -1459,9 +1459,10 @@ function filterPage(app, root, focus) {
       if (st.res) showResults(st.res);
       else if (st.near || st.people.length) run();
       else if (!st.y1) say(info, r0.search ? "Escribí qué buscar y/o elegí fechas" : "Elegí desde qué fecha");
-      if (st.q.trim()) warmSearch();
-      // El buscador por texto se empieza a cargar recién al escribir (tarda hasta un minuto y ocupa memoria: si solo se
-      // filtra por personas o fechas, no hace falta). Mientras, el cartel lo dice y se pregunta cada 3 s si ya cargó.
+      warmSearch();
+      // El buscador por texto se empieza a cargar apenas se abre la pantalla (tarda hasta un minuto: así está listo
+      // cuando se termina de escribir). Mientras, el cartel lo dice y se pregunta cada 3 s si ya cargó. Si no arrancó,
+      // se vuelve a intentar al escribir.
       function warmSearch() {
         if (!r0.search || r0.status === "listo" || warmSearch.on) return;
         warmSearch.on = true;
@@ -1474,7 +1475,7 @@ function filterPage(app, root, focus) {
         const x = await get("/api/fotos/buscador");
         if (stack[stack.length - 1] !== page) return;
         const showing = info.textContent === SEARCH_PREP;
-        if (x.status === "listo") { r0.status = "listo"; if (showing) say(info, "Buscador listo: tocá «Ver qué hay» (o Enter)"); return; }
+        if (x.status === "listo") { r0.status = "listo"; if (showing) say(info, st.q.trim() ? "Buscador listo: tocá «Ver qué hay» (o Enter)" : "Buscador listo: escribí qué buscar y/o elegí fechas"); return; }
         if (x.status === "apagado") { warmSearch.on = false; if (showing) say(info, x.error || "El buscador no arrancó: se vuelve a intentar al buscar"); return; }
         setTimeout(watchSearch, 3000);
       }
