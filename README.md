@@ -859,6 +859,20 @@ y el tema (Fotos, Caras, Reposo, Navegador, Celular, CEC, Teclas…). En la TV, 
 cambian la importancia y el tema, y OK en un aviso lo muestra entero. Atrás vuelve a la Ayuda. Se guardan los últimos 4000
 (30 días como mucho) en `~/.local/share/tele-cec/avisos.jsonl` (ver `system/avisos.py` y `controller/avisos.py`).
 
+### Configuración desde la TV o el celular
+
+Las opciones más usadas (Fotos, Reposo automático, Menú, Celular y alguna de mantenimiento) se cambian sin editar
+archivos: en la TV, desde la **Ayuda** con **Verde** (◀ ▶ u OK cambian, Rojo saca el cambio, Atrás vuelve); en el
+celular, el enlace chico **«Configuración»** al final de Actividades. Arriba de todo dice dónde está el **archivo de
+configuración completo** (`~/.config/tele-cec/config.toml`, con todas las demás opciones) y dónde están todas
+explicadas (`defaults.toml`).
+
+Lo cambiado así se guarda aparte, en `~/.config/tele-cec/config-pantalla.toml`, que se suma encima de
+`config.toml` y tiene prioridad: el archivo escrito a mano y sus comentarios no se tocan. «Sacar el cambio» lo borra
+de ahí y vuelve a valer lo de `config.toml` (o el valor por defecto). Casi todo se aplica al momento; prender o apagar
+el reposo automático (y si reposa o se apaga) se aplica al reiniciar, y la pantalla ofrece hacerlo. Solo hay opciones
+para elegir: nada de comandos, teclas ni selectores (esos, en el archivo). Ver `settings.py`.
+
 ## Servicio y logs
 
 ```bash

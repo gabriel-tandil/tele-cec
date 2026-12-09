@@ -622,6 +622,28 @@ async def main() -> int:
     check(ctl._menu_mode == "help" and avisos_mod.avisos().unseen() == 0, "Atrás vuelve a la Ayuda, y ya no hay nuevos")
     await press("BACK")
     check(ctl._menu_mode == "activities", "y otra vez Atrás, al menú")
+
+    print("Configuración en la TV")
+    await ctl.menu_open(0)
+    await press("NUMBER5", "F3_GREEN")
+    keys_ = [it.get("key") for it in ctl.overlay.items]
+    check(ctl._menu_mode == "settings" and names()[0] == "Archivo completo: " + str(cfg_file)
+          and "apps.fotos.delay_s" in keys_, f"Verde en la Ayuda: la configuración, con el archivo arriba: {names()[:2]}")
+    ctl._menu_sel = keys_.index("apps.fotos.delay_s")
+    await press("RIGHT")
+    row = ctl.overlay.items[ctl._menu_sel]
+    check(ctl.cfg.apps["fotos"]["delay_s"] == 10 and row["badge"] == "10 s" and "Cambiado acá" in row["sub"]
+          and (cfg_file.parent / "config-pantalla.toml").is_file(), f"▶ cambia al siguiente y se guarda aparte: {row}")
+    await press("F2_RED")
+    check(ctl.cfg.apps["fotos"]["delay_s"] == 8 and ctl.overlay.items[ctl._menu_sel]["badge"] == "8 s",
+          "Rojo saca el cambio")
+    ctl._menu_sel = keys_.index("menu.timeout_s")
+    await press("SELECT")
+    check(ctl._menu_timeout == 20, f"OK pasa a la siguiente y se aplica al momento: {ctl._menu_timeout}")
+    await press("F2_RED", "BACK")
+    check(ctl._menu_mode == "help" and ctl._menu_timeout == 10, "Atrás vuelve a la Ayuda")
+    ctl._menu_columns = 1   # (aplicar la configuración la volvió a leer: las pruebas de siempre van en una columna)
+    await press("BACK")
     check(ctl.cfg.action_for("menu", parse_key("ROOT_MENU")) == ("menu:back", "menu"),
           "por defecto, la tecla Menú con el menú abierto es menu:back")
     out = await press("EXIT")

@@ -38,7 +38,7 @@ VOLUME_STEP = 5        # % por cada ◀ ▶ en la fila «Volumen»
 SOUND_FIRST = 2        # en Sonido, las salidas empiezan después de las filas «Volumen» y «Temporizador»
 BT_SCAN_SECONDS = 25   # cuánto se buscan parlantes y auriculares Bluetooth al abrir «Sonido»
 BT_POLL_SECONDS = 2.0  # cada cuánto se mira qué encontró la búsqueda
-HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Amarillo avisos · Atrás volver"
+HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Amarillo avisos · Verde configuración · Atrás volver"
 MAP_HINT = "▲ u OK acercar · ▼ alejar · Atrás volver a las fotos"
 MAP_SIZE = 30          # el mapa en el panel, en tamaños de letra (30 = 900 px en 1080p)
 FORGET_S = 5.0         # Buscar: el segundo rojo, dentro de tanto, borra la búsqueda anterior resaltada
@@ -1019,6 +1019,9 @@ class MenuMixin:
         if self._menu_open and self._menu_mode == "avisos":
             await self._avisos_key(sub, rest)
             return
+        if self._menu_open and self._menu_mode == "settings":
+            await self._settings_key(sub, rest)
+            return
         if self._menu_open and self._menu_mode == "people":
             await self._people_key(sub, rest)
             return
@@ -1948,6 +1951,8 @@ class MenuMixin:
     async def _help_key(self, sub: str) -> None:
         if sub == "options":   # Amarillo: los avisos (el registro, para mantenimiento)
             await self.avisos_open()
+        elif sub == "green":   # Verde: la configuración
+            await self.settings_open()
         elif sub in ("left", "right"):
             n = len(self._help_pages)
             self._help_idx = (self._help_idx + (1 if sub == "right" else -1)) % n

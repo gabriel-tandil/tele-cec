@@ -65,19 +65,7 @@ class IdleShutdown:
         self.ctl = ctl
         self.enabled = bool(cfg.get("enabled", False))
         self.mode = "apagar" if str(cfg.get("mode", "reposo")).strip().lower() in ("apagar", "poweroff") else "reposo"
-        self.idle = float(cfg.get("idle_minutes", 180)) * 60
-        self.tv_off_idle = float(cfg.get("tv_off_minutes", 15)) * 60
-        # Solo el menú en pantalla, sin ninguna actividad abierta (0 = esperar idle_minutes como siempre).
-        self.menu_idle = float(cfg.get("menu_idle_minutes", 10) or 0) * 60
-        self.warn = float(cfg.get("warn_seconds", 60))
-        self.tv_standby = bool(cfg.get("tv_standby", True))
-        self.wake_on_tv = bool(cfg.get("wake_on_tv", True))
-        # Al volver: false = el menú de actividades; true = reabrir lo que estaba abierto (en pausa).
-        self.resume_apps = bool(cfg.get("resume_apps", False))
-        # En reposo tantas horas seguidas sin que nadie la despierte: apagarla de verdad (0 = nunca).
-        self.off_after = float(cfg.get("off_after_hours", 72) or 0) * 3600
-        cmd = cfg.get("command") or ["systemctl", "poweroff"]
-        self.command = [str(c) for c in cmd] if isinstance(cmd, list) else str(cmd).split()
+        self.configure(cfg)
         self.last_activity = time.monotonic()  # última vez que sonó algo o se apretó una tecla
         self.tv_off_since: float | None = None
         self.idle_since: float | None = None  # desde cuándo no hay ninguna actividad abierta (solo el menú)
@@ -91,6 +79,22 @@ class IdleShutdown:
         self._asleep_at = 0.0
         self._countdown: asyncio.Task | None = None
         self._wake_task: asyncio.Task | None = None
+
+    def configure(self, cfg: dict[str, Any]) -> None:
+        """Los tiempos y qué hacer (al arrancar y al cambiarlos en Configuración; enabled y mode, solo al arrancar)."""
+        self.idle = float(cfg.get("idle_minutes", 180)) * 60
+        self.tv_off_idle = float(cfg.get("tv_off_minutes", 15)) * 60
+        # Solo el menú en pantalla, sin ninguna actividad abierta (0 = esperar idle_minutes como siempre).
+        self.menu_idle = float(cfg.get("menu_idle_minutes", 10) or 0) * 60
+        self.warn = float(cfg.get("warn_seconds", 60))
+        self.tv_standby = bool(cfg.get("tv_standby", True))
+        self.wake_on_tv = bool(cfg.get("wake_on_tv", True))
+        # Al volver: false = el menú de actividades; true = reabrir lo que estaba abierto (en pausa).
+        self.resume_apps = bool(cfg.get("resume_apps", False))
+        # En reposo tantas horas seguidas sin que nadie la despierte: apagarla de verdad (0 = nunca).
+        self.off_after = float(cfg.get("off_after_hours", 72) or 0) * 3600
+        cmd = cfg.get("command") or ["systemctl", "poweroff"]
+        self.command = [str(c) for c in cmd] if isinstance(cmd, list) else str(cmd).split()
 
     @property
     def verb(self) -> str:

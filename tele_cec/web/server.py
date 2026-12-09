@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .. import apps as activities_mod
+from .. import settings as settings_mod
 from ..apps import photodates, photoplaces, placenames, resume
 from ..apps.folders import describe_folder
 from ..apps.netflix.cdp import CDPError
@@ -126,11 +127,8 @@ class WebRemote:
         self.port = int(cfg.get("port", 8765))
         self.bind = str(cfg.get("bind") or "0.0.0.0")  # noqa: S104  (es para la red de la casa; ver allowed_client)
         self.lan_only = bool(cfg.get("lan_only", True))
-        self.volume_step = int(cfg.get("volume_step", 5))
-        self.menu_qr = bool(cfg.get("menu_qr", True))
-        self.fullscreen_prompt = bool(cfg.get("fullscreen_prompt", False))
-        # Fotos: hasta qué tamaño se baja al celular una foto o un video (MB; 0 = nada).
-        self.share_max_mb = max(0.0, float(cfg.get("share_max_mb", SHARE_MAX_MB)))
+        self.configure(cfg)
+        ctl.web_remote = self   # (Configuración: cambiar lo de configure() sin reiniciar)
         # Actividades que abren solas el control remoto de la página (las que se manejan con flechas y colores).
         self.remote_apps = {str(a) for a in cfg.get("remote_apps", REMOTE_APPS)}
         self._qr_url = ""
@@ -151,6 +149,15 @@ class WebRemote:
         self.music = LocalMusicWeb(ctl, self.launch)
         self.menu = MenuWeb(ctl, self.launch)
         self.faces = FacesWeb(ctl)
+
+    def configure(self, cfg: dict[str, Any]) -> None:
+        self.volume_step = int(cfg.get("volume_step", 5))
+        self.menu_qr = bool(cfg.get("menu_qr", True))
+        self.fullscreen_prompt = bool(cfg.get("fullscreen_prompt", False))
+        # Fotos: hasta qué tamaño se baja al celular una foto o un video (MB; 0 = nada).
+        self.share_max_mb = max(0.0, float(cfg.get("share_max_mb", SHARE_MAX_MB)))
+        if getattr(self, "server", None) is not None:   # ya andando: el QR del menú, según la opción
+            self.ctl.phone_qr = self.phone_qr if self.menu_qr else None
 
     # ---------------------------------------------------------------- servidor
     async def start(self) -> bool:
@@ -242,6 +249,8 @@ class WebRemote:
                 return _json(await self.state())
             if path == "/api/art":
                 return self._art_file()
+            if path == "/api/config":  # Configuración: las opciones elegidas (ver settings.py)
+                return _json(settings_mod.listing(self.ctl.cfg))
             if path == "/api/avisos":  # el registro, por importancia y tema (ver system/avisos.py)
                 return _json(await asyncio.to_thread(self.avisos_list, query))
             if path == "/api/keyhelp":
@@ -413,6 +422,13 @@ class WebRemote:
             return _json({"ok": ok})
         if path == "/api/sound":
             return _json(await self.sound(str(data.get("id") or "")))
+        if path == "/api/config":  # cambiar una opción ({key, value} o {key, clear: true})
+            r = await asyncio.to_thread(settings_mod.change, self.ctl, str(data.get("key") or ""), data.get("value"),
+                                        bool(data.get("clear")))
+            self._state = None
+            return _json(r)
+        if path == "/api/config/restart":  # reiniciar para aplicar las que se aplican al arrancar
+            return _json({"ok": await asyncio.to_thread(settings_mod.restart_service)})
         if path == "/api/avisos/visto":  # se miraron los avisos (vale también para la TV)
             await asyncio.to_thread(avisos.avisos().mark_seen)
             self._state = None

@@ -259,7 +259,23 @@
   .fsbtn:active { background: var(--row-hover); }
   .fsbtn svg.i { width: 22px; height: 22px; }
   .fsbtn.on { color: var(--sel-text); background: var(--sel-bg); }
-  .avlink { display: block; margin: 14px auto 0; padding: 6px 10px; font-size: 13px; color: var(--faint); }
+  .avlink { padding: 6px 10px; font-size: 13px; color: var(--faint); }
+  .maint { display: flex; justify-content: center; gap: 6px; margin-top: 14px; }
+  .cfgfile { font-size: 13px; color: var(--muted); background: rgba(255,255,255,0.06); border-radius: 12px;
+             padding: 10px 12px; margin: 8px 2px 4px; line-height: 1.45; }
+  .cfgfile code { color: var(--text); overflow-wrap: anywhere; font-size: 12.5px; }
+  .cfgrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
+            padding: 10px 4px; border-bottom: 1px solid var(--chip-line); }
+  .cfgrow .nm { font-weight: 600; }
+  .cfgrow .hp { grid-column: 1 / -1; color: var(--faint); font-size: 13px; }
+  .cfgrow .src { grid-column: 1 / -1; font-size: 12px; color: var(--msg); }
+  .cfgrow .src button { color: var(--muted); text-decoration: underline; font-size: 12px; margin-left: 6px; }
+  .cfgrow select { font: inherit; font-size: 14px; font-weight: 700; color: var(--text); background: rgba(255,255,255,0.08);
+                   border: 0; border-radius: 10px; padding: 7px 8px; max-width: 46vw; }
+  .cfgrow option { color: #111; }
+  .cfgrow input[type=checkbox] { width: 24px; height: 24px; }
+  .cfgrestart { background: var(--badge); border-radius: 12px; padding: 10px 12px; margin: 8px 2px; font-size: 14px; }
+  .cfgrestart button { margin-top: 8px; }
   .aviso { padding: 9px 6px; border-bottom: 1px solid var(--chip-line); display: grid; grid-template-columns: 4.6em 1fr;
            gap: 2px 10px; font-size: 14px; }
   .aviso .when { color: var(--faint); font-size: 12px; padding-top: 2px; }
@@ -717,7 +733,11 @@ const ACTIVITIES = {
   title: "Actividades",
   render(body, page) {
     if (!page.data) { body.replaceChildren(note("Cargando…")); refreshMenu(); return; }
-    body.replaceChildren(activityRows(page.data.items), avisosLink());
+    const maint = el("div", "maint");
+    const cfgb = el("button", "avlink", "Configuración");
+    cfgb.addEventListener("click", () => { buzz(); show(CONFIG); });
+    maint.append(avisosLink(), cfgb);
+    body.replaceChildren(activityRows(page.data.items), maint);
   },
 };
 // Abajo de Actividades, chiquito: los avisos (el registro, para mantenimiento).
@@ -2702,6 +2722,77 @@ function renderBell() {
   if (!b) return;
   const n = (state && state.avisos) || 0;
   b.textContent = "Avisos y registro" + (n ? ` · ${n} sin ver` : "");
+}
+// ---------------------------------------------------------------- configuración (una lista elegida; ver settings.py)
+const CONFIG = {
+  title: "Configuración",
+  render(body) { body.replaceChildren(note("Cargando…")); loadConfig(body); },
+};
+async function loadConfig(body) {
+  const r = await get("/api/config");
+  if (stack[stack.length - 1] !== CONFIG) return;
+  if (r.error || !r.items) { body.replaceChildren(note(r.error || "No se pudo leer la configuración")); return; }
+  const parts = [];
+  const file = el("div", "cfgfile");
+  file.append(document.createTextNode(r.file_exists
+    ? "Acá están las opciones más usadas. El archivo de configuración completo, con todas las demás, está en "
+    : "Acá están las opciones más usadas. Las demás van en el archivo de configuración completo, que todavía no existe: "),
+    el("code", "", r.file), document.createTextNode(". Lo que se cambia acá se guarda aparte, en "), el("code", "", r.mine),
+    document.createTextNode(", y tiene prioridad sobre ese archivo. Todas las opciones, con su explicación: "),
+    el("code", "", r.defaults), document.createTextNode("."));
+  parts.push(file);
+  if (r.restart && r.restart.length) {
+    const box = el("div", "cfgrestart", "Se aplica al reiniciar: " + r.restart.join(", ") + ".");
+    const b = el("button", "chip", "Reiniciar ahora");
+    b.addEventListener("click", async () => {
+      buzz();
+      const x = await post("/api/config/restart", {});
+      toast(x.ok ? "Reiniciando… (unos segundos)" : "No se pudo reiniciar", 5000);
+    });
+    box.append(el("br"), b);
+    parts.push(box);
+  }
+  const set = async (it, payload) => {
+    const x = await post("/api/config", Object.assign({key: it.key}, payload));
+    toast(x.message || (x.ok ? "Listo" : "No se pudo"));
+    loadConfig(body);
+  };
+  for (const g of r.groups) {
+    const items = r.items.filter((it) => it.group === g);
+    if (!items.length) continue;
+    parts.push(el("div", "sect", g));
+    for (const it of items) {
+      const rowEl = el("div", "cfgrow");
+      let ctl;
+      if (!it.choices) {
+        ctl = el("input");
+        ctl.type = "checkbox";
+        ctl.checked = !!it.value;
+        ctl.addEventListener("change", () => { buzz(); set(it, {value: ctl.checked}); });
+      } else {
+        ctl = el("select");
+        it.choices.forEach((c, i) => {
+          const o = el("option", "", c.text);
+          o.value = String(i);
+          if (c.value === it.value) o.selected = true;
+          ctl.appendChild(o);
+        });
+        ctl.addEventListener("change", () => { buzz(); set(it, {value: it.choices[+ctl.value].value}); });
+      }
+      rowEl.append(el("div", "nm", it.name), ctl, el("div", "hp", it.help));
+      if (it.source === "aquí" || it.pending) {
+        const src = el("div", "src", it.pending ? "Se aplica al reiniciar" : `Cambiado acá (${it.base_from === "archivo" ? "en el archivo" : "por defecto"}: ${it.base})`);
+        if (it.source === "aquí") {
+          const undo = el("button", "", "Sacar el cambio");
+          undo.addEventListener("click", () => { buzz(); set(it, {clear: true}); });
+          src.appendChild(undo);
+        }
+        rowEl.appendChild(src);
+      }
+      parts.push(rowEl);
+    }
+  }
+  body.replaceChildren(...parts);
 }
 // ---------------------------------------------------------------- avisos (el registro, por importancia y tema)
 const AVISO_LEVELS = [["importante", "Importantes"], ["normal", "Con los normales"], ["detalle", "Con el detalle"]];

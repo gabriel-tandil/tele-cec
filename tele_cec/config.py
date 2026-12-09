@@ -238,6 +238,13 @@ def load(path: str | os.PathLike[str] | None = None) -> Config:
         # Las teclas se fusionan tecla por tecla (por eso _merge también entra en keys.*).
         raw = _merge(raw, user)
         used = cfg_path
+        screen = cfg_path.parent / "config-pantalla.toml"   # lo cambiado desde la TV o el celular (settings.py)
+        if screen.is_file():
+            try:
+                with open(screen, "rb") as fh:
+                    raw = _merge(raw, tomllib.load(fh))
+            except (OSError, tomllib.TOMLDecodeError) as exc:
+                log.warning("No pude leer %s (%s): no lo uso", screen, exc)
     elif path:
         raise FileNotFoundError(f"No existe el archivo de configuración: {cfg_path}")
 

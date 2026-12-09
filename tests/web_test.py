@@ -673,6 +673,24 @@ async def main() -> int:
         a = json.loads(body)
         check([x["msg"] for x in a["items"]] == ["Tecla OK"] and {t["tema"] for t in a["temas"]} >= {"Fotos", "Reposo", "Caras", "Teclas"},
               f"con el detalle y un tema: {a['items']} · temas {a['temas']}")
+        print("Configuración desde el celular")
+        cfg_dir = Path(tmp_mod.mkdtemp())
+        (cfg_dir / "config.toml").write_text("[web]\nvolume_step = 10\n")
+        fake_cfg, ctl.cfg = ctl.cfg, config_mod.load(cfg_dir / "config.toml")
+        ctl.web_remote = web   # (las de más arriba, de prueba, se anotaron también)
+        web.configure(ctl.cfg.raw["web"])
+        st, _, body = await http(port, "GET", "/api/config")
+        c = json.loads(body)
+        vs = next(it for it in c["items"] if it["key"] == "web.volume_step")
+        check(st == 200 and c["file"] == str(cfg_dir / "config.toml") and vs["value"] == 10 and vs["source"] == "archivo",
+              f"las opciones, y dónde está el archivo completo: {c['file']} · {vs}")
+        _, _, body = await http(port, "POST", "/api/config", {"key": "web.volume_step", "value": 2}, {"X-Tele-CEC": "1"})
+        check(json.loads(body)["ok"] and web.volume_step == 2, f"cambiar el paso del volumen se aplica ya: {body!r}")
+        _, _, body = await http(port, "POST", "/api/config", {"key": "web.volume_step", "clear": True}, {"X-Tele-CEC": "1"})
+        check(web.volume_step == 10, "sacar el cambio vuelve a lo del archivo")
+        ctl.cfg = fake_cfg
+        web.configure({})
+
         await http(port, "POST", "/api/avisos/visto", {}, {"X-Tele-CEC": "1"})
         _, _, body = await http(port, "GET", "/api/avisos")
         check(json.loads(body)["nuevos"] == 0, "después de mirarlos, no quedan nuevos")
