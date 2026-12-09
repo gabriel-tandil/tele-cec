@@ -2520,10 +2520,9 @@ class MenuMixin:
             rest = base.replace(people=(), who="")
             extra = ([faces_mod.ALONE_SHORT] if alone else []) + (rest.parts_text(kind=True) if not rest.empty else [])
             items.append({"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True,
-                          "current": False, "show": True,
-                          "name": ("▶ Ver donde están juntas: " if len(names) > 1 else "▶ Ver las fotos de ")
-                          + faces_mod.people_text(names),
-                          "sub": (lambda t: t[:1].upper() + t[1:])(" · ".join(extra))})
+                          "current": False, "show": True,   # (los nombres abajo: el panel no se ensancha)
+                          "name": "▶ Ver donde están juntas" if len(names) > 1 else "▶ Ver sus fotos",
+                          "sub": " · ".join([faces_mod.people_text(names)] + extra)})
             items.append({"kind": "toggle", "path": str(root), "icon": "personas.svg", "enabled": True,
                           "current": False, "alone": True, "name": "Sin nadie más", "badge": "sí" if alone else "no",
                           "sub": ("Solo donde " + ("están ellas" if len(names) > 1 else "está esa persona")

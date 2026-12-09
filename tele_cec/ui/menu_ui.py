@@ -291,6 +291,11 @@ class Panel:
         self.title = Gtk.Label(label="Actividades", xalign=0)
         self.title.get_style_context().add_class("title")
         self.title.set_margin_bottom(round(self.font * 0.35))
+        # Un título largo («Personas · marcadas: …») sigue en otro renglón en vez de ensanchar el panel: con
+        # max_width_chars chico no pide más ancho que las filas, y ocupa el que haya.
+        self.title.set_line_wrap(True)
+        self.title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.title.set_max_width_chars(1)
         menu.pack_start(self.title, False, False, 0)
         self.more_up = Gtk.Label(label="▲ más arriba")
         self.more_up.get_style_context().add_class("more")

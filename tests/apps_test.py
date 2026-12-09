@@ -5373,7 +5373,7 @@ echo '</mame>'
         await ctl.a_menu("down")
         await ctl.a_menu("ok")        # Persona A: también «?»
         names_p = [it["name"] for it in ov.items]
-        check(not ctl._people.get("matchask") and names_p == ["▶ Ver las fotos de Persona A", "Sin nadie más",
+        check(not ctl._people.get("matchask") and names_p == ["▶ Ver sus fotos", "Sin nadie más",
                                                               "✓ Persona A", "Persona B"]
               and ctl._menu_sel == 2 and ov.items[2]["sub"] == "4 fotos y videos · también «?»"
               and ov.items[2]["badge"] == "marcada" and ov.items[1]["badge"] == "no" and "arriba ▶ Ver" in ov.hint
@@ -5385,7 +5385,7 @@ echo '</mame>'
         check(all("retratos/" in it["icon"] for it in ov.items if it.get("person")), f"cada persona con su cara: {[it['icon'] for it in ov.items]}")
         check([it["name"] for it in ov.items if it.get("person")] == ["✓ Persona A", "✓ Persona B"]
               and ov.items[3]["sub"].endswith("· solo ✓") and "marcadas: Persona A y Persona B" in ov.title
-              and ov.items[0]["name"] == "▶ Ver donde están juntas: Persona A y Persona B",
+              and ov.items[0]["name"] == "▶ Ver donde están juntas" and ov.items[0]["sub"] == "Persona A y Persona B",
               f"OK marca varias, cada una con su nivel: {ov.title} {ov.items[0]['name']}")
         await ctl.a_menu("pick:9")
         check(ov.items[0]["kind"] == "empty" and "wxyz" in ov.title, f"2–9 buscan un nombre (T9): {ov.title}")
@@ -5407,7 +5407,7 @@ echo '</mame>'
         await ctl.a_menu("up")
         await ctl.a_menu("ok")   # «Sin nadie más»: se prende, sin abrir, y queda en esa fila
         check(ov.items[1]["name"] == "Sin nadie más" and ov.items[1]["badge"] == "sí" and ctl._menu_sel == 1
-              and "sin nadie más" in ov.title and ov.items[0]["sub"] == "Sin nadie más"
+              and "sin nadie más" in ov.title and ov.items[0]["sub"] == "Persona A · sin nadie más"
               and not ctl._people.get("matchask") and len(switched_p) == 1,
               f"«Sin nadie más» arriba, OK lo prende: {ov.title} {ov.items[:2]}")
         await ctl.a_menu("down")
@@ -5432,7 +5432,7 @@ echo '</mame>'
         await ctl.a_menu("down")
         await ctl.a_menu("ok")
         await ctl.a_menu("ok")
-        check(ov.items[0]["sub"] == "«perro» · 2019 · solo fotos", f"«▶ Ver» dice lo demás elegido: {ov.items[0]}")
+        check(ov.items[0]["sub"] == "Persona B · «perro» · 2019 · solo fotos", f"«▶ Ver» dice lo demás elegido: {ov.items[0]}")
         await to_top()
         await ctl.a_menu("ok")
         await asyncio.sleep(0)
