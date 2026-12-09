@@ -2454,11 +2454,11 @@ class MenuMixin:
     # ---------------------------------------------------------------- las personas
     async def people_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
                           base_flt: activities_mod.photos.Filter | None = None) -> None:
-        """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK mira las fotos
-        de la resaltada; con el amarillo se marcan varias y OK mira las fotos donde están todas juntas. 2–9 buscan
-        un nombre (T9) y el 0 borra la última letra. Antes de abrir, «¿Cuáles fotos?»: solo las caras confirmadas o
-        también las parecidas (Filter.match); con varias, se pregunta de cada una al marcarla con el amarillo
-        (Filter.matches). En la lista, «Sin nadie más» (Filter.alone: ninguna otra cara) vale para todas. Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
+        """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK marca la
+        resaltada (antes pregunta «¿Cuáles fotos?»: solo las caras confirmadas o también las parecidas, Filter.matches)
+        y OK en una marcada cambia eso o la desmarca. Con alguna marcada, arriba aparecen «▶ Ver…» (las fotos donde
+        están todas juntas) y «Sin nadie más» (Filter.alone: ninguna otra cara, para todas). El amarillo no hace nada.
+        2–9 buscan un nombre (T9) y el 0 borra la última letra. Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
         mira), sobre la presentación: lo buscado, las fechas y lo demás siguen igual."""
         act = self.activities["fotos"]
         assert isinstance(act, activities_mod.PhotosActivity)
@@ -2501,32 +2501,44 @@ class MenuMixin:
                       "sub": sub} for i, (name, sub) in enumerate(zip(faces_mod.MATCH_NAMES, (
                           "Las que tienen el nombre puesto", "También las sin nombre que se le parecen mucho",
                           "Y las que quizás sean", "Y las que se le parecen un poco")))]
+            marked_now = ask["id"] in marked
+            if marked_now:   # ya marcada: también desmarcarla
+                items.append({"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True,
+                              "name": "✕ Desmarcarla", "current": False, "unmark": True, "sub": ""})
             st["items"] = items
             self._menu_items, self._menu_sel = items, now
             await self.overlay.show(items, now, title=f"Fotos · {prow.get('name', '')} · ¿Cuáles fotos?",
-                                    numbers=False, hint="▲ ▼ elegir · OK " + ("marcarla" if ask["then"] == "mark"
-                                                                             else "ver sus fotos") + " · Atrás volver")
+                                    numbers=False, hint="▲ ▼ elegir · OK " + ("cambiarlo" if marked_now else "marcarla")
+                                    + " · Atrás volver")
             self._menu_restart_timer()
             return
         shown = [r for r in rows if not seq or seq in t9_digits(r["name"])]
         items: list[dict] = []
+        alone = bool(st["alone"])
+        names = [r["name"] for r in rows if r["id"] in marked]
+        if names and not seq:   # arriba: ver las fotos de las marcadas, y «Sin nadie más» para todas
+            rest = base.replace(people=(), who="")
+            extra = ([faces_mod.ALONE_SHORT] if alone else []) + (rest.parts_text(kind=True) if not rest.empty else [])
+            items.append({"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True,
+                          "current": False, "show": True,
+                          "name": ("▶ Ver donde están juntas: " if len(names) > 1 else "▶ Ver las fotos de ")
+                          + faces_mod.people_text(names),
+                          "sub": (lambda t: t[:1].upper() + t[1:])(" · ".join(extra))})
+            items.append({"kind": "toggle", "path": str(root), "icon": "personas.svg", "enabled": True,
+                          "current": False, "alone": True, "name": "Sin nadie más", "badge": "sí" if alone else "no",
+                          "sub": ("Solo donde " + ("están ellas" if len(names) > 1 else "está esa persona")
+                                  + ", sin otras caras · OK cambia")})
         if base.people and not seq:  # sobre unas personas: sacarlas
             rest = base.replace(people=(), who="")
             items.append({"kind": "play", "path": str(root), "name": f"✕ Sin personas ({base.who or 'las elegidas'})",
                           "icon": "personas.svg", "enabled": True, "current": False, "clear": True,
                           "sub": "Volver a " + (rest.name() if not rest.empty else "toda la carpeta")})
-        alone = bool(st["alone"])
-        if rows and not seq:   # «Sin nadie más»: para todas las elegidas (OK la prende o la apaga)
-            items.append({"kind": "toggle", "path": str(root), "icon": "personas.svg", "enabled": True,
-                          "current": alone, "alone": True,
-                          "name": ("✓ " if alone else "") + ("Sin nadie más: sí" if alone else "Sin nadie más: no"),
-                          "sub": "Solo donde están las elegidas, sin ninguna otra cara (ni desconocidos) · OK cambia"})
         for r in shown:
             on = r["id"] in marked
             sub = r["sub"] + (f" · {LEVEL_SHORT[levels.get(r['id'], base.match)]}" if on else "")
             items.append({"kind": "play", "path": str(root), "name": ("✓ " if on else "") + r["name"],
                           "sub": sub, "icon": r.get("icon") or "personas.svg", "enabled": True, "current": on,
-                          "person": r})
+                          "badge": "marcada" if on else "", "person": r})
         if not rows:
             items.append({"kind": "empty", "path": str(root), "name": "Todavía no hay personas con nombre",
                           "icon": "personas.svg", "enabled": False, "current": False,
@@ -2539,10 +2551,9 @@ class MenuMixin:
         sel = next((i for i in at if items[i]["person"]["id"] == keep_id), None)
         if keep_alone:
             sel = next((i for i, it in enumerate(items) if it.get("alone")), sel)
-        if sel is None:
-            sel = at[0] if at and not (base.people and not seq and keep_id is None) else 0
+        if sel is None:   # con marcadas, en «▶ Ver…»; si no, en la primera persona
+            sel = at[0] if at and not (marked and not seq and keep_id is None) else 0
         self._menu_items, self._menu_sel = items, sel
-        names = [r["name"] for r in rows if r["id"] in marked]
         title = f"Fotos · Personas ({len(rows)})"
         if names:
             title += f" · marcadas: {faces_mod.people_text(names)}"
@@ -2553,9 +2564,8 @@ class MenuMixin:
             title += f" · con {' · '.join(rest.parts_text(kind=True))}"
         if seq:
             title = self._t9_title(title, seq)
-        hint = (("0 borra una letra" if seq else "2–9 buscar un nombre") + " · OK "
-                + ("ver donde están juntas" if len(marked) > 1 else "ver sus fotos")
-                + " · Amarillo marcar (y cuáles fotos) · Atrás volver")
+        hint = (("0 borra una letra" if seq else "2–9 buscar un nombre") + " · OK marcar o cambiar"
+                + (" · arriba ▶ Ver" if names else "") + " · Atrás volver")
         await self.overlay.show(items, sel, title=title, numbers=False, hint=hint_extra or hint)
         self._menu_restart_timer()
         log.info("Menú: Fotos · Personas (%d)%s", len(rows), f" · T9 «{seq}»" if seq else "")
@@ -2571,16 +2581,20 @@ class MenuMixin:
                 self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
                 await self.overlay.select(self._menu_sel)
                 self._menu_restart_timer()
-            elif sub == "ok" and "match" in item:
+            elif sub == "ok" and item.get("unmark"):
                 st["matchask"] = None
-                if ask["then"] == "mark":   # amarillo: queda marcada con ese nivel
-                    if ask["id"] not in st["marked"]:
-                        st["marked"].append(ask["id"])
-                    st["levels"][ask["id"]] = item["match"]
-                    await self._people_render(keep_id=ask["id"])
-                else:
-                    st["levels"][ask["id"]] = item["match"]
-                    await self._people_open_photos([ask["id"]])
+                if ask["id"] in st["marked"]:
+                    st["marked"].remove(ask["id"])
+                st["levels"].pop(ask["id"], None)
+                await self._people_render(keep_id=ask["id"])
+            elif sub == "ok" and "match" in item:   # queda marcada con ese nivel (sin abrir nada)
+                st["matchask"] = None
+                if ask["id"] not in st["marked"]:
+                    st["marked"].append(ask["id"])
+                st["levels"][ask["id"]] = item["match"]
+                if st["t9"]:   # buscada por nombre: vuelve a la lista entera (arriba está «▶ Ver…»)
+                    st["t9"] = ""
+                await self._people_render(keep_id=ask["id"])
             elif sub == "close":
                 await self.menu_close()
             elif sub in ("back", "left", "", "next", "toggle"):
@@ -2589,19 +2603,7 @@ class MenuMixin:
             else:
                 self._menu_restart_timer()
             return
-        if sub == "options" and cur is not None:  # amarillo: marcar (antes, cuáles fotos de esa) o desmarcar
-            marked = st["marked"]
-            if cur in marked:
-                marked.remove(cur)
-                st["levels"].pop(cur, None)
-                await self._people_render(keep_id=cur)
-            elif len(marked) >= faces_mod.MAX_PEOPLE:
-                await self.overlay.toast(f"Como mucho {faces_mod.MAX_PEOPLE} personas juntas", 2500)
-                return
-            else:
-                st["matchask"] = {"id": cur, "then": "mark"}
-                await self._people_render()
-        elif sub == "pick":
+        if sub == "pick":
             seq = st["t9"]
             new = seq[:-1] if rest == "0" else seq + rest if rest in T9_KEYS else seq
             if new != seq:
@@ -2626,14 +2628,18 @@ class MenuMixin:
                 st["alone"] = not st["alone"]
                 await self._people_render(keep_alone=True)
                 return
-            ids = [i for i in st["marked"] if any(r["id"] == i for r in st.get("rows") or [])]
-            if ids:   # las marcadas (cada una ya con su nivel): directo
-                await self._people_open_photos(ids)
-            elif cur:   # una sola: antes, ¿cuáles fotos?
-                st["matchask"] = {"id": cur, "then": "open"}
-                await self._people_render()
-            else:
+            if item.get("show"):   # «▶ Ver…»: las marcadas, cada una con su nivel
+                ids = [i for i in st["marked"] if any(r["id"] == i for r in st.get("rows") or [])]
+                if ids:
+                    await self._people_open_photos(ids)
+                return
+            if cur is None:
                 self._menu_restart_timer()
+            elif cur not in st["marked"] and len(st["marked"]) >= faces_mod.MAX_PEOPLE:
+                await self.overlay.toast(f"Como mucho {faces_mod.MAX_PEOPLE} personas juntas", 2500)
+            else:   # marcarla (antes, ¿cuáles fotos?) o, si ya está, cambiar eso o desmarcarla
+                st["matchask"] = {"id": cur}
+                await self._people_render()
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "left", "", "next", "toggle"):
