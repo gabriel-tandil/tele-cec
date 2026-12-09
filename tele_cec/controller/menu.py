@@ -2467,8 +2467,9 @@ class MenuMixin:
         self._people_warming = True
 
         def work() -> None:
-            for root in act.roots():   # la lista ordenada de cada carpeta (la usan todos los filtros; queda en memoria)
-                act.mode_files(root, "mixed")
+            for root in act.roots():   # la lista ordenada de cada carpeta (la usan todos los filtros) y de qué años
+                act.mode_files(root, "mixed")   # hay fotos (~1 s cada una la primera vez; quedan en memoria)
+                act.date_years(root)
             if places_on:
                 photoplaces.places().known([])   # (las carga del disco, una vez)
                 names = placenames.names()
@@ -2476,6 +2477,7 @@ class MenuMixin:
                     names.nearest(0.0, 0.0)       # (la lista de ciudades, una vez)
             if faces_on:
                 people_rows(act)
+                act.faces.guesses()   # las caras sin nombre parecidas a alguien (~1 s si cambió la base; las usa el filtro)
 
         async def go() -> None:
             try:
