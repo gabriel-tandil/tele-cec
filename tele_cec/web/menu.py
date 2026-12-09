@@ -219,18 +219,24 @@ class MenuWeb:
         getattr(self.ctl, "index_stop_now", lambda: None)()
         photos = activities_mod.photos
         if not query.get("mode"):
+            t0 = time.monotonic()
+            took = []
             years = await asyncio.to_thread(act.date_years, root)
+            took.append(f"años {time.monotonic() - t0:.2f} s")
             searching = act.searcher.installed()   # (el celular lo carga al abrir la pantalla: photo_search_warm)
             people = []
             if act.faces_on():
                 from ..controller.menu import people_rows  # noqa: PLC0415
                 people = [{"id": p["id"], "name": p["name"], "sub": p["sub"], "face": p.get("face")}
                           for p in await asyncio.to_thread(people_rows, act)]
+                took.append(f"personas {time.monotonic() - t0:.2f} s")
             places = []
             if act.cfg.get("places", True):  # los lugares con fotos (para elegir uno por nombre)
                 ms = await mapview.load(act, root)
                 places = [{"name": n, "lat": round(la, 5), "lon": round(lo, 5), "km": mapview.place_km(la), "count": c}
                           for n, la, lo, c in mapview.all_places(ms)]
+                took.append(f"lugares {time.monotonic() - t0:.2f} s")
+            log.info("Buscar y filtrar (celular): %s (acumulado)", " · ".join(took))
             if years is None and not searching and not people and not places:
                 buckets = await asyncio.to_thread(act.date_buckets, root)
                 return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
