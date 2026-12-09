@@ -39,7 +39,7 @@ from ..apps.folders import describe_folder
 from ..apps.netflix.cdp import CDPError
 from ..apps.photos import valid_mode
 from ..keys import parse_key
-from ..system import audio, keyboard
+from ..system import audio, avisos, keyboard
 from ..system.procs import LOG_DIR
 from ..ui import help as help_mod
 from . import nowplaying, themeicons
@@ -242,6 +242,8 @@ class WebRemote:
                 return _json(await self.state())
             if path == "/api/art":
                 return self._art_file()
+            if path == "/api/avisos":  # el registro, por importancia y tema (ver system/avisos.py)
+                return _json(await asyncio.to_thread(self.avisos_list, query))
             if path == "/api/keyhelp":
                 return _json(await self.key_help())
             if path == "/api/menu":
@@ -411,7 +413,19 @@ class WebRemote:
             return _json({"ok": ok})
         if path == "/api/sound":
             return _json(await self.sound(str(data.get("id") or "")))
+        if path == "/api/avisos/visto":  # se miraron los avisos (vale también para la TV)
+            await asyncio.to_thread(avisos.avisos().mark_seen)
+            self._state = None
+            return _json({"ok": True})
         return 404, b"no existe\n", "text/plain", {}
+
+    @staticmethod
+    def avisos_list(query: dict[str, str]) -> dict[str, Any]:
+        out = avisos.avisos().query(query.get("nivel") or "importante", query.get("tema") or "")
+        now = time.time()
+        for a in out["items"]:
+            a["cuando"] = avisos.when_text(a["t"], now)
+        return out
 
     # ---------------------------------------------------------------- acciones
     async def key(self, name: str) -> dict[str, Any]:
@@ -1127,6 +1141,7 @@ class WebRemote:
             "outputs": [{"id": _out_id(o), "name": o.name, "detail": _detail(o), "kind": o.kind,
                          "current": o.default} for o in self._outputs if o.paired],
             "ui": UI_VERSION,
+            "avisos": avisos.avisos().unseen(),  # importantes sin ver (el número en la campanita)
             "remote": cur in self.remote_apps,  # la página abre sola su control remoto ([web] remote_apps)
             "fullscreen_prompt": self.fullscreen_prompt,  # cortina «Tocá para pantalla completa» ([web] fullscreen_prompt)
         }

@@ -443,6 +443,7 @@ class MenuMixin:
         self._pmap: mapview.MapState | None = None  # el mapa de las fotos (ver photo_map_open)
         self._pmap_info: dict = {}  # sobre la presentación: {"resume": …}
         self._trips: dict = {}  # la lista de viajes (ver trips_open)
+        self._avisos: dict = {}  # Avisos (ver controller/avisos.py)
         self._people: dict = {}  # la lista de personas (ver people_open)
         self._filters: dict = {}  # la pantalla de filtros (ver controller/filters.py)
         self._playask: dict = {}  # «¿Qué ver?» antes de abrir Fotos (ver _play_kind_ask)
@@ -593,6 +594,12 @@ class MenuMixin:
             out.append({"id": "_sound", "name": "Sonido", "icon": "sonido.svg",
                         "sub": " · ".join(x for x in (current, vol, timer) if x) or "Elegir por dónde sale el sonido",
                         "output": current, "enabled": True, "current": False})
+        try:
+            from .avisos import menu_row  # noqa: PLC0415
+            if self.cfg.menu.get("avisos", True):   # ([menu] avisos = false: sin la fila; en el celular, la campanita)
+                out.append(menu_row())
+        except Exception:  # noqa: BLE001  (sin los avisos, el menú igual se abre)
+            log.exception("Menú: no pude leer los avisos")
         out.append({"id": "_help", "name": "Ayuda", "icon": "ayuda.svg", "sub": "Qué hace cada tecla (también con •)",
                     "enabled": True, "current": False})
         return out
@@ -825,6 +832,10 @@ class MenuMixin:
             self._menu_act_sel = index
             await self.help_open(from_menu=True)
             return
+        if item["id"] == "_avisos":
+            self._menu_act_sel = index
+            await self.avisos_open()
+            return
         if item["id"] == "_sound":
             self._menu_act_sel = index
             await self._sound_open()
@@ -1014,6 +1025,9 @@ class MenuMixin:
             return
         if self._menu_open and self._menu_mode == "trips":
             await self._trips_key(sub, rest)
+            return
+        if self._menu_open and self._menu_mode == "avisos":
+            await self._avisos_key(sub, rest)
             return
         if self._menu_open and self._menu_mode == "people":
             await self._people_key(sub, rest)

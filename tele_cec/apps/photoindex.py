@@ -55,6 +55,7 @@ class PhotoIndexer:
         self._task: asyncio.Task | None = None
         self.killed = False
         self.added_total = 0    # cuántas se agregaron desde que arrancó tele-cec (para el aviso al volver del reposo)
+        self._run_from = self._run_remove = 0   # en esta vuelta: desde cuántas agregadas, cuántas para sacar
         self.on_change = None   # se llama (sin argumentos) al empezar, con cada tanda guardada y al terminar o cortarse
 
     # ------------------------------------------------------------ lo anotado
@@ -184,6 +185,7 @@ class PhotoIndexer:
             log.warning("Índice de fotos: no pude abrir el indexador: %s", exc)
             return False
         log.info("Índice de fotos: empiezo (%d para agregar, %d para sacar)", len(self.add), len(self.remove))
+        self._run_from, self._run_remove = self.added_total, len(self.remove)   # (para «al día (N agregadas…)»)
         self.progress = (0, len(self.add))
         self._task = asyncio.create_task(self._listen(self.proc))
         self._changed()
@@ -257,7 +259,9 @@ class PhotoIndexer:
                 self._changed()
             elif msg.get("done"):
                 self.remove = []
-                log.info("Índice de fotos: al día")
+                added = self.added_total - self._run_from
+                log.info("Índice de fotos: al día (%d %s, %d %s)", added, "agregada" if added == 1 else "agregadas",
+                         self._run_remove, "sacada" if self._run_remove == 1 else "sacadas")
             elif msg.get("stopped"):
                 log.info("Índice de fotos: cortado (faltan %d; sigue la próxima vez)", len(self.add))
         await proc.wait()

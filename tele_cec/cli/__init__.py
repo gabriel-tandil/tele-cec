@@ -64,6 +64,9 @@ def load_config(args: argparse.Namespace) -> config_mod.Config:
     cfg = config_mod.load(args.config)
     level = "debug" if args.debug else cfg.raw.get("log_level", "info")
     setup_logging(level)
+    if getattr(args, "cmd", "") in ("servicio", "run"):   # los avisos (TV y celular): solo los del servicio
+        from ..system import avisos  # noqa: PLC0415
+        avisos.install()
     log.info("tele-cec %s — configuración: %s", __version__, cfg.path or "valores por defecto")
     return cfg
 

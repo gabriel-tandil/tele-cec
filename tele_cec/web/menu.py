@@ -107,8 +107,8 @@ class MenuWeb:
         out = []
         for e in ctl._menu_entries():
             ident = e["id"]
-            if ident in ("_help",):
-                continue  # la ayuda es de las teclas del control
+            if ident in ("_help", "_avisos"):
+                continue  # la ayuda es de las teclas del control; los avisos, en la campanita
             if ident == "_sound":
                 out.append({"id": "_sound", "name": e["name"], "icon": icon_url(e.get("icon", "")),
                             # la salida sola: el volumen lo muestra (y lo cambia) la barra de al lado

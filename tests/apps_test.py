@@ -524,6 +524,8 @@ async def main() -> int:
     ctl.music = FakeMusic(log)  # type: ignore[assignment]
     ctl.overlay = FakeOverlay(log)  # type: ignore[assignment]
     ctl._menu_columns = 1  # los tests de siempre, con el menú en una columna (la grilla se prueba aparte)
+    from tele_cec.system import avisos as avisos_mod0
+    avisos_mod0._store = avisos_mod0.Avisos(Path(tempfile.mkdtemp()))   # (los avisos de las pruebas, aparte)
     videos, fotos = FakeVideos(log), FakePhotos(log)
     ctl.activities["videos"], ctl.activities["fotos"] = videos, fotos
     cw: list[str] = []
@@ -578,24 +580,48 @@ async def main() -> int:
     out = await press("F2_RED", "F4_YELLOW")
     check(not opened(out), f"rojo y amarillo ya no abren apps: {out}")
     out = await press("SELECT")
-    check(out == ["ov:show:0"] and names() == ["Netflix", "Tidal", "Videos", "Fotos", "Ayuda"],
-          f"OK abre el menú con las 4 actividades y la ayuda: {out} {names()}")
+    check(out == ["ov:show:0"] and names() == ["Netflix", "Tidal", "Videos", "Fotos", "Avisos", "Ayuda"],
+          f"OK abre el menú con las 4 actividades, los avisos y la ayuda: {out} {names()}")
     check(await ctl.context() == "menu", "contexto 'menu'")
     check(not any(it["current"] for it in ctl.overlay.items), "ninguna marcada «en uso»")
     out = await press("DOWN", "UP", "DOWN")
     check(out == ["ov:select:1", "ov:select:0", "ov:select:1"], f"▼ y ▲ mueven: {out}")
-    out = await press("DOWN", "DOWN", "DOWN", "DOWN")
+    out = await press("DOWN", "DOWN", "DOWN", "DOWN", "DOWN")
     check(out[-1] == "ov:select:0", f"después de la última vuelve a la primera: {out}")
     out = await press("ROOT_MENU")
     check(out == ["ov:hide"] and not ctl._menu_open and await ctl.context() == "offline",
           f"Menú otra vez, en el menú principal, lo cierra (queda el escritorio): {out}")
-    out = await press("ROOT_MENU", "NUMBER5")
-    check(out[-1].startswith("ov:help:") and ctl._menu_mode == "help", f"Menú lo abre y 5 es la Ayuda: {out}")
+    out = await press("ROOT_MENU", "NUMBER6")
+    check(out[-1].startswith("ov:help:") and ctl._menu_mode == "help", f"Menú lo abre y 6 es la Ayuda: {out}")
     out = await press("ROOT_MENU")
-    check(out == ["ov:show:4"] and ctl._menu_open and ctl._menu_mode == "activities",
+    check(out == ["ov:show:5"] and ctl._menu_open and ctl._menu_mode == "activities",
           f"Menú desde una lista de adentro (la Ayuda) vuelve al menú, como Atrás: {out}")
     await ctl.run_action("menu:next")
     check(ctl._menu_sel == 0, "menu:next sigue siendo «la opción siguiente» (para quien lo quiera en una tecla)")
+
+    print("Avisos en la TV")
+    import logging as logging_mod
+    from tele_cec.system import avisos as avisos_mod
+    lg = logging_mod.getLogger("tele.prueba-avisos")
+    lg.handlers, lg.propagate = [avisos_mod.AvisosHandler(avisos_mod.avisos())], False
+    lg.setLevel(logging_mod.DEBUG)
+    lg.info("Índice de fotos: al día")
+    lg.info("Reposo: guardo nada abierto")
+    lg.info("Tecla OK")
+    await ctl.menu_open(0)
+    row = next(it for it in ctl.overlay.items if it["id"] == "_avisos")
+    check(row.get("badge") == "1 nuevo" and "al día" in row["sub"], f"la fila «Avisos» dice cuántos nuevos y el último: {row}")
+    await press("NUMBER5")
+    check(ctl._menu_mode == "avisos" and names()[2:] == ["Índice de fotos: al día"]
+          and ctl.overlay.items[2].get("badge") == "nuevo", f"de entrada, solo los importantes: {names()}")
+    await press("RIGHT")
+    check(names()[2:] == ["Reposo: guardo nada abierto", "Índice de fotos: al día"], f"▶ suma los normales: {names()}")
+    await press("RIGHT", "DOWN", "RIGHT", "RIGHT")
+    check(ctl._avisos["level"] == "detalle" and ctl._avisos["topic"] and len(names()) == 3,
+          f"con el detalle, y ▶ en «Tema» deja uno solo: {ctl._avisos['topic']} {names()}")
+    await press("BACK")
+    check(ctl._menu_mode == "activities" and ctl.overlay.items[ctl._menu_sel]["id"] == "_avisos"
+          and not ctl.overlay.items[ctl._menu_sel].get("badge"), "Atrás vuelve al menú, en «Avisos», ya sin nuevos")
     check(ctl.cfg.action_for("menu", parse_key("ROOT_MENU")) == ("menu:back", "menu"),
           "por defecto, la tecla Menú con el menú abierto es menu:back")
     out = await press("EXIT")
@@ -3259,6 +3285,7 @@ echo '</mame>'
         ctl.cfg.menu["items"] = menu_items_before
 
     print("Menú en dos columnas")
+    ctl.cfg.menu["avisos"] = False   # (sin la fila de los avisos, como antes)
     ctl._menu_columns = 2
     menu_items_before = ctl.cfg.menu.get("items")
     ctl.cfg.menu["items"] = ["netflix", "tidal", "videos", "fotos", "juegos"]

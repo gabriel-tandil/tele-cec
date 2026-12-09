@@ -259,6 +259,17 @@
   .fsbtn:active { background: var(--row-hover); }
   .fsbtn svg.i { width: 22px; height: 22px; }
   .fsbtn.on { color: var(--sel-text); background: var(--sel-bg); }
+  .bell { position: relative; }
+  .bell .dot { position: absolute; top: 0; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+               background: var(--msg); color: #000; font-size: 11px; font-weight: 800; line-height: 17px; text-align: center; }
+  .aviso { padding: 9px 6px; border-bottom: 1px solid var(--chip-line); display: grid; grid-template-columns: 4.6em 1fr;
+           gap: 2px 10px; font-size: 14px; }
+  .aviso .when { color: var(--faint); font-size: 12px; padding-top: 2px; }
+  .aviso .tema { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .aviso .msg { overflow-wrap: anywhere; }
+  .aviso.importante .msg { font-weight: 600; }
+  .aviso.detalle .msg { color: var(--muted); font-size: 13px; }
+  .aviso.nuevo .when { color: var(--msg); font-weight: 700; }
 
   /* control remoto: flota abajo, encima de la lista (y del reproductor chico); cerrado, un botoncito redondo */
   .dock { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 440px;
@@ -370,6 +381,7 @@
   <symbol id="i-bksp" viewBox="0 0 24 24"><path d="M8 5h13a1 1 0 011 1v12a1 1 0 01-1 1H8l-6-7 6-7zm3.4 3.6L10 10l2 2-2 2 1.4 1.4 2-2 2 2 1.4-1.4-2-2 2-2-1.4-1.4-2 2-2-2z"/></symbol>
   <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 6h2v7H7.8l3.6 3.6L10 18l-6-6 6-6 1.4 1.4L7.8 11H19V6z"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V3zM5 18h14v2H5z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 22a2 2 0 002-2h-4a2 2 0 002 2zm6-6V11c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 00-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1l-2-2z"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.4-1.4z"/></symbol>
 </svg>
 
@@ -379,6 +391,7 @@
       <button class="back" id="back" hidden aria-label="Volver"><svg class="i"><use href="#i-back"/></svg></button>
       <h2 id="ptitle">Actividades</h2>
       <span class="pill" id="status">Conectando…</span>
+      <button class="fsbtn bell" id="bell" aria-label="Avisos"><svg class="i"><use href="#i-bell"/></svg><span class="dot" id="bellN" hidden></span></button>
       <button class="fsbtn" id="fs" hidden aria-label="Pantalla completa"><svg class="i"><use href="#i-full"/></svg></button>
     </div>
     <div id="pbody"></div>
@@ -666,6 +679,7 @@ function render() {
   page.render($("pbody"), page);
   window.scrollTo(0, 0);
   fit();
+  if (typeof renderBell === "function") renderBell();
 }
 // Actividades (y un grupo) entran en la pantalla sin scroll: se prueba con las filas normales y, si sobra
 // contenido, con las más apretadas. Las demás páginas (listas largas) quedan como siempre.
@@ -2649,6 +2663,7 @@ async function poll() {
     if (failures >= 2) state = null;
   }
   renderStatus();
+  renderBell();
   renderMini();
   renderSound();
   renderLock();
@@ -2677,6 +2692,60 @@ function renderStatus() {
   else st.textContent = s.app && s.app.name ? "En la TV: " + s.app.name : (s.menu ? "Menú en la TV" : "Nada abierto");
 }
 function schedule(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, ms); }
+// La campanita: cuántos avisos importantes hay sin ver.
+function renderBell() {
+  const n = (state && state.avisos) || 0, b = $("bellN");
+  const top = stack[stack.length - 1];
+  b.hidden = !n || !!(top && top.title === "Avisos");
+  b.textContent = n > 99 ? "99+" : String(n);
+}
+$("bell").addEventListener("click", () => {
+  buzz();
+  if (stack[stack.length - 1] !== AVISOS) show(AVISOS);
+});
+// ---------------------------------------------------------------- avisos (el registro, por importancia y tema)
+const AVISO_LEVELS = [["importante", "Importantes"], ["normal", "Con los normales"], ["detalle", "Con el detalle"]];
+let aView = {nivel: "importante", tema: ""};
+const AVISOS = {
+  title: "Avisos",
+  render(body) {
+    const levels = el("div", "seg"), topics = el("div", "seg"), list = el("div");
+    levels.id = "avLevels"; topics.id = "avTopics"; list.id = "avList";
+    body.replaceChildren(levels, topics, list, el("div", "hint",
+      "Importantes: lo que conviene saber (fotos y caras al día, errores). Los de detalle duran hasta que se reinicia."));
+    loadAvisos(true);
+  },
+};
+async function loadAvisos(first) {
+  const q = new URLSearchParams({nivel: aView.nivel, tema: aView.tema});
+  const r = await get("/api/avisos?" + q);
+  const list = $("avList");
+  if (!list) return;
+  if (r.error) { list.replaceChildren(el("div", "hint", r.error)); return; }
+  if (first) { AVISOS.seenBefore = r.visto; post("/api/avisos/visto", {}).then(() => { if (state) state.avisos = 0; renderBell(); }); }
+  const lv = $("avLevels"), tp = $("avTopics");
+  lv.replaceChildren(...AVISO_LEVELS.map(([k, label]) => {
+    const b = el("button", k === aView.nivel ? "on" : "", label);
+    b.addEventListener("click", () => { buzz(); aView = {nivel: k, tema: aView.tema}; loadAvisos(false); });
+    return b;
+  }));
+  const temas = [{tema: "", n: null}].concat(r.temas || []);
+  if (aView.tema && !temas.some((t) => t.tema === aView.tema)) temas.push({tema: aView.tema, n: 0});
+  tp.replaceChildren(...temas.map((t) => {
+    const b = el("button", t.tema === aView.tema ? "on" : "", t.tema || "Todos los temas");
+    if (t.n != null) b.appendChild(el("span", "lvl", String(t.n)));
+    b.addEventListener("click", () => { buzz(); aView.tema = t.tema; loadAvisos(false); });
+    return b;
+  }));
+  const items = r.items || [];
+  if (!items.length) { list.replaceChildren(el("div", "hint", "No hay avisos con lo elegido.")); return; }
+  list.replaceChildren(...items.map((a) => {
+    const d = el("div", "aviso " + a.lvl + (a.lvl === "importante" && a.t > (AVISOS.seenBefore || 0) ? " nuevo" : ""));
+    d.append(el("div", "when", a.cuando), el("div", "tema", a.tema), el("div"), el("div", "msg", a.msg));
+    return d;
+  }));
+  if (r.total > items.length) list.appendChild(el("div", "hint", `Se muestran los ${items.length} más nuevos de ${r.total}.`));
+}
 
 // ---------------------------------------------------------------- temporizador para apagar
 // En 15, 30… minutos o al terminar el tema: baja el volumen, pausa y la Pi entra en reposo (y apaga la TV).

@@ -655,6 +655,28 @@ async def main() -> int:
               f"todas las teclas de la página; las que no hacen nada ahí, vacías: {h['keys'].get('NUMBER7')!r}")
         ctl.cfg, ctl.ctx = fake_cfg, "browse"
 
+        print("Avisos: el registro por importancia y tema")
+        import logging as logging_mod
+        from tele_cec.system import avisos as avisos_mod
+        avisos_mod._store = avisos_mod.Avisos(Path(tmp_mod.mkdtemp()))
+        lg = logging_mod.getLogger("tele.prueba-avisos")
+        lg.handlers, lg.propagate = [avisos_mod.AvisosHandler(avisos_mod.avisos())], False
+        lg.setLevel(logging_mod.DEBUG)
+        for m in ("Índice de fotos: al día", "Reposo: guardo nada abierto", "Tecla OK"):
+            lg.info(m)
+        lg.warning("Caras: no pude leer algo")
+        st, _, body = await http(port, "GET", "/api/avisos")
+        a = json.loads(body)
+        check(st == 200 and [x["msg"] for x in a["items"]] == ["Caras: no pude leer algo", "Índice de fotos: al día"]
+              and a["nuevos"] == 2 and a["items"][0]["cuando"], f"de entrada, solo los importantes, el más nuevo arriba: {a['items']}")
+        _, _, body = await http(port, "GET", "/api/avisos?nivel=detalle&tema=Teclas")
+        a = json.loads(body)
+        check([x["msg"] for x in a["items"]] == ["Tecla OK"] and {t["tema"] for t in a["temas"]} >= {"Fotos", "Reposo", "Caras", "Teclas"},
+              f"con el detalle y un tema: {a['items']} · temas {a['temas']}")
+        await http(port, "POST", "/api/avisos/visto", {}, {"X-Tele-CEC": "1"})
+        _, _, body = await http(port, "GET", "/api/avisos")
+        check(json.loads(body)["nuevos"] == 0, "después de mirarlos, no quedan nuevos")
+
         _, _, body = await http(port, "POST", "/api/media", {"command": "play-pause", "player": "vlc"},
                                 {"X-Tele-CEC": "1"})
         check(json.loads(body)["ok"] and calls[-1] == ("media", "vlc", "play-pause") and ctl.power.last_activity > 0,

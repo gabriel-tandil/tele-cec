@@ -33,13 +33,14 @@ from .filters import FiltersMenuMixin
 from .games import GamesMenuMixin
 from .media import MediaMixin
 from .menu import MenuMixin
+from .avisos import AvisosMenuMixin
 from .netflix import NetflixMixin
 from .sleep import SleepMixin
 from .web import WebMixin
 
 
 class Controller(CoreMixin, BrowserMixin, NetflixMixin, ActivitiesMixin, MenuMixin, AndroidMenuMixin, GamesMenuMixin, FacesMenuMixin, FiltersMenuMixin,
-                 MediaMixin, WebMixin, SleepMixin):
+                 AvisosMenuMixin, MediaMixin, WebMixin, SleepMixin):
     def __init__(self, cfg: Config, browser: Browser):
         self.cfg = cfg
         self.browser = browser
