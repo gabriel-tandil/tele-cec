@@ -982,8 +982,11 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             mtime = lst.stat().st_mtime
         except OSError:
             return None
-        b = self._buckets
+        # Una por carpeta (hay varias configuradas); self._buckets queda en la de la última pregunta (date_ranges)
+        by_folder = self.__dict__.setdefault("_buckets_by", {})
+        b = by_folder.get(str(folder))
         if b is not None and b[0][:2] == (str(folder), mtime) and time.monotonic() - b[3] < BUCKETS_FRESH_S:
+            self._buckets = b
             return b[1]  # recién armado (el selector de fechas pregunta con cada tecla): sin volver a leer la lista
         try:
             files = [ln for ln in lst.read_text(encoding="utf-8").splitlines() if ln]
@@ -995,7 +998,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         # la lista, no: ~0,7 s en la Pi con ~56.000).
         stamp = (str(folder), mtime, len(files), photodates.dates().count())
         if b is not None and b[0] == stamp:
-            self._buckets = (stamp, b[1], b[2], time.monotonic(), b[4])
+            self._buckets = by_folder[str(folder)] = (stamp, b[1], b[2], time.monotonic(), b[4])
             return b[1]
         known = photodates.dates().known(files)
         out: dict[tuple[int, int], list[str]] = {}
@@ -1009,7 +1012,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             else:
                 out.setdefault((parts[0], parts[1] or 0), []).append(f)
         videos = {k: sum(1 for f in fs if is_video(f)) for d in (out, ranges) for k, fs in d.items()}
-        self._buckets = (stamp, out, ranges, time.monotonic(), videos)
+        self._buckets = by_folder[str(folder)] = (stamp, out, ranges, time.monotonic(), videos)
         return out
 
     def date_ranges(self, folder: Path) -> dict[tuple[int, int], list[str]]:
