@@ -1182,7 +1182,7 @@ function filterPage(app, root, focus) {
         q.enterKeyHint = "search";
         q.autocomplete = "off";
         q.value = st.q;
-        q.addEventListener("input", () => { st.q = q.value; showChips(); showGo(); if (q.value.trim()) warmSearch(); });
+        q.addEventListener("input", () => { st.q = q.value; showChips(); showGo(); sync(); if (q.value.trim()) warmSearch(); });
         q.addEventListener("keydown", (e) => { if (e.key === "Enter") { q.blur(); run(); } });
         const chips = el("div", "seg");
         // Las búsquedas anteriores: mientras se escribe, las que lo tienen (primero las que empiezan así).
@@ -1203,7 +1203,7 @@ function filterPage(app, root, focus) {
               if (r && r.ok) { r0.history = (r0.history || []).filter((y) => y !== h); showChips(); toast(`Se sacó «${h}»`); }
             });
             c.appendChild(x);
-            c.addEventListener("click", () => { st.q = q.value = h; showGo(); run(); });
+            c.addEventListener("click", () => { st.q = q.value = h; showChips(); showGo(); stale(); });
             return c;
           }));
         };
@@ -1211,7 +1211,7 @@ function filterPage(app, root, focus) {
         const nsel = el("select");
         (r0.counts || []).forEach((c) => { const o = el("option", "", `hasta ${c} fotos`); o.value = c; nsel.appendChild(o); });
         nsel.value = String(r0.n || 80);
-        nsel.addEventListener("change", () => { st.n = +nsel.value; r0.n = st.n; if (st.q.trim()) run(); });
+        nsel.addEventListener("change", () => { st.n = +nsel.value; r0.n = st.n; stale(); });
         const qbox = el("div", "dsel");
         qbox.style.gridTemplateColumns = "minmax(0, 1fr) auto";
         qbox.append(q, nsel);
@@ -1418,13 +1418,31 @@ function filterPage(app, root, focus) {
         st.res = r;
         showResults(r);
       }
-      function sync() {  // las fechas: que «hasta» no quede antes que «desde»; sin texto, ya se ve cuántas hay
+      // Con texto escrito solo buscan «Buscar» y Enter (cada búsqueda por texto tarda): cualquier otro cambio saca
+      // los resultados, que ya no serían de lo elegido, y lo dice. Sin texto, lo demás busca solo al cambiarlo.
+      const GO_HINT = "Tocá «Buscar» (o Enter) para ver qué hay";
+      function stale() {
+        if (!st.q.trim()) return;
+        st.res = null;
+        out.replaceChildren();
+        info.style.display = "";
+        say(info, GO_HINT);
+      }
+      function sync(first) {  // las fechas: que «hasta» no quede antes que «desde»; sin texto, ya se ve cuántas hay
         if (years) {
           if (st.y2 && st.y2 < st.y1) { st.y2 = st.y1; y2.value = String(st.y2); }
           if (st.y2 === st.y1 && st.m1 && st.m2 && st.m2 < st.m1) { st.m2 = st.m1; m2.value = String(st.m2); }
           m1.disabled = !st.y1; y2.disabled = !st.y1; m2.disabled = !st.y1 || !st.y2;
         }
-        if (!st.q.trim() && (st.y1 || st.people.length || st.near)) run();
+        if (first) return;   // (al abrir la pantalla: ver abajo)
+        if (st.q.trim()) stale();
+        else if (st.y1 || st.people.length || st.near) run();
+        else if (st.res || out.childElementCount) {   // (se borró el texto y no queda nada elegido)
+          st.res = null;
+          out.replaceChildren();
+          info.style.display = "";
+          say(info, r0.search ? "Escribí qué buscar y/o elegí fechas" : "Elegí desde qué fecha");
+        }
       }
       function showResults(r) {
         info.style.display = "none";
@@ -1465,10 +1483,11 @@ function filterPage(app, root, focus) {
         if (r.total > r.items.length) grid.appendChild(el("div", "note", `… y ${r.total - r.items.length} más (en la TV o «Ver en el celular»)`));
         out.replaceChildren(head, grid);
       }
-      sync();
-      if (st.res) showResults(st.res);
-      else if (st.near || st.people.length) run();
-      else if (!st.y1) say(info, r0.search ? "Escribí qué buscar y/o elegí fechas" : "Elegí desde qué fecha");
+      sync(true);
+      if (st.res) showResults(st.res);   // al volver: lo de antes, sin buscar de nuevo
+      else if (st.q.trim()) say(info, GO_HINT);
+      else if (st.y1 || st.people.length || st.near) run();
+      else say(info, r0.search ? "Escribí qué buscar y/o elegí fechas" : "Elegí desde qué fecha");
       warmSearch();
       // El buscador por texto se empieza a cargar apenas se abre la pantalla (tarda hasta un minuto: así está listo
       // cuando se termina de escribir). Mientras, el cartel lo dice y se pregunta cada 3 s si ya cargó. Si no arrancó,
