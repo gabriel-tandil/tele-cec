@@ -99,6 +99,7 @@ YM = tuple[int, int]   # (año, mes)
 SEARCH_COUNTS = (40, 80, 150, 300, 600)   # cuántas fotos puede mostrar una búsqueda (se elige en Buscar)
 SEARCH_COUNT_FILE = "fotos-busqueda-cuantas"   # en ~/.cache/tele-cec: la última elegida
 KIND_FILE = "fotos-modo"   # en ~/.cache/tele-cec: lo último elegido con ▼ (fotos, fotos y videos, solo videos)
+FILTER_CACHE_S = 120   # una búsqueda combinada queda guardada este rato (ver filter_files)
 SEARCH_WIDE = 5000     # una búsqueda con fechas o solo fotos/videos: las mejores de todas, y de esas las que pasan
 BUCKETS_FRESH_S = 30.0   # «Por fecha»: la lista de la carpeta se vuelve a leer como mucho cada tanto
 
@@ -746,10 +747,36 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     async def filter_files(self, folder: Path, flt: Filter) -> list[str] | None:
         """Lo que pasa el filtro (todo junto: personas, fechas, días de un viaje, lugar, texto, qué se ve). Con
         texto, las más parecidas de las que pasan lo demás; sin texto, en el orden de la primera condición. None si
-        el buscador no anda."""
+        el buscador no anda. La misma búsqueda suele pedirse dos veces seguidas (contar cuántas fotos y videos hay
+        para «¿Qué ver?» y después abrirla; con texto, antes del cartel y al abrir): queda guardada un rato, mientras
+        no cambien la lista ni las caras. Sin texto se guarda con fotos y videos, y se elige qué ver al final."""
+        key = (str(folder), flt if flt.q else flt.replace(kind="mixed"), self.search_results() if flt.q else 0)
+        try:
+            st = self.list_file(folder).stat()
+            stamp: tuple = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            stamp = ()
+        fdb = getattr(self, "faces", None)
+        if flt.people and fdb is not None:
+            stamp += fdb._stamp()
+        cache = self.__dict__.setdefault("_filter_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] == stamp and time.monotonic() - hit[1] < FILTER_CACHE_S:
+            log.info("Filtro: el mismo de recién, ya calculado (%d)", len(hit[2]))
+            files = list(hit[2])
+        else:
+            files = await self._filter_files(folder, key[1])
+            if files is None:
+                return None
+            for k in [k for k, v in cache.items() if time.monotonic() - v[1] >= FILTER_CACHE_S]:
+                del cache[k]
+            cache[key] = (stamp, time.monotonic(), list(files))
+        return files if flt.q else self.only_kind(files, flt.kind)
+
+    async def _filter_files(self, folder: Path, flt: Filter) -> list[str] | None:
         lists: list[list[str]] = []
-        # Cuánto tarda cada paso, al registro (para ver si conviene achicar con lo rápido antes de lo lento: ver
-        # PENDIENTES.md). Cada filtro hoy recorre toda la carpeta; solo el texto busca entre lo que pasó lo demás.
+        # Cuánto tarda cada paso, al registro (ver PENDIENTES.md). Personas, viaje y fechas usan índices; el lugar y el
+        # texto buscan solo entre lo que pasó lo demás.
         took: list[str] = []
         t_all = time.monotonic()
 
@@ -771,8 +798,11 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         if flt.dated:
             assert flt.start and flt.end
             await step("fechas", self.date_files, flt.start, flt.end)
-        if flt.near:
-            await step("lugar", self.place_files, flt.near)
+        if flt.near:   # entre las que dejaron los de antes (el lugar recorre una por una: con pocas, al instante)
+            among: set[str] | None = None
+            for lst in lists:
+                among = set(lst) if among is None else among & set(lst)
+            await step("lugar", self.place_files, flt.near, among)
         t0 = time.monotonic()
         allowed = None
         for lst in lists[1:] if not flt.q else lists:
@@ -898,10 +928,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         have = self.faces.files_with(people, match, alone) if self.faces_on() else set()
         return [f for f in files if f in have]
 
-    def place_files(self, folder: Path, near: tuple[float, float, float]) -> list[str]:
+    def place_files(self, folder: Path, near: tuple[float, float, float], among: set[str] | None = None) -> list[str]:
         """Las de la lista de esa carpeta sacadas a menos de near[2] km de (near[0], near[1]) (de las que ya se
-        sabe la ubicación: se leen de fondo, ver photoplaces)."""
+        sabe la ubicación: se leen de fondo, ver photoplaces). among: solo entre esas (las que pasan otros filtros)."""
         files = self.mode_files(folder, "mixed")
+        if among is not None:
+            files = [f for f in files if f in among]
         return photoplaces.places().near(files, (near[0], near[1]), near[2])
 
     def filter_fail_text(self, flt: Filter | None) -> str:
@@ -1175,9 +1207,25 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         return [], 0
 
     def mode_files(self, folder: Path, mode: str) -> list[str]:
-        """Los archivos de la lista guardada para ese modo, en el orden en que se muestran."""
+        """Los archivos de la lista guardada para ese modo, en el orden en que se muestran. Queda en memoria mientras
+        la lista no cambie: ordenarla tarda ~0,3 s en la Pi (con ~56.000), y cada filtro de una búsqueda la usa."""
+        lst = self.list_file(folder)
         try:
-            files = [ln for ln in self.list_file(folder).read_text(encoding="utf-8").splitlines() if ln]
+            st = lst.stat()
+        except OSError:
+            return []
+        key, stamp = (str(lst), mode), (st.st_mtime_ns, st.st_size)
+        cache = self.__dict__.setdefault("_mode_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] == stamp:
+            return list(hit[1])
+        out = self._mode_files(lst, mode)
+        cache[key] = (stamp, out)
+        return list(out)
+
+    def _mode_files(self, lst: Path, mode: str) -> list[str]:
+        try:
+            files = [ln for ln in lst.read_text(encoding="utf-8").splitlines() if ln]
         except OSError:
             return []
         if mode == "photos":

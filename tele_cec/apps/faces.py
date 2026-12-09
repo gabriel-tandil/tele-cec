@@ -465,28 +465,35 @@ class FaceDB:
                     return set()
             if alone and out:
                 t0 = time.monotonic()
-                out -= self._files_with_others(c, cuts, ok_faces)
+                out -= self._files_with_others(c, cuts, ok_faces, out)
                 self.alone_s = time.monotonic() - t0  # (para el registro de los filtros, ver photos.filter_files)
         return out or set()
 
-    def _files_with_others(self, c: sqlite3.Connection, ids: Any, ok_faces: set[int]) -> set[str]:
-        """(files_with, con alone) Las fotos y videos que tienen alguna cara que no es de esas personas: con otro
-        nombre (o «nadie conocido»), o sin nombre y que no está en ok_faces. Las «no es una cara» no cuentan."""
+    def _files_with_others(self, c: sqlite3.Connection, ids: Any, ok_faces: set[int], among: set[str]) -> set[str]:
+        """(files_with, con alone) De `among` (donde ya están todas), las que tienen alguna cara que no es de esas
+        personas: con otro nombre (o «nadie conocido»), o sin nombre y que no está en ok_faces. Las «no es una cara»
+        no cuentan. Se miran solo las caras de esas fotos (y de todos los cuadros de esos videos), no toda la base."""
         want = {int(p) for p in ids}
         want |= {p for (p,) in c.execute("SELECT id FROM personas WHERE nombre = ?", (NOT_FACE,))}
-        bad: set[int] = set()
-        for i, a, pid in c.execute("SELECT id, archivo, persona FROM caras"):
-            if a in bad:
+        path_of: dict[int, str] = {}   # archivo → la foto o el video
+        for path in among:
+            rel = self.rel_of(path)
+            if rel is None:
                 continue
-            if (pid not in want) if pid is not None else (i not in ok_faces):
-                bad.add(a)
-        rows: list[tuple[str, str]] = []
-        part_ids = list(bad)
-        for k in range(0, len(part_ids), 500):
-            part = part_ids[k:k + 500]
-            rows += c.execute(f"SELECT tipo, rel FROM archivos WHERE id IN ({','.join('?' * len(part))})",
-                              part).fetchall()
-        return {self.real_path(t, r) for t, r in rows}
+            for (a,) in c.execute("SELECT id FROM archivos WHERE tipo = 'foto' AND rel = ?", (rel,)):
+                path_of[a] = path
+            for (a,) in c.execute("SELECT id FROM archivos WHERE tipo = 'video' AND rel > ? AND rel < ?",
+                                  (rel + "__", rel + "__:")):   # sus cuadros (ver _file_rows)
+                path_of[a] = path
+        bad: set[str] = set()
+        arch = list(path_of)
+        for k in range(0, len(arch), 500):
+            part = arch[k:k + 500]
+            for i, a, pid in c.execute(f"SELECT id, archivo, persona FROM caras WHERE archivo IN "
+                                       f"({','.join('?' * len(part))})", part):
+                if (pid not in want) if pid is not None else (i not in ok_faces):
+                    bad.add(path_of[a])
+        return bad
 
     # ------------------------------------------------------------ las caras de un archivo
     def _file_rows(self, path: str) -> list[tuple[int, str, str]]:
