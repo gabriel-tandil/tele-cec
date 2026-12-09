@@ -142,10 +142,12 @@ class CoreMixin:
         dates = asyncio.create_task(self.resume_photo_dates())  # las fechas de las fotos que falten, de fondo
         index = asyncio.create_task(self.photo_index_loop())  # el índice de la búsqueda por texto, sin usar la TV
         pads = asyncio.create_task(self.gamepads.run())  # joysticks: se detectan solos al conectarlos
+        people = asyncio.create_task(self.warm_people_later())  # la lista de personas, lista para abrir «Personas»
         try:
             await asyncio.gather(self.browser_loop(), self.key_loop())
         finally:
             warm.cancel()
+            people.cancel()
             power.cancel()
             watch.cancel()
             dates.cancel()

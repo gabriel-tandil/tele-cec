@@ -351,6 +351,8 @@ class ActivitiesMixin:
                     if not self._index_idle(check_open=n % 5 == 0):
                         log.info("Índice de fotos: alguien usa la TV, lo corto")
                         busy.kill()
+                        if busy is fx:   # cambiaron las caras: la lista de personas, de nuevo (para «Personas»)
+                            self.warm_people()
                     await asyncio.sleep(2)
                     continue
                 if self._index_idle():
@@ -370,6 +372,8 @@ class ActivitiesMixin:
                         fx.group_task = asyncio.create_task(fx.regroup())
                         await asyncio.sleep(2)
                         continue
+                    if faces_ok:   # nada más que hacer: la lista de personas al día (si no cambió nada, no cuesta)
+                        self.warm_people()
             except Exception:  # noqa: BLE001
                 log.exception("Índice de fotos: error")
             await asyncio.sleep(30)

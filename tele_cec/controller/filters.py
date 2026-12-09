@@ -47,6 +47,7 @@ class FiltersMenuMixin:
         con ese filtro (al volver con ■ desde lo que se abrió)."""
         act = self.activities["fotos"]
         assert isinstance(act, activities_mod.PhotosActivity)
+        self.warm_people()   # por si se elige «Personas»
         st: dict[str, Any] = {"root": root, "resume": False, "over_show": fotos is not None, "child": False,
                               "sel": sel, "counts": {}}
         if fotos is not None:

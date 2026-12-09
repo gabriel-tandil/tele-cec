@@ -1274,6 +1274,8 @@ class MenuMixin:
                            at_file: str | None = None, note: str = "") -> bool:
         """Muestra una carpeta del selector, parado en `sel` o, si está, en la subcarpeta de la que se vuelve o en el
         archivo `at_file` (las filas «Seguir viendo» de arriba pueden haber cambiado y correr las demás)."""
+        if ident == "fotos":   # de Fotos se suele ir a Personas: que ya esté lista
+            self.warm_people()
         title, items = await asyncio.to_thread(self._picker_entries, ident, path)
         self._picker_all = items
         if self._menu_mode != "folders" or path != self._picker_path:
@@ -2452,6 +2454,30 @@ class MenuMixin:
         await self.overlay.toast(msg, 3500)
 
     # ---------------------------------------------------------------- las personas
+    def warm_people(self) -> None:
+        """De fondo, la lista de personas con sus caras: la primera vez (o si cambiaron las caras) tarda unos segundos
+        en la Pi, y así «Personas» abre al instante. Queda guardada en la base de caras (FaceDB.people)."""
+        act = self.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or getattr(self, "_people_warming", False):
+            return
+        if not act.faces_on():
+            return
+        self._people_warming = True
+
+        async def go() -> None:
+            try:
+                await asyncio.to_thread(people_rows, act)
+            except Exception as exc:  # noqa: BLE001 (de fondo: si falla, se arma al abrir, como antes)
+                log.debug("Personas: no se pudo preparar la lista (%s)", exc)
+            finally:
+                self._people_warming = False
+        asyncio.get_running_loop().create_task(go())
+
+    async def warm_people_later(self, delay: float = 30.0) -> None:
+        """Al arrancar el servicio, un rato después (para no competir con lo demás que arranca)."""
+        await asyncio.sleep(delay)
+        self.warm_people()
+
     async def people_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
                           base_flt: activities_mod.photos.Filter | None = None) -> None:
         """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK marca la
