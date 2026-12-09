@@ -213,12 +213,28 @@ def _css(font: int) -> bytes:
 
 def _two_lines(label: Gtk.Label) -> None:
     """Un título largo sigue en un renglón más en vez de ensanchar el panel (con max_width_chars chico no pide más
-    ancho que el resto y ocupa el que haya); más de dos renglones no: lo que sobra termina en «…»."""
+    ancho que el resto y ocupa el que haya). El texto se pone con _set_title, que lo ensancha si no entra en dos."""
     label.set_line_wrap(True)
     label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
     label.set_max_width_chars(1)
-    label.set_lines(2)
-    label.set_ellipsize(Pango.EllipsizeMode.END)
+
+
+def _set_title(label: Gtk.Label, text: str) -> None:
+    """Pone el título y le pide el ancho justo para que entre en dos renglones: si el panel ya es más ancho no cambia
+    nada (sigue en uno o dos renglones); si es más largo que eso, el panel se estira lo necesario."""
+    label.set_text(text)
+    lay = label.get_layout().copy()
+    lay.set_width(-1)
+    full = lay.get_pixel_size()[0]
+    lo, hi = max(1, full // 2), max(1, full)   # el ancho más chico con el que entra en dos renglones
+    while lo < hi:
+        mid = (lo + hi) // 2
+        lay.set_width(mid * Pango.SCALE)
+        if lay.get_line_count() <= 2:
+            hi = mid
+        else:
+            lo = mid + 1
+    label.set_size_request(hi + 2 if text else -1, -1)
 
 
 class Panel:
@@ -664,7 +680,7 @@ class Panel:
     def _show_help(self, msg: dict) -> None:
         rows = [tuple(r) for r in (msg.get("rows") or [])]
         top = max(0, min(int(msg.get("top") or 0), max(0, len(rows) - MAX_HELP_ROWS)))
-        self.help_title.set_text(str(msg.get("title") or "Ayuda"))
+        _set_title(self.help_title, str(msg.get("title") or "Ayuda"))
         self.help_page.set_text(str(msg.get("page") or ""))
         self.help_hint.set_text(str(msg.get("hint") or ""))
         for child in self.help_grid.get_children():
@@ -698,7 +714,7 @@ class Panel:
             GLib.timeout_add(int(msg["ms"]), done)
 
     def _show_image(self, msg: dict) -> None:
-        self.img_title.set_text(str(msg.get("title") or ""))
+        _set_title(self.img_title, str(msg.get("title") or ""))
         size = round(self.font * float(msg.get("size") or 9))
         path = str(msg.get("path") or "")
         try:
@@ -724,7 +740,7 @@ class Panel:
     def _show_dates(self, msg: dict) -> None:
         """Desde: [mes] [año]   Hasta: [mes] [año]; arriba y abajo del elegido, el valor de antes y el de después
         (lo que ponen ▲ ▼). Abajo, qué fechas son, cuántas fotos hay y el botón «▶ Ver»."""
-        self.date_title.set_text(str(msg.get("title") or ""))
+        _set_title(self.date_title, str(msg.get("title") or ""))
         for child in self.date_grid.get_children():
             self.date_grid.remove(child)
         fields = list(msg.get("fields") or [])
@@ -821,7 +837,7 @@ class Panel:
         if op == "show":
             self.items = list(msg.get("items") or [])
             self.selected = max(0, min(int(msg.get("selected") or 0), len(self.items) - 1))
-            self.title.set_text(str(msg.get("title") or "Actividades"))
+            _set_title(self.title, str(msg.get("title") or "Actividades"))
             self.numbers = bool(msg.get("numbers", True))
             self.columns = max(1, min(int(msg.get("columns") or 1), 3))
             self.chip = bool(msg.get("chip"))
