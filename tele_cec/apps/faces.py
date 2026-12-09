@@ -31,6 +31,7 @@ import sqlite3
 import threading
 import time
 import unicodedata
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -211,6 +212,19 @@ class FaceDB:
     def _disk_file(self) -> Path:
         return self.dir / PEOPLE_CACHE_FILE
 
+    def _content_stamp(self) -> list:
+        """Cambia si cambió algo de lo que usan people() y portraits() (las caras y de quién son, los nombres, los
+        archivos, las caras elegidas). No sirven las fechas de los archivos de la base: con solo abrirla, SQLite toca
+        el «-wal». Tarda ~0,3 s en la Pi (contra ~4 s de armar la lista)."""
+        with self._lock:
+            c = self._c()
+            out = list(c.execute("SELECT count(*), coalesce(max(id), 0), total(coalesce(persona, 0) * id) FROM caras").fetchone())
+            out += list(c.execute("SELECT count(*), coalesce(max(id), 0) FROM archivos").fetchone())
+            out += list(c.execute("SELECT count(*), total(persona * cara) FROM retratos").fetchone())
+            out.append(zlib.crc32("|".join(f"{i}:{n}" for i, n in c.execute(
+                "SELECT id, nombre FROM personas ORDER BY id")).encode()))
+        return out
+
     def _disk_load(self) -> None:
         """Una vez: lo de people() y portraits() que quedó guardado, si la base no cambió desde entonces (así,
         después de reiniciar el servicio, «Personas» no tarda los segundos de elegir la cara de cada una). Las caras
@@ -225,12 +239,20 @@ class FaceDB:
         except (OSError, ValueError, KeyError, TypeError):
             return
         self._portrait_keys.update(keys)
-        st = self._stamp()
-        if stamp == list(st[1:]):
+        try:
+            same = stamp == self._content_stamp()
+        except sqlite3.Error:
+            return
+        if same:
+            st = self._stamp()
             self._people, self._portraits = (st, people), (st, portraits)
 
     def _disk_save(self, st: tuple, people: list[dict[str, Any]], portraits: dict[int, int]) -> None:
-        data = {"stamp": list(st[1:]), "people": people, "portraits": {str(k): v for k, v in portraits.items()},
+        try:
+            stamp = self._content_stamp()
+        except sqlite3.Error:
+            return
+        data = {"stamp": stamp, "people": people, "portraits": {str(k): v for k, v in portraits.items()},
                 "keys": [[pid, list(k), face] for pid, (k, face) in self._portrait_keys.items()]}
         try:
             tmp = self._disk_file().with_suffix(".tmp")
