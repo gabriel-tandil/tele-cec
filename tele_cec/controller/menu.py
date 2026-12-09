@@ -2480,10 +2480,12 @@ class MenuMixin:
                 act.faces.guesses()   # las caras sin nombre parecidas a alguien (~1 s si cambió la base; las usa el filtro)
 
         async def go() -> None:
+            t0 = time.monotonic()
             try:
                 await asyncio.to_thread(work)
+                log.info("Fotos: listas de fondo las personas, los lugares y los años (%.1f s)", time.monotonic() - t0)
             except Exception as exc:  # noqa: BLE001 (de fondo: si falla, se arma al abrir, como antes)
-                log.debug("Personas: no se pudo preparar la lista (%s)", exc)
+                log.warning("Fotos: no se pudo preparar de fondo lo de los filtros (%s)", exc)
             finally:
                 self._people_warming = False
         asyncio.get_running_loop().create_task(go())
