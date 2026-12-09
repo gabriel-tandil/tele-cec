@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS caras(id INTEGER PRIMARY KEY, archivo INT REFERENCES 
     x1 REAL, y1 REAL, x2 REAL, y2 REAL, puntaje REAL, vector BLOB, recorte BLOB, persona INT REFERENCES personas(id));
 CREATE INDEX IF NOT EXISTS caras_archivo ON caras(archivo);
 CREATE INDEX IF NOT EXISTS caras_persona ON caras(persona);
+-- De quién es cada cara y en qué archivo, sin leer la fila entera: cada una lleva el recorte y el vector (cientos de
+-- MB en total) y, si no están en la caché, leerlas de la tarjeta para filtrar por personas tardaba varios segundos.
+CREATE INDEX IF NOT EXISTS caras_persona_archivo ON caras(persona, archivo);
+CREATE INDEX IF NOT EXISTS caras_archivo_persona ON caras(archivo, persona);
 CREATE TABLE IF NOT EXISTS grupos(cara INTEGER PRIMARY KEY REFERENCES caras(id) ON DELETE CASCADE, grupo INT);
 CREATE INDEX IF NOT EXISTS grupos_grupo ON grupos(grupo);
 CREATE TABLE IF NOT EXISTS revisados(clave TEXT PRIMARY KEY);

@@ -5485,9 +5485,11 @@ echo '</mame>'
               f"OK en Personas: la lista, con lo demás elegido: {ov.title}")
         await ctl.a_menu("ok")
         await ctl.a_menu("ok")   # (cuáles fotos: la de siempre)
+        check(ov.items[0]["name"] == "✓ Usar esta persona" and "arriba ✓ Usar" in ov.hint,
+              f"desde la pantalla de filtros vuelve allá: «Usar», no «Ver»: {ov.items[0]['name']}")
         for _ in range(8):
             await ctl.a_menu("up")
-        await ctl.a_menu("ok")   # «▶ Ver…»
+        await ctl.a_menu("ok")   # «✓ Usar…»
         check(ctl._menu_mode == "filters" and ctl._filters["base"].people == (1,) and len(switched_p) == n_sw
               and any(it["name"] == "Personas: Persona A" for it in ov.items),
               f"lo elegido vuelve a la pantalla de filtros (sin abrir nada): {[it['name'] for it in ov.items]}")

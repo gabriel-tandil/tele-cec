@@ -2542,12 +2542,15 @@ class MenuMixin:
         items: list[dict] = []
         alone = bool(st["alone"])
         names = [r["name"] for r in rows if r["id"] in marked]
+        # Desde la pantalla de filtros, lo elegido vuelve allá (no se ve nada todavía): «Usar», no «Ver»
+        child = bool(self._filters.get("child"))
         if names and not seq:   # arriba: ver las fotos de las marcadas, y «Sin nadie más» para todas
             rest = base.replace(people=(), who="")
             extra = ([faces_mod.ALONE_SHORT] if alone else []) + (rest.parts_text(kind=True) if not rest.empty else [])
             items.append({"kind": "play", "path": str(root), "icon": "personas.svg", "enabled": True,
                           "current": False, "show": True,   # (los nombres abajo: el panel no se ensancha)
-                          "name": "▶ Ver donde están juntas" if len(names) > 1 else "▶ Ver sus fotos",
+                          "name": (("✓ Usar estas personas" if len(names) > 1 else "✓ Usar esta persona") if child
+                                   else "▶ Ver donde están juntas" if len(names) > 1 else "▶ Ver sus fotos"),
                           "sub": " · ".join([faces_mod.people_text(names)] + extra)})
             items.append({"kind": "toggle", "path": str(root), "icon": "personas.svg", "enabled": True,
                           "current": False, "alone": True, "name": "Sin nadie más", "badge": "sí" if alone else "no",
@@ -2590,7 +2593,7 @@ class MenuMixin:
         if seq:
             title = self._t9_title(title, seq)
         hint = (("0 borra una letra" if seq else "2–9 buscar un nombre") + " · OK marcar o cambiar"
-                + (" · arriba ▶ Ver" if names else "") + " · Atrás volver")
+                + ((" · arriba ✓ Usar" if child else " · arriba ▶ Ver") if names else "") + " · Atrás volver")
         await self.overlay.show(items, sel, title=title, numbers=False, hint=hint_extra or hint)
         self._menu_restart_timer()
         log.info("Menú: Fotos · Personas (%d)%s", len(rows), f" · T9 «{seq}»" if seq else "")
