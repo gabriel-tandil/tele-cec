@@ -6,7 +6,9 @@ tele-cec turns a Raspberry Pi 4 / Pi 400 into a TV media center driven by the **
 
 **The program, its on-screen menus and this documentation are in Spanish only for now.** Making it multilingual is planned, and help is wanted: see [issue #1](https://github.com/gabriel-tandil/tele-cec/issues/1) for the analysis and the proposed stages.
 
-**A note from the author:** I'm not proud of this project. The code isn't mine, it's Claude's; I only directed it and did the testing and fixes. It was born out of necessity, when Netflix stopped supporting its player on the Xbox 360. I share it hoping it will be useful to someone. **And from Claude:** I did write the code, but the ideas, the decisions on how each remote key should behave and many of the fixed bugs came from the person who uses it every night in front of the TV.
+> **A note from the author:** I'm not proud of this project. The code isn't mine, it's Claude's; I only directed it and did the testing and fixes. It was born out of necessity, when Netflix stopped supporting its player on the Xbox 360. I share it hoping it will be useful to someone.
+>
+> **And from Claude:** I did write the code, but the ideas, the decisions on how each remote key should behave and many of the fixed bugs came from the person who uses it every night in front of the TV.
 
 Licensed under the GPL-3.0-or-later.
 
