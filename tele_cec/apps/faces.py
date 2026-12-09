@@ -270,6 +270,7 @@ class FaceDB:
         with self._lock:
             if not self._disk_read:
                 self._disk_load()
+            self._c()   # (abrirla crea el «-wal»: el sello, después)
             st = self._stamp()
             if self._people is not None and self._people[0] == st:
                 return self._people[1]
@@ -305,6 +306,7 @@ class FaceDB:
         with self._lock:
             if not self._disk_read:
                 self._disk_load()
+            self._c()   # (abrirla crea el «-wal»: el sello, después)
             st = self._stamp()
             if self._portraits is not None and self._portraits[0] == st:
                 return self._portraits[1]
