@@ -13,7 +13,7 @@ from pathlib import Path
 from .. import apps as activities_mod
 from ..apps import faces as faces_mod
 from ..apps import fileinfo, photodates, photomap, resume
-from ..apps import mapview, photoplaces
+from ..apps import mapview, photoplaces, placenames
 from ..apps import photosearch as photosearch_mod
 from ..apps.navegador.t9 import T9
 from ..apps.library import fold
@@ -2455,18 +2455,31 @@ class MenuMixin:
 
     # ---------------------------------------------------------------- las personas
     def warm_people(self) -> None:
-        """De fondo, la lista de personas con sus caras: la primera vez (o si cambiaron las caras) tarda unos segundos
-        en la Pi, y así «Personas» abre al instante. Queda guardada en la base de caras (FaceDB.people)."""
+        """De fondo, lo que tarda la primera vez en Fotos: la lista de personas con sus caras: la primera vez (o si cambiaron las caras) tarda unos segundos
+        en la Pi, y así «Personas» abre al instante. Queda guardada en la base de caras (FaceDB.people). También las
+        ubicaciones de las fotos y la lista de ciudades, para los lugares (~1,2 s la primera vez; después, en memoria)."""
         act = self.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or getattr(self, "_people_warming", False):
             return
-        if not act.faces_on():
+        faces_on, places_on = act.faces_on(), bool(act.cfg.get("places", True))
+        if not (faces_on or places_on):
             return
         self._people_warming = True
 
+        def work() -> None:
+            for root in act.roots():   # la lista ordenada de cada carpeta (la usan todos los filtros; queda en memoria)
+                act.mode_files(root, "mixed")
+            if places_on:
+                photoplaces.places().known([])   # (las carga del disco, una vez)
+                names = placenames.names()
+                if names.available():
+                    names.nearest(0.0, 0.0)       # (la lista de ciudades, una vez)
+            if faces_on:
+                people_rows(act)
+
         async def go() -> None:
             try:
-                await asyncio.to_thread(people_rows, act)
+                await asyncio.to_thread(work)
             except Exception as exc:  # noqa: BLE001 (de fondo: si falla, se arma al abrir, como antes)
                 log.debug("Personas: no se pudo preparar la lista (%s)", exc)
             finally:

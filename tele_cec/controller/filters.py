@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -324,11 +325,13 @@ class FiltersMenuMixin:
         self._places = pl = {"t9": "", "rows": [], "sel": 0}
         self._menu_mode = "places"
         await self.overlay.busy("Buscando los lugares…")
+        t0 = time.monotonic()
         base = st["base"].replace(near=None, where="")
         ms = await mapview.load(act, st["root"], base)
         if self._menu_mode != "places" or self._places is not pl:
             return
         pl["rows"] = mapview.all_places(ms, PLACES_MAX)
+        log.info("Menú: Fotos · Lugares (%d) en %.2f s", len(pl["rows"]), time.monotonic() - t0)
         pl["reading"] = ms.reading
         await self._places_render()
 
