@@ -4536,6 +4536,14 @@ echo '</mame>'
           and fdb.people_in(str(pf_root / "1900-1980" / "abuela.jpg")) == [] and fdb.indexed(playa_f)
           and not fdb.indexed(str(pf_root / "2018" / "otra.jpg")),
           f"quiénes están en una foto o un video (de izquierda a derecha, por cuadro): {fdb.people_in(vid_f)}")
+    fdb2 = faces_mod.FaceDB(fdir, str(pf_root))   # como al reiniciar el servicio
+    fdb2._c = None  # type: ignore[assignment]   # (si consultara la base, fallaría)
+    check(fdb2.people() == fdb.people() and fdb2.portraits() == fdb.portraits(),
+          "la lista de personas y sus caras quedan guardadas: al reiniciar no se vuelven a calcular")
+    os.utime(fdb.path(), ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))   # la base cambió: lo guardado no sirve
+    fdb3 = faces_mod.FaceDB(fdir, str(pf_root))
+    fdb3._disk_load()
+    check(fdb3._people is None and fdb3._portrait_keys, "si la base cambió se recalcula (las caras de cada una sirven)")
     unk = [f_ for f_ in fdb.faces_of(str(pf_root / "1900-1980" / "abuela.jpg")) if f_["person"] is None][0]
     sug = fdb.suggest(unk["id"])
     check(len(sug) == 2 and all(-1 <= x[2] <= 1 for x in sug), f"sugerir quién es: {sug}")

@@ -24,6 +24,7 @@ Los nombres se respaldan una vez por día en respaldos/ (los últimos 14).
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
@@ -37,6 +38,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_DIR = "~/.local/share/tele-cec/caras"
 DB_FILE = "caras.sqlite"
+PEOPLE_CACHE_FILE = "personas-guardadas.json"   # people() y portraits() de la última vez (ver FaceDB._disk_load)
 IGNORE = "(ignorar)"   # la persona de las caras que no son de nadie («No es nadie»: desconocidos)
 NOT_FACE = "(no es una cara)"   # la de los errores del detector («No es una cara»: una mancha, un cuadro…)
 SPECIAL = (IGNORE, NOT_FACE)    # las dos: no son personas (no se listan, no se sugieren ni enseñan a reconocer)
@@ -148,6 +150,7 @@ class FaceDB:
         self._guess: tuple | None = None       # (sello, [(cara, archivo, persona, parecido)]) de guesses()
         self._portrait_keys: dict[int, tuple] = {}   # {persona: ((cuántas, suma de ids, primera), cara)}: sin cambios
         self._gen = 0                          # sube con cada cambio hecho desde acá
+        self._disk_read = False                # si ya se leyó lo guardado de people() (ver _disk_load)
         # Deshacer (compartido por la TV y el celular): por acción, {"prev": [(cara, persona, grupo) de antes],
         # "noes": [(cara, persona) agregados]}
         self._undo: list[dict] = []
@@ -204,12 +207,47 @@ class FaceDB:
         return path[len(prefix):] if path.startswith(prefix) else None
 
     # ------------------------------------------------------------ personas
+    # ------------------------------------------------------------ la lista de personas, guardada en disco
+    def _disk_file(self) -> Path:
+        return self.dir / PEOPLE_CACHE_FILE
+
+    def _disk_load(self) -> None:
+        """Una vez: lo de people() y portraits() que quedó guardado, si la base no cambió desde entonces (así,
+        después de reiniciar el servicio, «Personas» no tarda los segundos de elegir la cara de cada una). Las caras
+        elegidas por persona sirven aunque haya cambiado: se rehacen solo las de las personas con caras distintas."""
+        self._disk_read = True
+        try:
+            data = json.loads(self._disk_file().read_text(encoding="utf-8"))
+            keys = {int(pid): (tuple(k), int(face)) for pid, k, face in data.get("keys", [])}
+            people = list(data["people"])
+            portraits = {int(k): int(v) for k, v in data["portraits"].items()}
+            stamp = list(data["stamp"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        self._portrait_keys.update(keys)
+        st = self._stamp()
+        if stamp == list(st[1:]):
+            self._people, self._portraits = (st, people), (st, portraits)
+
+    def _disk_save(self, st: tuple, people: list[dict[str, Any]], portraits: dict[int, int]) -> None:
+        data = {"stamp": list(st[1:]), "people": people, "portraits": {str(k): v for k, v in portraits.items()},
+                "keys": [[pid, list(k), face] for pid, (k, face) in self._portrait_keys.items()]}
+        try:
+            tmp = self._disk_file().with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self._disk_file())
+        except OSError as exc:
+            log.debug("Caras: no pude guardar la lista de personas (%s)", exc)
+
     def people(self) -> list[dict[str, Any]]:
         """[{"id", "name", "files"}]: las personas con caras (sin «(ignorar)»), de la que está en más archivos a la
-        que está en menos (los cuadros de un video cuentan como uno)."""
+        que está en menos (los cuadros de un video cuentan como uno). Queda guardada en disco hasta que cambie la
+        base (ver _disk_load)."""
         if not self.available():
             return []
         with self._lock:
+            if not self._disk_read:
+                self._disk_load()
             st = self._stamp()
             if self._people is not None and self._people[0] == st:
                 return self._people[1]
@@ -228,6 +266,8 @@ class FaceDB:
             p["face"] = faces.get(p["id"])
         with self._lock:
             self._people = (st, out)
+            if st == self._stamp():   # (si cambió mientras tanto, no: quedaría guardada con el sello nuevo)
+                self._disk_save(st, out, faces)
         return out
 
     # ------------------------------------------------------------ la cara de cada persona
@@ -241,6 +281,8 @@ class FaceDB:
         except ImportError:
             return {}
         with self._lock:
+            if not self._disk_read:
+                self._disk_load()
             st = self._stamp()
             if self._portraits is not None and self._portraits[0] == st:
                 return self._portraits[1]
