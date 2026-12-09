@@ -211,6 +211,16 @@ def _css(font: int) -> bytes:
     """.encode()
 
 
+def _two_lines(label: Gtk.Label) -> None:
+    """Un título largo sigue en un renglón más en vez de ensanchar el panel (con max_width_chars chico no pide más
+    ancho que el resto y ocupa el que haya); más de dos renglones no: lo que sobra termina en «…»."""
+    label.set_line_wrap(True)
+    label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    label.set_max_width_chars(1)
+    label.set_lines(2)
+    label.set_ellipsize(Pango.EllipsizeMode.END)
+
+
 class Panel:
     def __init__(self, offscreen: bool = False):
         width, height = _monitor_geometry()
@@ -291,11 +301,7 @@ class Panel:
         self.title = Gtk.Label(label="Actividades", xalign=0)
         self.title.get_style_context().add_class("title")
         self.title.set_margin_bottom(round(self.font * 0.35))
-        # Un título largo («Personas · marcadas: …») sigue en otro renglón en vez de ensanchar el panel: con
-        # max_width_chars chico no pide más ancho que las filas, y ocupa el que haya.
-        self.title.set_line_wrap(True)
-        self.title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self.title.set_max_width_chars(1)
+        _two_lines(self.title)
         menu.pack_start(self.title, False, False, 0)
         self.more_up = Gtk.Label(label="▲ más arriba")
         self.more_up.get_style_context().add_class("more")
@@ -325,6 +331,7 @@ class Panel:
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.help_title = Gtk.Label(label="Ayuda", xalign=0)
         self.help_title.get_style_context().add_class("title")
+        _two_lines(self.help_title)
         head.pack_start(self.help_title, True, True, 0)
         self.help_page = Gtk.Label(label="", xalign=1)
         self.help_page.get_style_context().add_class("help-page")
@@ -350,6 +357,7 @@ class Panel:
         imgbox.set_size_request(min(round(width * 0.8), round(self.width * 1.6)), -1)
         self.img_title = Gtk.Label(label="", xalign=0)
         self.img_title.get_style_context().add_class("title")
+        _two_lines(self.img_title)
         self.img_title.set_margin_bottom(round(self.font * 0.3))
         imgbox.pack_start(self.img_title, False, False, 0)
         body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=round(self.font * 1.0))
@@ -376,6 +384,7 @@ class Panel:
         datebox.set_size_request(min(round(width * 0.8), round(self.width * 1.5)), -1)
         self.date_title = Gtk.Label(label="", xalign=0)
         self.date_title.get_style_context().add_class("title")
+        _two_lines(self.date_title)
         self.date_title.set_margin_bottom(round(self.font * 0.3))
         datebox.pack_start(self.date_title, False, False, 0)
         self.date_grid = Gtk.Grid(column_spacing=round(self.font * 0.5), row_spacing=round(self.font * 0.15))
