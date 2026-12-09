@@ -530,6 +530,11 @@ class PhotoDates:
                 self._save()
                 self._unsaved = 0
 
+    def count(self) -> int:
+        """Cuántas fechas hay guardadas (solo crece al saberse más: sirve para ver si cambió algo, al instante)."""
+        with self._lock:
+            return len(self._load())
+
     def known(self, files: list[str]) -> dict[str, str]:
         """Las fechas que ya se saben («AAAAMMDD»: la guardada o la del nombre), sin leer ningún archivo."""
         with self._lock:

@@ -991,11 +991,13 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return None
         if not self.use_mpv(DATE):
             files = [f for f in files if os.path.splitext(f)[1].lower() in self.exts]
-        known = photodates.dates().known(files)
-        stamp = (str(folder), mtime, len(files), len(known))  # se rehace si cambió la lista o se supieron más fechas
+        # Se rehace si cambió la lista o se supieron más fechas (contarlas es al instante; revisar las de cada una de
+        # la lista, no: ~0,7 s en la Pi con ~56.000).
+        stamp = (str(folder), mtime, len(files), photodates.dates().count())
         if b is not None and b[0] == stamp:
             self._buckets = (stamp, b[1], b[2], time.monotonic(), b[4])
             return b[1]
+        known = photodates.dates().known(files)
         out: dict[tuple[int, int], list[str]] = {}
         ranges: dict[tuple[int, int], list[str]] = {}
         for f in files:
