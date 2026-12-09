@@ -862,7 +862,7 @@ cambian la importancia y el tema, y OK en un aviso lo muestra entero. Atrás vue
 ### Configuración desde la TV o el celular
 
 Las opciones más usadas (Fotos, Reposo automático, Menú, Celular y alguna de mantenimiento) se cambian sin editar
-archivos: en la TV, desde la **Ayuda** con **Verde** (◀ ▶ u OK cambian, Rojo saca el cambio, Atrás vuelve); en el
+archivos: en la TV, desde la **Ayuda** con **Rojo** (◀ ▶ u OK cambian, Rojo saca el cambio, Atrás vuelve); en el
 celular, el enlace chico **«Configuración»** al final de Actividades. Arriba de todo dice dónde está el **archivo de
 configuración completo** (`~/.config/tele-cec/config.toml`, con todas las demás opciones) y dónde están todas
 explicadas (`defaults.toml`).

@@ -1,4 +1,4 @@
-"""Configuración, en la TV: las opciones elegidas de settings.py (para mantenimiento: Verde desde la Ayuda).
+"""Configuración, en la TV: las opciones elegidas de settings.py (para mantenimiento: Rojo desde la Ayuda).
 
   Archivo completo: ~/.config/tele-cec/config.toml     (OK: dónde está y dónde se guarda lo de acá)
   ↻ Reiniciar para aplicar: Reposo automático          (solo si hay alguna así cambiada)

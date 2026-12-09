@@ -625,10 +625,10 @@ async def main() -> int:
 
     print("Configuración en la TV")
     await ctl.menu_open(0)
-    await press("NUMBER5", "F3_GREEN")
+    await press("NUMBER5", "F2_RED")
     keys_ = [it.get("key") for it in ctl.overlay.items]
     check(ctl._menu_mode == "settings" and names()[0] == "Archivo completo: " + str(cfg_file)
-          and "apps.fotos.delay_s" in keys_, f"Verde en la Ayuda: la configuración, con el archivo arriba: {names()[:2]}")
+          and "apps.fotos.delay_s" in keys_, f"Rojo en la Ayuda: la configuración, con el archivo arriba: {names()[:2]}")
     ctl._menu_sel = keys_.index("apps.fotos.delay_s")
     await press("RIGHT")
     row = ctl.overlay.items[ctl._menu_sel]
