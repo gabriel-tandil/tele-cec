@@ -140,6 +140,24 @@ class PhotoPlaces:
                 self._save()
                 self._unsaved = 0
 
+    def carry(self, moved: dict[str, str], copied: dict[str, str]) -> int:
+        """Fotos y videos movidos (moved: la ruta vieja pasa a la nueva) o convertidos (copied: la nueva, si todavía
+        no tiene, se queda con lo de la vieja): no se vuelven a leer sus ubicaciones (ver photomoves). Cuántas cambiaron."""
+        n = 0
+        with self._lock:
+            data = self._load()
+            for o, nw in moved.items():
+                if o in data and nw not in data:
+                    data[nw] = data.pop(o)
+                    n += 1
+            for o, nw in copied.items():
+                if o in data and nw not in data:
+                    data[nw] = data[o]
+                    n += 1
+            if n:
+                self._save()
+        return n
+
     def known(self, files: list[str]) -> dict[str, GPS]:
         """{ruta: (latitud, longitud)} de las que ya se sabe que tienen GPS (sin leer ningún archivo)."""
         with self._lock:

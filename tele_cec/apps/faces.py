@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_DIR = "~/.local/share/tele-cec/caras"
 DB_FILE = "caras.sqlite"
+CARRY_MIN_SIM = 0.85   # para pasar el nombre de una cara a la del mismo contenido en otro archivo (ver carry_names)
 PEOPLE_CACHE_FILE = "personas-guardadas.json"   # people() y portraits() de la última vez (ver FaceDB._disk_load)
 IGNORE = "(ignorar)"   # la persona de las caras que no son de nadie («No es nadie»: desconocidos)
 NOT_FACE = "(no es una cara)"   # la de los errores del detector («No es una cara»: una mancha, un cuadro…)
@@ -498,6 +499,131 @@ class FaceDB:
                 if (pid not in want) if pid is not None else (i not in ok_faces):
                     bad.add(path_of[a])
         return bad
+
+    # ------------------------------------------------------------ fotos y videos movidos o convertidos (ver photomoves)
+    def known_files(self) -> dict[str, tuple[int, int]]:
+        """{ruta real: (tamaño, fecha de modificación)} de todo lo que está en la base (un video, una vez)."""
+        if not self.available():
+            return {}
+        with self._lock:
+            rows = self._c().execute("SELECT tipo, rel, tam, mtime FROM archivos").fetchall()
+        return {self.real_path(t, r): (int(tam or 0), int(mt or 0)) for t, r, tam, mt in rows}
+
+    def _rows_of(self, path: str) -> list[int]:
+        return [i for i, _t, _r in self._file_rows(path)]
+
+    def move_file(self, old: str, new: str) -> bool:
+        """El mismo archivo, en otro lugar o con otro nombre: sus filas pasan a la ruta nueva tal cual (caras,
+        nombres, grupos), sin volver a buscarlas. No hace nada si la nueva ya está en la base."""
+        o, n = self.rel_of(old), self.rel_of(new)
+        if o is None or n is None:
+            return False
+        with self._lock:
+            c = self._c()
+            if not self._rows_of(old) or self._rows_of(new):
+                return False
+            c.execute("UPDATE archivos SET rel = ? WHERE tipo = 'foto' AND rel = ?", (n, o))
+            c.execute("UPDATE archivos SET rel = ? || substr(rel, ?) WHERE tipo = 'video' AND rel > ? AND rel < ?",
+                      (n, len(o) + 1, o + "__", o + "__:"))   # los cuadros: «<video>__1.jpg»…
+            c.commit()
+            self.changed()
+        return True
+
+    def named_in(self, path: str) -> int:
+        """Cuántas caras de ese archivo tienen nombre (o son «nadie conocido» / «no es una cara»)."""
+        with self._lock:
+            ids = self._rows_of(path)
+            if not ids:
+                return 0
+            return int(self._c().execute(f"SELECT count(*) FROM caras WHERE persona IS NOT NULL AND archivo IN "
+                                         f"({','.join('?' * len(ids))})", ids).fetchone()[0])
+
+    def carry_names(self, old: str, new: str, min_sim: float = CARRY_MIN_SIM) -> tuple[int, int, bool]:
+        """El mismo contenido en otro archivo (convertido, achicado…), ya revisado: que el nuevo tenga a las mismas
+        personas que el viejo. Primero, cara por cara: la del nuevo casi idéntica (≥ min_sim, de a una) recibe el
+        nombre (y los «no es», y si era la que mostraba a la persona). Después, por persona: a la que todavía no está
+        en el nuevo, la cara sin nombre del nuevo que más se le parezca a sus caras del viejo, si se le parece mucho
+        (SURE) y no se parece más a otra de las del viejo (en un video convertido los cuadros no caen en el mismo
+        momento: no hay caras idénticas). Si el nuevo ya tiene a todas, el viejo se borra de la base; si no, queda
+        (como hasta ahora con los que ya no están). (personas que faltaban y se pasaron, cuántas faltaban, si se borró
+        el viejo)."""
+        import numpy as np  # noqa: PLC0415
+        with self._lock:
+            c = self._c()
+            old_ids, new_ids = self._rows_of(old), self._rows_of(new)
+            if not old_ids or not new_ids:
+                return 0, 0, False
+            special = {p for (p,) in c.execute("SELECT id FROM personas WHERE nombre IN (?, ?)", SPECIAL)}
+
+            def faces_of(ids: list[int]) -> list[tuple[int, int | None, Any]]:
+                return [(i, p, np.frombuffer(v, np.float32)) for i, p, v in c.execute(
+                    f"SELECT id, persona, vector FROM caras WHERE vector IS NOT NULL AND archivo IN "
+                    f"({','.join('?' * len(ids))})", ids)]
+            olds = [f for f in faces_of(old_ids) if f[1] is not None]
+            news = faces_of(new_ids)
+            want = {p for _i, p, _v in olds if p not in special}   # las personas del viejo
+            missing = want - {p for _i, p, _v in news if p is not None}
+            if not olds:
+                return 0, 0, False
+
+            def sim(a: Any, b: Any) -> float:
+                return float(a @ b / ((np.linalg.norm(a) * np.linalg.norm(b)) or 1.0)) if a.shape == b.shape else -1.0
+            free = {j: v for j, p, v in news if p is None}
+            moved: list[tuple[int | None, int, int]] = []   # (cara vieja o None, cara nueva, persona)
+            # 1) cara por cara (la misma foto: movida y ya revisada, achicada…)
+            pairs = sorted(((sim(v, free[j]), k, j) for k, (_i, _p, v) in enumerate(olds) for j in free), reverse=True)
+            used: set[int] = set()
+            for sc, k, j in pairs:
+                if sc < min_sim or k in used or j not in free:
+                    continue
+                used.add(k)
+                del free[j]
+                moved.append((olds[k][0], j, int(olds[k][1])))
+            # 2) por persona: la que falta, en la cara sin nombre que más se le parece (y a nadie más del viejo)
+            missing -= {p for _fo, _fn, p in moved}
+            by_person: dict[int, list[Any]] = {}
+            for _i, p, v in olds:
+                if p not in special:
+                    by_person.setdefault(int(p), []).append(v)
+            best: list[tuple[float, int, int]] = []
+            for j, v in free.items():
+                scores = {p: max(sim(v, w) for w in vs) for p, vs in by_person.items()}
+                if not scores:
+                    break
+                top = max(scores, key=scores.get)
+                if top in missing and scores[top] >= SURE:
+                    best.append((scores[top], j, top))
+            for _sc, j, p in sorted(best, reverse=True):
+                if p in missing:
+                    missing.discard(p)
+                    moved.append((None, j, p))
+            for fo, fn, pid in moved:
+                c.execute("UPDATE caras SET persona = ? WHERE id = ?", (pid, fn))
+                if fo is not None:
+                    if self._has_table("noes"):
+                        c.execute("INSERT OR IGNORE INTO noes(cara, persona) SELECT ?, persona FROM noes WHERE cara = ?",
+                                  (fn, fo))
+                    c.execute("UPDATE retratos SET cara = ? WHERE cara = ?", (fn, fo))
+            gone_people = want - {p for _i, p, _v in news if p is not None} - {p for _fo, _fn, p in moved}
+            if not gone_people:   # el nuevo ya tiene a todas: el viejo sobra
+                for (fo,) in c.execute(f"SELECT id FROM caras WHERE archivo IN ({','.join('?' * len(old_ids))})",
+                                       old_ids).fetchall():
+                    rep = next((fn for o_, fn, _p in moved if o_ == fo), None)
+                    if rep is None:   # si mostraba a la persona, ahora la muestra una de sus caras del nuevo
+                        pid = c.execute("SELECT persona FROM retratos WHERE cara = ?", (fo,)).fetchone()
+                        if pid:
+                            alt = c.execute(f"SELECT id FROM caras WHERE persona = ? AND archivo IN "
+                                            f"({','.join('?' * len(new_ids))}) LIMIT 1", (pid[0], *new_ids)).fetchone()
+                            if alt:
+                                c.execute("UPDATE retratos SET cara = ? WHERE persona = ?", (alt[0], pid[0]))
+                            else:
+                                c.execute("DELETE FROM retratos WHERE persona = ?", (pid[0],))
+                c.execute(f"DELETE FROM archivos WHERE id IN ({','.join('?' * len(old_ids))})", old_ids)
+            c.commit()
+            if moved or not gone_people:
+                self.changed()
+        n_missing = len(want - {p for _i, p, _v in news if p is not None})
+        return n_missing - len(gone_people), n_missing, not gone_people
 
     # ------------------------------------------------------------ las caras de un archivo
     def _file_rows(self, path: str) -> list[tuple[int, str, str]]:

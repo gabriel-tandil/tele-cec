@@ -104,6 +104,22 @@ class PhotoIndexer:
             except Exception:  # noqa: BLE001  (un aviso que falla no corta el índice)
                 log.exception("Índice de fotos: no pude avisar el progreso")
 
+    def rename(self, mapping: dict[str, str]) -> int:
+        """Fotos movidas o renombradas (el mismo archivo; ver photomoves): sus vectores pasan a la ruta nueva. Solo
+        con el indexador parado (lo llama plan_index). Cuántas filas cambiaron."""
+        if self.running() or not mapping:
+            return 0
+        n = photoindex_store.rename_paths(str(self.dir), mapping)
+        if n:
+            for name in ("indexado.json", "fallidos.json"):
+                data = self._json(name)
+                hit = {o: nw for o, nw in mapping.items() if o in data and nw not in data}
+                if hit:
+                    for o, nw in hit.items():
+                        data[nw] = data.pop(o)
+                    self._save_json(name, data)
+        return n
+
     # ------------------------------------------------------------ qué hay que hacer (en un hilo: lee y mira archivos)
     def plan(self, listed: list[str], roots: list[str]) -> bool:
         """Arma las tareas comparando la lista de la presentación (`listed`, de las carpetas `roots`) con el índice.

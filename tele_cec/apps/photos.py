@@ -46,7 +46,7 @@ from ..system.keyboard import xdotool_key
 from ..system.procs import DATA_DIR, LOG_DIR, find_pids, run_cmd
 from . import photodates
 from .favorites import FavoritesMixin
-from . import faces, photoplaces, placenames, trips
+from . import faces, photomoves, photoplaces, placenames, trips
 from .faceindex import FaceIndexer
 from .photoindex import PhotoIndexer
 from .photosearch import PhotoSearch
@@ -733,7 +733,13 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             except OSError:
                 continue  # todavía no se recorrió: no se toca lo de esa carpeta
             roots.append(str(root))
-        return (ix or self.indexer).plan(listed, roots) if roots else False
+        if not roots:
+            return False
+        try:   # lo movido, renombrado o convertido sigue con lo ya calculado (antes de decidir qué indexar)
+            photomoves.follow(self, listed, roots)
+        except Exception:  # noqa: BLE001  (si falla, se indexa como siempre)
+            log.exception("Fotos: no pude seguir las fotos movidas")
+        return (ix or self.indexer).plan(listed, roots)
 
     def only_kind(self, files: list[str], kind: str) -> list[str]:
         """Solo las fotos (photos), solo los videos (videos) o todo (mixed)."""

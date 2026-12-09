@@ -151,6 +151,26 @@ class Store:
                 pass
 
 
+def rename_paths(folder: str, mapping: dict[str, str]) -> int:
+    """Fotos que se movieron o se renombraron (el mismo archivo): sus filas pasan a la ruta nueva sin recalcular
+    nada. Solo se reescriben las rutas (las filas quedan en su lugar). No toca las que ya no valen (borrados.txt) ni
+    las que pasarían a una ruta que ya está. Cuántas filas cambiaron. Sin numpy (para tele-cec)."""
+    gone = set(_read_lines(os.path.join(folder, GONE_TXT)))
+    have = (set(_read_lines(os.path.join(folder, BASE_TXT))) - gone) | set(_read_lines(os.path.join(folder, NEW_TXT)))
+    mapping = {o: n for o, n in mapping.items() if o in have and o not in gone and n not in have}
+    if not mapping:
+        return 0
+    changed = 0
+    for name in (BASE_TXT, NEW_TXT):
+        lines = _read_lines(os.path.join(folder, name))
+        out = [mapping.get(x, x) for x in lines]
+        k = sum(1 for x, y in zip(lines, out) if x != y)
+        if k:
+            _write_lines(os.path.join(folder, name), out)
+            changed += k
+    return changed
+
+
 def indexed_paths(folder: str) -> set[str] | None:
     """Las rutas que están en el índice, sin numpy (para tele-cec): None si todavía no hay índice."""
     if not os.path.exists(os.path.join(folder, BASE_TXT)):
