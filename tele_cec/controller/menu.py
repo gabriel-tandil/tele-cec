@@ -38,7 +38,7 @@ VOLUME_STEP = 5        # % por cada ◀ ▶ en la fila «Volumen»
 SOUND_FIRST = 2        # en Sonido, las salidas empiezan después de las filas «Volumen» y «Temporizador»
 BT_SCAN_SECONDS = 25   # cuánto se buscan parlantes y auriculares Bluetooth al abrir «Sonido»
 BT_POLL_SECONDS = 2.0  # cada cuánto se mira qué encontró la búsqueda
-HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Atrás volver"
+HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Amarillo avisos · Atrás volver"
 MAP_HINT = "▲ u OK acercar · ▼ alejar · Atrás volver a las fotos"
 MAP_SIZE = 30          # el mapa en el panel, en tamaños de letra (30 = 900 px en 1080p)
 FORGET_S = 5.0         # Buscar: el segundo rojo, dentro de tanto, borra la búsqueda anterior resaltada
@@ -594,12 +594,6 @@ class MenuMixin:
             out.append({"id": "_sound", "name": "Sonido", "icon": "sonido.svg",
                         "sub": " · ".join(x for x in (current, vol, timer) if x) or "Elegir por dónde sale el sonido",
                         "output": current, "enabled": True, "current": False})
-        try:
-            from .avisos import menu_row  # noqa: PLC0415
-            if self.cfg.menu.get("avisos", True):   # ([menu] avisos = false: sin la fila; en el celular, la campanita)
-                out.append(menu_row())
-        except Exception:  # noqa: BLE001  (sin los avisos, el menú igual se abre)
-            log.exception("Menú: no pude leer los avisos")
         out.append({"id": "_help", "name": "Ayuda", "icon": "ayuda.svg", "sub": "Qué hace cada tecla (también con •)",
                     "enabled": True, "current": False})
         return out
@@ -831,10 +825,6 @@ class MenuMixin:
         if item["id"] == "_help":
             self._menu_act_sel = index
             await self.help_open(from_menu=True)
-            return
-        if item["id"] == "_avisos":
-            self._menu_act_sel = index
-            await self.avisos_open()
             return
         if item["id"] == "_sound":
             self._menu_act_sel = index
@@ -1956,7 +1946,9 @@ class MenuMixin:
         self._menu_restart_timer()
 
     async def _help_key(self, sub: str) -> None:
-        if sub in ("left", "right"):
+        if sub == "options":   # Amarillo: los avisos (el registro, para mantenimiento)
+            await self.avisos_open()
+        elif sub in ("left", "right"):
             n = len(self._help_pages)
             self._help_idx = (self._help_idx + (1 if sub == "right" else -1)) % n
             self._help_top = 0

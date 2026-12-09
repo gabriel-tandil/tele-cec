@@ -845,8 +845,9 @@ Si el servicio está corriendo, `accion`, `diagnostico` y `navegador` se lo pide
 
 ### Avisos (el registro, en la TV y el celular)
 
-El registro se puede leer sin entrar a la Pi: en la TV, **Menú ▸ Avisos** (la fila dice cuántos importantes hay sin
-ver y el último); en el celular, la **campanita** de arriba (con el mismo número). Se elige la importancia:
+Para mantenimiento, el registro se puede leer sin entrar a la Pi (no está en el menú principal): en la TV, desde la
+**Ayuda**, con **Amarillo**; en el celular, el enlace chico **«Avisos y registro»** al final de Actividades (dice
+cuántos importantes hay sin ver). Se elige la importancia:
 
 - **Importantes**: errores y advertencias, y lo que conviene saber después: el índice de fotos o las caras al día
   (con cuántas se agregaron), fotos movidas o convertidas, ubicaciones leídas.
@@ -855,9 +856,8 @@ ver y el último); en el celular, la **campanita** de arriba (con el mismo núme
   guardan en la tarjeta: duran hasta que se reinicia el servicio.
 
 y el tema (Fotos, Caras, Reposo, Navegador, Celular, CEC, Teclas…). En la TV, ◀ ▶ en las dos filas de arriba
-cambian la importancia y el tema, y OK en un aviso lo muestra entero. Se guardan los últimos 4000 (30 días como
-mucho) en `~/.local/share/tele-cec/avisos.jsonl`. Con `[menu] avisos = false` la fila no aparece en el menú de la
-TV (ver `system/avisos.py` y `controller/avisos.py`).
+cambian la importancia y el tema, y OK en un aviso lo muestra entero. Atrás vuelve a la Ayuda. Se guardan los últimos 4000
+(30 días como mucho) en `~/.local/share/tele-cec/avisos.jsonl` (ver `system/avisos.py` y `controller/avisos.py`).
 
 ## Servicio y logs
 

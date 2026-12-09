@@ -580,21 +580,21 @@ async def main() -> int:
     out = await press("F2_RED", "F4_YELLOW")
     check(not opened(out), f"rojo y amarillo ya no abren apps: {out}")
     out = await press("SELECT")
-    check(out == ["ov:show:0"] and names() == ["Netflix", "Tidal", "Videos", "Fotos", "Avisos", "Ayuda"],
-          f"OK abre el menú con las 4 actividades, los avisos y la ayuda: {out} {names()}")
+    check(out == ["ov:show:0"] and names() == ["Netflix", "Tidal", "Videos", "Fotos", "Ayuda"],
+          f"OK abre el menú con las 4 actividades y la ayuda: {out} {names()}")
     check(await ctl.context() == "menu", "contexto 'menu'")
     check(not any(it["current"] for it in ctl.overlay.items), "ninguna marcada «en uso»")
     out = await press("DOWN", "UP", "DOWN")
     check(out == ["ov:select:1", "ov:select:0", "ov:select:1"], f"▼ y ▲ mueven: {out}")
-    out = await press("DOWN", "DOWN", "DOWN", "DOWN", "DOWN")
+    out = await press("DOWN", "DOWN", "DOWN", "DOWN")
     check(out[-1] == "ov:select:0", f"después de la última vuelve a la primera: {out}")
     out = await press("ROOT_MENU")
     check(out == ["ov:hide"] and not ctl._menu_open and await ctl.context() == "offline",
           f"Menú otra vez, en el menú principal, lo cierra (queda el escritorio): {out}")
-    out = await press("ROOT_MENU", "NUMBER6")
-    check(out[-1].startswith("ov:help:") and ctl._menu_mode == "help", f"Menú lo abre y 6 es la Ayuda: {out}")
+    out = await press("ROOT_MENU", "NUMBER5")
+    check(out[-1].startswith("ov:help:") and ctl._menu_mode == "help", f"Menú lo abre y 5 es la Ayuda: {out}")
     out = await press("ROOT_MENU")
-    check(out == ["ov:show:5"] and ctl._menu_open and ctl._menu_mode == "activities",
+    check(out == ["ov:show:4"] and ctl._menu_open and ctl._menu_mode == "activities",
           f"Menú desde una lista de adentro (la Ayuda) vuelve al menú, como Atrás: {out}")
     await ctl.run_action("menu:next")
     check(ctl._menu_sel == 0, "menu:next sigue siendo «la opción siguiente» (para quien lo quiera en una tecla)")
@@ -609,9 +609,8 @@ async def main() -> int:
     lg.info("Reposo: guardo nada abierto")
     lg.info("Tecla OK")
     await ctl.menu_open(0)
-    row = next(it for it in ctl.overlay.items if it["id"] == "_avisos")
-    check(row.get("badge") == "1 nuevo" and "al día" in row["sub"], f"la fila «Avisos» dice cuántos nuevos y el último: {row}")
-    await press("NUMBER5")
+    check(not any(it["id"] == "_avisos" for it in ctl.overlay.items), "los avisos no están en el menú principal")
+    await press("NUMBER5", "F4_YELLOW")
     check(ctl._menu_mode == "avisos" and names()[2:] == ["Índice de fotos: al día"]
           and ctl.overlay.items[2].get("badge") == "nuevo", f"de entrada, solo los importantes: {names()}")
     await press("RIGHT")
@@ -620,8 +619,9 @@ async def main() -> int:
     check(ctl._avisos["level"] == "detalle" and ctl._avisos["topic"] and len(names()) == 3,
           f"con el detalle, y ▶ en «Tema» deja uno solo: {ctl._avisos['topic']} {names()}")
     await press("BACK")
-    check(ctl._menu_mode == "activities" and ctl.overlay.items[ctl._menu_sel]["id"] == "_avisos"
-          and not ctl.overlay.items[ctl._menu_sel].get("badge"), "Atrás vuelve al menú, en «Avisos», ya sin nuevos")
+    check(ctl._menu_mode == "help" and avisos_mod.avisos().unseen() == 0, "Atrás vuelve a la Ayuda, y ya no hay nuevos")
+    await press("BACK")
+    check(ctl._menu_mode == "activities", "y otra vez Atrás, al menú")
     check(ctl.cfg.action_for("menu", parse_key("ROOT_MENU")) == ("menu:back", "menu"),
           "por defecto, la tecla Menú con el menú abierto es menu:back")
     out = await press("EXIT")
@@ -3285,7 +3285,6 @@ echo '</mame>'
         ctl.cfg.menu["items"] = menu_items_before
 
     print("Menú en dos columnas")
-    ctl.cfg.menu["avisos"] = False   # (sin la fila de los avisos, como antes)
     ctl._menu_columns = 2
     menu_items_before = ctl.cfg.menu.get("items")
     ctl.cfg.menu["items"] = ["netflix", "tidal", "videos", "fotos", "juegos"]

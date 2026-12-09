@@ -1,11 +1,12 @@
 """Avisos, en la TV: el registro por importancia y por tema (ver system/avisos.py).
 
-Desde el menú principal («Avisos», con cuántos importantes hay sin ver). Arriba, dos filas para elegir con ◀ ▶ (u OK):
+Es para mantenimiento: se abre con Amarillo desde la Ayuda (no está en el menú principal). Arriba, dos filas para
+elegir con ◀ ▶ (u OK):
 
   Importancia: solo los importantes        (importantes · con los normales · con el detalle)
   Tema: todos                              (los que hay con lo elegido, del que más tiene al que menos)
 
-y abajo los avisos, del más nuevo al más viejo (OK en uno lo muestra entero). Atrás vuelve al menú.
+y abajo los avisos, del más nuevo al más viejo (OK en uno lo muestra entero). Atrás vuelve a la Ayuda.
 """
 
 from __future__ import annotations
@@ -23,16 +24,6 @@ LEVEL_NAMES = {"importante": "solo los importantes", "normal": "importantes y no
                "detalle": "todos, con el detalle"}
 TV_MAX = 150
 ICONS = {"importante": "avisos.svg", "normal": "ayuda.svg", "detalle": "ayuda.svg"}
-
-
-def menu_row() -> dict:
-    """La fila «Avisos» del menú principal."""
-    store = avisos_mod.avisos()
-    new = store.unseen()
-    last = store.last_important()
-    sub = (f"{avisos_mod.when_text(last['t'])} · {last['msg']}" if last else "Lo que pasó: fotos y caras al día, errores…")
-    return {"id": "_avisos", "name": "Avisos", "icon": "avisos.svg", "sub": sub, "enabled": True, "current": False,
-            **({"badge": f"{new} nuevo{'s' if new != 1 else ''}"} if new else {})}
 
 
 class AvisosMenuMixin:
@@ -95,6 +86,6 @@ class AvisosMenuMixin:
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "", "next", "toggle", "left"):
-            await self.menu_open(group=None, select_id="_avisos")
+            await self.help_open(from_menu=self._help_from_menu)
         else:
             self._menu_restart_timer()
