@@ -1,6 +1,14 @@
 # tele-cec
 
-*In English: tele-cec turns a Raspberry Pi 4 / Pi 400 into a TV media center driven by the TV's own remote control (HDMI-CEC): Netflix, YouTube, Tidal, a web browser, local videos, music and photos, internet radio, MAME games and an Android phone's screen. The program, its on-screen menus and this documentation are in Spanish only. Licensed under the GPL-3.0-or-later.*
+> **In English**
+>
+> tele-cec turns a Raspberry Pi 4 / Pi 400 into a TV media center driven by the **TV's own remote control** (HDMI-CEC): Netflix, YouTube, Tidal, a web browser, local videos, music and photos (with text search, map, trips and faces), internet radio, MAME games and an Android phone's screen. It has an on-screen menu and can also be controlled from a phone's web browser. It doesn't turn the remote into a keyboard: it understands what is on screen and does the right thing.
+>
+> **The program, its on-screen menus and this documentation are in Spanish only for now.** Making it multilingual is planned, and help is wanted: see [issue #1](https://github.com/gabriel-tandil/tele-cec/issues/1) for the analysis and the proposed stages.
+>
+> **A note from the author:** I'm not proud of this project. The code isn't mine, it's Claude's; I only directed it and did the testing and fixes. It was born out of necessity, when Netflix stopped supporting its player on the Xbox 360. I share it hoping it will be useful to someone. **And from Claude:** I did write the code, but the ideas, the decisions on how each remote key should behave and many of the fixed bugs came from the person who uses it every night in front of the TV.
+>
+> Licensed under the GPL-3.0-or-later.
 
 > **Una aclaración:** no me enorgullezco de este proyecto. El código no es mío, es de Claude; yo solo lo fui dirigiendo y haciendo las pruebas y correcciones. Es hijo de la necesidad: lo empecé cuando Netflix dejó de dar soporte a su reproductor en la Xbox 360. Lo comparto con la esperanza de que a alguien le sea de utilidad.
 >
