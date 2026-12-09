@@ -1180,7 +1180,7 @@ function filterPage(app, root, focus) {
         q.enterKeyHint = "search";
         q.autocomplete = "off";
         q.value = st.q;
-        q.addEventListener("input", () => { st.q = q.value; showChips(); if (q.value.trim()) warmSearch(); });
+        q.addEventListener("input", () => { st.q = q.value; showChips(); showGo(); if (q.value.trim()) warmSearch(); });
         q.addEventListener("keydown", (e) => { if (e.key === "Enter") { q.blur(); run(); } });
         const chips = el("div", "seg");
         // Las búsquedas anteriores: mientras se escribe, las que lo tienen (primero las que empiezan así).
@@ -1201,7 +1201,7 @@ function filterPage(app, root, focus) {
               if (r && r.ok) { r0.history = (r0.history || []).filter((y) => y !== h); showChips(); toast(`Se sacó «${h}»`); }
             });
             c.appendChild(x);
-            c.addEventListener("click", () => { st.q = q.value = h; run(); });
+            c.addEventListener("click", () => { st.q = q.value = h; showGo(); run(); });
             return c;
           }));
         };
@@ -1361,8 +1361,11 @@ function filterPage(app, root, focus) {
         kinds.appendChild(b);
       });
       parts.push(el("div", "sect", "Fotos o videos"), kinds);
-      const go = el("button", "go", "Ver qué hay");
+      // «Buscar» se ve solo con texto escrito: sin texto, lo demás (personas, fechas, lugar) busca solo al cambiarlo
+      const go = el("button", "go", "Buscar");
       go.style.flex = "1";
+      const showGo = () => { go.style.display = st.q.trim() ? "" : "none"; };
+      showGo();
       go.addEventListener("click", () => { if (q) q.blur(); run(); });
       const clear = el("button", "ghost", "Limpiar todo");
       clear.addEventListener("click", () => { buzz(); st = fresh(); st.init = true; self.render(body, page); });
@@ -1481,7 +1484,7 @@ function filterPage(app, root, focus) {
         const x = await get("/api/fotos/buscador");
         if (stack[stack.length - 1] !== page) return;
         const showing = info.textContent === SEARCH_PREP;
-        if (x.status === "listo") { r0.status = "listo"; if (showing) say(info, st.q.trim() ? "Buscador listo: tocá «Ver qué hay» (o Enter)" : "Buscador listo: escribí qué buscar y/o elegí fechas"); return; }
+        if (x.status === "listo") { r0.status = "listo"; if (showing) say(info, st.q.trim() ? "Buscador listo: tocá «Buscar» (o Enter)" : "Buscador listo: escribí qué buscar y/o elegí fechas"); return; }
         if (x.status === "apagado") { warmSearch.on = false; if (showing) say(info, x.error || "El buscador no arrancó: se vuelve a intentar al buscar"); return; }
         setTimeout(watchSearch, 3000);
       }
