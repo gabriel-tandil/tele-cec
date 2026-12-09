@@ -130,6 +130,8 @@
   .dsum .go:disabled { opacity: .45; }
   .seg { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 10px 0 4px; padding: 0 2px; }
   .seg::-webkit-scrollbar { display: none; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 6px 4px 2px; font-size: 14px; color: var(--text); }
+  .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--sel-bg); }
   .seg button { flex: none; padding: 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 600;
     border: 2px solid var(--chip-line); color: var(--muted); }
   .seg button.on { background: var(--sel-bg); color: var(--sel-text); border-color: var(--sel-bg); }
@@ -1225,6 +1227,7 @@ function filterPage(app, root, focus) {
         pin.autocomplete = "off";
         pin.value = st.pq;
         const showPeople = () => {
+          showAlone();
           const t = foldText(st.pq.trim());
           const on = people.filter((p) => st.people.includes(p.id));
           const rest = people.filter((p) => !st.people.includes(p.id) && (!t || foldText(p.name).includes(t)));
@@ -1262,19 +1265,17 @@ function filterPage(app, root, focus) {
             return b;
           }));
         };
+        // Sin nadie más: una casilla, solo con alguna persona elegida (donde están ellas y ninguna otra cara)
+        const alone = el("label", "check");
+        const ab = el("input");
+        ab.type = "checkbox";
+        ab.checked = st.alone;
+        ab.addEventListener("change", () => { buzz(); st.alone = ab.checked; sync(); });
+        alone.title = "Solo las fotos donde están las elegidas y ninguna otra cara (ni desconocidos)";
+        alone.append(ab, document.createTextNode("Sin nadie más"));
+        const showAlone = () => { alone.style.display = st.people.length ? "" : "none"; };
         pin.addEventListener("input", () => { st.pq = pin.value; showPeople(); });
         showPeople();
-        // Sin nadie más: solo donde están las elegidas y ninguna otra cara (ni desconocidos)
-        const alone = el("div", "seg");
-        const ab = el("button", st.alone ? "on" : "", "Sin nadie más (ninguna otra cara)");
-        ab.title = "Solo las fotos donde están las elegidas y ninguna otra cara (ni desconocidos)";
-        ab.addEventListener("click", () => {
-          buzz();
-          st.alone = !st.alone;
-          ab.classList.toggle("on", st.alone);
-          sync();
-        });
-        alone.appendChild(ab);
         // Al lado del título, un enlace chiquito a ponerles nombre a las caras o cambiar con qué cara se ve cada una
         const head = el("div", "sect withlink", "Personas (varias: donde están juntas)");
         const label = el("a", "facelink", "Nombres y caras →");
