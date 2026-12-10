@@ -250,6 +250,12 @@
   body.viewing .vw-box { touch-action: none; }   /* pellizcar para acercar (zoom) lo maneja la página */
   body.viewing .vw-box > img { max-width: 100vw; max-height: 100vh; max-height: 100dvh; transform-origin: 50% 50%; }
   body.viewing .vw-box > img.zoomed { transition: opacity .35s, transform .2s; }
+  body.viewing .vw-box > video { transform-origin: 50% 50%; }
+  body.viewing .vw-box > video.zoomed { transition: transform .2s; }
+  /* Los videos del celular: los botones de siempre y una barra para ir a otro momento (sin los del reproductor) */
+  .vw-seek { display: flex; align-items: center; gap: 10px; margin: 10px 4px 0; font-size: 13px; color: #ddd;
+    font-feature-settings: "tnum"; }
+  .vw-seek input { flex: 1; min-width: 0; margin: 0; height: 28px; accent-color: #fff; }
   body.viewing .vw-box > video { width: 100vw; height: 100vh; height: 100dvh; max-height: none; }
   body.viewing .vw-box > .vw-tag { top: calc(56px + env(safe-area-inset-top)); }
   body.viewing .ptitle { position: fixed; left: 0; right: 0; top: 0; z-index: 6; margin: 0;
@@ -943,8 +949,25 @@ function viewerPage(app, opts) {
       });
       bar.append(bPrev, bPlay, bNext, bFav, bDl, bSound);
       if (tvMode) bar.append(bMode); else bar.append(bTv);
+      const seek = el("div", "vw-seek"), sNow = el("span", "", "0:00"), sEnd = el("span", "", "0:00"), sRange = el("input");
+      sRange.type = "range"; sRange.min = "0"; sRange.max = "1000"; sRange.step = "1"; sRange.value = "0";
+      sRange.setAttribute("aria-label", "Ir a otro momento del video");
+      seek.append(sNow, sRange, sEnd);
+      seek.style.display = "none";
+      let seeking = false;
+      sRange.addEventListener("pointerdown", () => { seeking = true; });
+      ["pointerup", "pointercancel", "change"].forEach((t) => sRange.addEventListener(t, () => { seeking = false; }));
+      sRange.addEventListener("input", () => {
+        viewerIdle.arm(VW_SHOW_MS);   // mientras se arrastra, que no se vayan
+        if (video && video.duration) { video.currentTime = sRange.value / 1000 * video.duration; sNow.textContent = fmt(video.currentTime); }
+      });
+      const seekShow = () => {
+        if (!video || seeking) return;
+        sNow.textContent = fmt(video.currentTime); sEnd.textContent = fmt(video.duration);
+        sRange.value = video.duration ? String(Math.round(video.currentTime / video.duration * 1000)) : "0";
+      };
       const over = el("div", "vw-over");
-      over.append(info, bar);
+      over.append(info, seek, bar);
       body.replaceChildren(box, over);
       viewerIdle.arm();
 
@@ -994,8 +1017,16 @@ function viewerPage(app, opts) {
           msg.remove(); tag.remove();
           video = el("video");
           video.playsInline = true; video.muted = muted; video.preload = "auto";
-          if (!tvMode) video.controls = true;
-          video.src = d.url;
+          video.src = d.url;   // sin los controles del reproductor: los de la página (y pellizcar para acercar)
+          zoom.s = 1; zoom.x = 0; zoom.y = 0;
+          seek.style.display = tvMode ? "none" : "";
+          if (!tvMode) {
+            seekShow();
+            ["timeupdate", "durationchange", "seeked"].forEach((t) => video.addEventListener(t, seekShow));
+            const v = video;   // (al cambiar de archivo se pausa el viejo: eso no es una pausa de verdad)
+            v.addEventListener("play", () => { if (video === v) { paused = false; setPlayIcon(); } });
+            v.addEventListener("pause", () => { if (video === v && !v.ended) { paused = true; setPlayIcon(); } });
+          }
           video.addEventListener("loadedmetadata", () => {
             if (tvMode) follow(true);
             else video.play().catch(() => { setMuted(true); video.play().catch(() => {}); });
@@ -1010,6 +1041,7 @@ function viewerPage(app, opts) {
           return;
         }
         clearMedia();
+        seek.style.display = "none";
         const src = d.video ? `/api/espejo/cuadro?p=${encodeURIComponent(pathOf(d))}&t=${Math.floor(liveTime())}` : d.url;
         if (d.video) frameAt = Date.now();
         swapImage(src, d.video ? "Video en la TV · cuadro fijo" : "");
@@ -1140,17 +1172,24 @@ function viewerPage(app, opts) {
       let touch = null, pinch = null, pan = null;
       const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
       const center = () => { const r = box.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height}; };
+      const media = () => img || video;
+      function shownSize(m) {   // lo que ocupa la imagen de verdad (el video ocupa toda la pantalla, con bordes negros)
+        if (m.tagName !== "VIDEO" || !m.videoWidth) return {w: m.offsetWidth, h: m.offsetHeight};
+        const f = Math.min(m.offsetWidth / m.videoWidth, m.offsetHeight / m.videoHeight);
+        return {w: m.videoWidth * f, h: m.videoHeight * f};
+      }
       function applyZoom(animate) {
-        if (!img) return;
-        const c = center();
-        const mx = Math.max(0, (img.offsetWidth * zoom.s - c.w) / 2), my = Math.max(0, (img.offsetHeight * zoom.s - c.h) / 2);
+        const m = media();
+        if (!m) return;
+        const c = center(), sz = shownSize(m);
+        const mx = Math.max(0, (sz.w * zoom.s - c.w) / 2), my = Math.max(0, (sz.h * zoom.s - c.h) / 2);
         zoom.x = Math.max(-mx, Math.min(mx, zoom.x)); zoom.y = Math.max(-my, Math.min(my, zoom.y));
-        img.classList.toggle("zoomed", !!animate);
-        img.style.transform = zoom.s > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : "";
+        m.classList.toggle("zoomed", !!animate);
+        m.style.transform = zoom.s > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : "";
       }
       box.addEventListener("touchstart", (ev) => {
         const t = ev.touches;
-        if (t.length === 2 && img) {
+        if (t.length === 2 && media()) {
           const c = center(), mid = {x: (t[0].clientX + t[1].clientX) / 2 - c.x, y: (t[0].clientY + t[1].clientY) / 2 - c.y};
           pinch = {d: dist(t[0], t[1]) || 1, s: zoom.s, qx: (mid.x - zoom.x) / zoom.s, qy: (mid.y - zoom.y) / zoom.s};
           touch = pan = null;
