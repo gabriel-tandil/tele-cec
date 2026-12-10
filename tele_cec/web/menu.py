@@ -290,13 +290,20 @@ class MenuWeb:
         act = self.ctl.activities.get("fotos")
         if not isinstance(act, activities_mod.PhotosActivity) or act.command:
             return {"error": "No hay Fotos"}
-        root = self.allowed_folder("fotos", query.get("path", ""))
+        if query.get("path"):
+            root = self.allowed_folder("fotos", query["path"])
+        else:   # sin carpeta: la que abriría OK sobre Fotos
+            root = await asyncio.to_thread(act.folder)
         if root is None or not root.is_dir():
             return {"error": "Esa carpeta no está entre las configuradas"}
         photos = activities_mod.photos
         mode = query.get("mode") or ""
         flt = photos.parse_filter(mode)
-        if flt is None:
+        if flt is not None:
+            mode = flt.mode()
+        elif not mode:
+            mode = "photos"   # (como OK sobre Fotos en la TV)
+        elif mode not in photos.ALL_MODES:
             return {"error": "Elegí personas, fechas, un lugar o escribí qué buscar"}
         try:
             offset = max(0, int(query.get("offset") or 0))
@@ -305,18 +312,18 @@ class MenuWeb:
         except ValueError:
             return {"error": "Pedido inválido"}
         self.ctl.power.last_activity = time.monotonic()
-        key = (str(root), flt.mode(), seed)
+        key = (str(root), mode, seed)
         cached = self._lists.get(key)
         if cached is None or time.monotonic() - cached[0] > LIST_KEEP_S:
-            if flt.q and not act.searcher.installed():
+            if flt is not None and flt.q and not act.searcher.installed():
                 return {"error": act.searcher.missing_text()}
-            files = await act.filter_files(root, flt)
-            if files is None:
-                return {"error": act.searcher.error or "No se pudo buscar"}
-            order, files = await asyncio.to_thread(act.ordered, files, flt.mode())
+            files, fail = await act.slideshow_files(root, mode, flt)
+            if not files:
+                return {"error": fail or "No hay nada para mostrar"}
+            order, files = await asyncio.to_thread(act.ordered, files, mode)
             if order == "random":
                 seed = seed or random.randrange(1, 2 ** 31)
-                key = (str(root), flt.mode(), seed)
+                key = (str(root), mode, seed)
                 files = list(files)
                 random.Random(seed).shuffle(files)
             else:
@@ -327,7 +334,10 @@ class MenuWeb:
             cached = self._lists[key]
         _t, files, order, seed = cached
         part = files[offset:offset + limit]
-        return {"what": flt.name(), "mode": flt.mode(), "total": len(files), "offset": offset, "order": order,
+        what = flt.name() if flt is not None else {photos.TODAY: "un día como hoy", photos.FAVORITES: "★ favoritas"}.get(
+            mode, photos.MODE_NAMES.get(mode, mode))
+        return {"what": what, "mode": mode, "total": len(files), "offset": offset, "order": order,
+                "path": str(root),
                 "seed": seed, "delay_s": float(act.cfg.get("delay_s", 8) or 8),
                 "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in part]}
 

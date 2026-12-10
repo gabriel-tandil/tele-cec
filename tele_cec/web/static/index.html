@@ -843,6 +843,7 @@ function tapActivity(it) {
   if (it.option === "games") return openOption(it);  // Juegos: siempre elegir cuál (no hay uno por defecto)
   if (it.browse && !it.running && it.option === "folders") return show(folderPage(it, "", true));  // Videos: qué ver
   if (it.browse && !it.running && it.option) return openOption(it);  // Música: Explorar
+  if (it.id === "fotos") return askWhere(it.sub, () => openApp(it), () => show(viewerPage(it, {list: true, root: "", mode: ""})));
   openApp(it);
 }
 function openOption(it) {
@@ -1123,6 +1124,8 @@ function viewerPage(app, opts) {
         if (!alive()) return;
         if (r.error) { msg.classList.remove("spin"); msg.textContent = r.error; box.replaceChildren(msg); return false; }
         L.total = r.total; L.seed = r.seed; L.delay = r.delay_s || 8;
+        if (r.path) opts.root = r.path;   // (sin carpeta: la predeterminada; «Mandarla a la TV» abre esa)
+        if (r.mode) opts.mode = r.mode;
         L.items.push(...r.items);
         return true;
       }
@@ -1303,6 +1306,16 @@ function sitesPage(app) {
       body.replaceChildren(form, rows, hint);
     },
   };
+}
+
+// Fotos: ¿dónde verlas? El mismo paso para todo lo que abre fotos desde el celular (la fila de Fotos, las carpetas,
+// Buscar y filtrar, el mapa, Viajes): primero en la TV o en el celular; después, si hace falta, qué ver.
+function askWhere(sub, onTv, onPhone) {
+  optionsSheet("¿Dónde verlas?", sub || "", [["📺 En la TV", onTv], ["📱 En el celular", onPhone]]);
+}
+function watchWhere(app, root, mode, r, done, sub) {
+  askWhere(sub || (r && r.what) || "", () => playKindAsk(app, root, mode, r, done),
+           () => playKindAsk(app, root, mode, r, null, "phone"));
 }
 
 // Fotos: «¿Qué ver en la TV?» (solo fotos, fotos y videos o solo videos) antes de abrir unas fotos filtradas, como
@@ -1640,12 +1653,10 @@ function filterPage(app, root, focus) {
         tx.append(el("div", "", r.what), el("div", "", r.total ? r.count + (st.q.trim() ? ", de la más parecida a la menos" : "") : r.count));
         head.appendChild(tx);
         if (r.total) {
-          const tv = el("button", "go", "▶ Ver en la TV");
-          tv.addEventListener("click", () => { buzz(); playKindAsk(app, root, r.mode, r, back); });   // qué ver, al empezar
-          const ph = el("button", "ghost", "▶ Ver en el celular");
-          ph.addEventListener("click", () => { buzz(); playKindAsk(app, root, r.mode, r, null, "phone"); });
+          const tv = el("button", "go", "▶ Ver");
+          tv.addEventListener("click", () => { buzz(); watchWhere(app, root, r.mode, r, back); });   // dónde y qué ver
           const btns = el("div", "hbtns");
-          btns.append(tv, ph);
+          btns.append(tv);
           head.appendChild(btns);
         }
         const grid = el("div", "sgrid");
@@ -1669,7 +1680,7 @@ function filterPage(app, root, focus) {
           }));
           grid.appendChild(b);
         });
-        if (r.total > r.items.length) grid.appendChild(el("div", "note", `… y ${r.total - r.items.length} más (en la TV o «Ver en el celular»)`));
+        if (r.total > r.items.length) grid.appendChild(el("div", "note", `… y ${r.total - r.items.length} más (con «▶ Ver»)`));
         out.replaceChildren(head, grid);
       }
       sync(true);
@@ -1742,7 +1753,7 @@ function mapPage(app, root, opts) {
       box.setAttribute("aria-label", "Mapa de las fotos");
       const info = el("div", "shead");
       const tx = el("div", "sub");
-      const tv = el("button", "go", "▶ Ver en la TV");
+      const tv = el("button", "go", "▶ Ver");
       info.append(tx, tv);
       const chips = el("div", "seg");
       const status = note("Armando el mapa…");
@@ -1977,7 +1988,7 @@ function mapPage(app, root, opts) {
         if (!cur || !cur.mode) return;
         buzz();
         if (opts.pick) { opts.pick({lat: cur.lat, lon: cur.lon, km: cur.km_n, where: cur.where}); return; }
-        playKindAsk(app, root, cur.mode, null, back);
+        watchWhere(app, root, cur.mode, null, back, cur.where || "");
       });
       ask();
     },
@@ -2011,7 +2022,7 @@ function tripsPage(app, root) {
       if (!r.items.length) rows.appendChild(note("Todos los viajes están ocultos: arriba se vuelven a mostrar"));
       r.items.forEach((t) => {
         rows.appendChild(row({name: t.name, sub: t.sub, icon: "/icons/viajes.svg", glyph: "plane"}, async () => {
-          playKindAsk(app, root, t.mode, null, back);
+          watchWhere(app, root, t.mode, null, back, t.name);
         }, t.place ? {badges: false, moreText: "⋯", more: () => {  // ocultar todos los viajes a ese lugar
           const n = r.items.filter((o) => o.place === t.place).length;
           optionsSheet(t.name, t.sub, [
@@ -2080,7 +2091,15 @@ function folderPage(app, path, atDefault) {
               ["Desde el principio", () => openApp(app, {folder: f.path, restart: true})],
             ]);
           }
-          else if (f.choices && f.choices.length) {  // Fotos: ¿solo fotos, fotos y videos o solo videos?
+          else if (app.id === "fotos") {   // dónde (TV o celular) y, en «▶ Ver esta carpeta», qué ver
+            const phone = (mode) => show(viewerPage(app, {list: true, root: f.path, mode: mode || ""}));
+            const tv = (mode) => openApp(app, mode ? {folder: f.path, mode} : {folder: f.path});
+            const kinds = (go, where) => optionsSheet(where, f.sub, f.choices.filter((c) => c.enabled).map((c) =>
+              ["▶ " + c.name, () => go(c.mode)]));
+            if (f.choices && f.choices.length) askWhere(f.name, () => kinds(tv, "¿Qué ver en la TV?"), () => kinds(phone, "¿Qué ver en el celular?"));
+            else askWhere(f.name, () => tv(f.mode), () => phone(f.mode));
+          }
+          else if (f.choices && f.choices.length) {  // ¿solo fotos, fotos y videos o solo videos?
             optionsSheet("¿Qué ver?", f.sub, f.choices.filter((c) => c.enabled).map((c) =>
               ["▶ " + c.name, () => openApp(app, c.mode ? {folder: f.path, mode: c.mode} : {folder: f.path})]));
           }

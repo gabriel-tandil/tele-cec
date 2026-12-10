@@ -1260,6 +1260,35 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         videos = sum(1 for f in files if f and is_video(f))
         return sum(1 for f in files if f) - videos, videos
 
+    async def slideshow_files(self, folder: Path, mode: str, flt: Filter | None = None) -> tuple[list[str], str]:
+        """Los archivos de una presentación (sin ordenar) y, si no hay ninguno, por qué: lo que mostraría la TV con
+        ese modo («photos», «mixed», «videos», «today», «favorites» o un filtro). Lo usan open y el celular."""
+        flt = flt if flt is not None else parse_filter(mode)
+        saved = self.list_file(folder)
+        if not (saved.is_file() and saved.stat().st_size > 0):
+            log.info("Fotos: armo la lista de %s (solo la primera vez tarda)", describe_folder(folder))
+            if not await asyncio.to_thread(self.write_list, folder):
+                return [], ""
+        if mode == TODAY:
+            files, _spread = await asyncio.to_thread(self.today_files, folder)
+        elif mode == FAVORITES:
+            files = await asyncio.to_thread(self.favorite_files, folder)
+        elif flt:
+            found = await self.filter_files(folder, flt)
+            if found is None:
+                return [], self.searcher.error or "No se pudo buscar"
+            files = found
+        else:
+            files = await asyncio.to_thread(self.mode_files, folder, mode)
+        if files:
+            return files, ""
+        log.warning("Fotos: no hay archivos para «%s» en %s", mode_name(mode), describe_folder(folder))
+        return [], {"photos": "No hay fotos en esta carpeta", "videos": "No hay videos en esta carpeta",
+                    "mixed": "No hay fotos ni videos en esta carpeta",
+                    TODAY: "No hay fotos de esta fecha en otros años",
+                    FAVORITES: "Todavía no hay favoritas: 1 guarda la foto que se está viendo"
+                    }.get(mode) or self.filter_fail_text(flt)
+
     async def open(self, folder: Path | None = None, mode: str | None = None, start: str | None = None) -> bool:
         """Abre la presentación. mode: «photos» (feh, el de siempre), «mixed» o «videos» (mpv). start: el archivo
         por el que empezar (al cambiar de modo, la foto que se estaba viendo: se sigue desde ahí)."""
@@ -1284,30 +1313,10 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             log.warning("Fotos: falta mpv para «%s»", mode_name(mode))
             return False
         saved = self.list_file(folder)
-        had_list = saved.is_file() and saved.stat().st_size > 0
-        if not had_list:
-            log.info("Fotos: armo la lista de %s (solo la primera vez tarda)", describe_folder(folder))
-            if not await asyncio.to_thread(self.write_list, folder):
-                return False
-        if mode == TODAY:
-            files, _spread = await asyncio.to_thread(self.today_files, folder)
-        elif mode == FAVORITES:
-            files = await asyncio.to_thread(self.favorite_files, folder)
-        elif flt:
-            found = await self.filter_files(folder, flt)
-            if found is None:
-                self.fail_text = self.searcher.error or "No se pudo buscar"
-                return False
-            files = found
-        else:
-            files = await asyncio.to_thread(self.mode_files, folder, mode)
+        had_list = saved.is_file() and saved.stat().st_size > 0   # (si se armó recién, no hace falta actualizarla)
+        files, fail = await self.slideshow_files(folder, mode, flt)
         if not files:
-            log.warning("Fotos: no hay archivos para «%s» en %s", mode_name(mode), describe_folder(folder))
-            self.fail_text = {"photos": "No hay fotos en esta carpeta", "videos": "No hay videos en esta carpeta",
-                              "mixed": "No hay fotos ni videos en esta carpeta",
-                              TODAY: "No hay fotos de esta fecha en otros años",
-                              FAVORITES: "Todavía no hay favoritas: 1 guarda la foto que se está viendo"
-                              }.get(mode) or self.filter_fail_text(flt)
+            self.fail_text = fail
             return False
         files = await asyncio.to_thread(self.arrange, files, mode)  # el orden elegido con 2 (o el de siempre)
         self._show_year = mode == TODAY

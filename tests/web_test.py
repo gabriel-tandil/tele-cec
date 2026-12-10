@@ -1219,6 +1219,15 @@ async def main() -> int:
                       f"solo en el celular: la lista del filtro, de a páginas, siempre la misma: {r} {r2}")
             else:
                 check("error" in r, f"solo en el celular: la lista (o por qué no): {r}")
+            _, _, body = await http(port, "GET", li + up.urlencode({"path": str(tmp_r), "mode": "mixed"}))
+            r = json.loads(body)
+            check(("items" in r and r["mode"] == "mixed" and r["what"] == "fotos y videos") or "error" in r,
+                  f"solo en el celular, sin filtro: toda la carpeta (fotos y videos): {r}")
+            _, _, body = await http(port, "GET", li + up.urlencode({"mode": "favorites"}))
+            r = json.loads(body)
+            check(("items" in r and r["mode"] == "favorites") or "error" in r, f"solo en el celular: las favoritas (o por qué no): {r}")
+            _, _, body = await http(port, "GET", li + up.urlencode({"path": str(tmp_r), "mode": "cualquiera"}))
+            check("error" in json.loads(body), "un modo que no existe: no")
             _, _, body = await http(port, "GET", li + up.urlencode({"path": "/etc", "mode": "filter:date=1900..2099"}))
             check("error" in json.loads(body), "la lista de una carpeta que no es de Fotos: no")
             _, _, body = await http(port, "GET", fl + up.urlencode({"path": str(tmp_r), "mode": "filter:kind=photos"}))
