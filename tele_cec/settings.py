@@ -56,7 +56,7 @@ _S: list[tuple[str, str, str, str, list[tuple[Any, str]] | None, bool]] = [
      None, False),
     ("apps.fotos.today_shuffle", "Fotos", "«Un día como hoy» al azar",
      "Si no, del año más viejo al más nuevo", None, False),
-    ("apps.fotos.map", "Fotos", "Verde: mapa de dónde se sacó", "Con GPS, el mapa de OpenStreetMap", None, False),
+    ("apps.fotos.map", "Fotos", "Mapa de dónde se sacó", "Con GPS: Azul dos veces muestra el mapa de OpenStreetMap", None, False),
     ("apps.fotos.search_results", "Fotos", "Fotos por búsqueda de texto",
      "Cuántas trae una búsqueda, de la más parecida a la menos", [(n, str(n)) for n in (40, 80, 150, 300)], False),
     ("apps.fotos.search_index", "Fotos", "Preparar la búsqueda de las fotos nuevas",

@@ -39,7 +39,7 @@ class SettingsMenuMixin:
                 if it["source"] == "aquí" else "")
             items.append({"id": "_set", "key": it["key"], "icon": "ayuda.svg", "enabled": True, "current": False,
                           "name": f"{it['group']} · {it['name']}", "sub": note + it["help"], "badge": it["text"],
-                          "setting": it})
+                          "setting": it, "key_dots": True})
         sel = next((i for i, x in enumerate(items) if key and x.get("key") == key), None)
         if sel is None:
             sel = min(self._menu_sel, len(items) - 1) if self._menu_mode == "settings" else 0

@@ -513,6 +513,16 @@ function toast(text, ms = 2400) {
   toast.timer = setTimeout(() => t.classList.remove("show"), ms);
 }
 function buzz() { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} }
+// Las teclas de colores del control, con un punto de su color (como en la TV): «Rojo», «Amarillo», «Azul», «Verde».
+const KEY_DOT = {Rojo: "#ef4444", Verde: "#22c55e", Amarillo: "#eab308", Azul: "#3b82f6"};
+function keyDots(text) {
+  const f = document.createDocumentFragment();
+  String(text || "").split(/\b(Rojo|Verde|Amarillo|Azul)\b/).forEach((part, i) => {
+    if (i % 2 === 0) { if (part) f.append(part); return; }
+    const d = el("span", "kdot", "●"); d.style.color = KEY_DOT[part]; d.setAttribute("aria-label", part); f.append(d);
+  });
+  return f;
+}
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -2881,7 +2891,8 @@ async function loadConfig(body) {
         });
         ctl.addEventListener("change", () => { buzz(); set(it, {value: it.choices[+ctl.value].value}); });
       }
-      rowEl.append(el("div", "nm", it.name), ctl, el("div", "hp", it.help));
+      const hp = el("div", "hp"); hp.append(keyDots(it.help));
+      rowEl.append(el("div", "nm", it.name), ctl, hp);
       if (it.source === "aquí" || it.pending) {
         const src = el("div", "src", it.pending ? "Se aplica al reiniciar" : `Cambiado acá (${it.base_from === "archivo" ? "en el archivo" : "por defecto"}: ${it.base})`);
         if (it.source === "aquí") {
@@ -3259,7 +3270,7 @@ async function tipShow(btn) {
   clearTimeout(TIP.hide);
   const t = $("rtip"), key = tipKey(btn), app = state && state.app && state.app.id;
   const name = TIP_NAMES[key] || btn.getAttribute("aria-label") || btn.textContent.trim();
-  t.querySelector("b").textContent = name;
+  t.querySelector("b").replaceChildren(keyDots(name));   // las de colores, con su punto
   const d = t.querySelector("span");
   t.hidden = false;
   buzz();

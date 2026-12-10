@@ -1816,7 +1816,7 @@ async def main() -> int:
     check(ctl.current_app() == "youtube" and await ctl.context() == "youtube", "app:youtube abre YouTube (contexto 'youtube')")
     out = await press("DOWN", "RIGHT", "SELECT", "EXIT", "PAUSE_PLAY_FUNCTION", "FAST_FORWARD", "F1_BLUE")
     check(out == ["wtype:Down", "wtype:Right", "wtype:Return", "wtype:Escape", "firefox:play-pause", "firefox:seek+60",
-                  "ov:toast:Para ir al inicio con el azul, cerrá YouTube y abrilo de nuevo"],
+                  "ov:toast:Para ir al inicio con Azul, cerrá YouTube y abrilo de nuevo"],
           f"flechas, OK y Atrás van tal cual a YouTube; ⏯ y ⏩ (1 min) por MPRIS; azul = inicio (sin canal: avisa): {out}")
     out = await press("CHANNEL_UP", "CHANNEL_DOWN", "STOP")
     check(out == ["firefox:next", "firefox:previous", "wtype:Escape"],

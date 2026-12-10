@@ -108,6 +108,7 @@ class FiltersMenuMixin:
                   (P.MODE_NAMES[flt.kind][:1].upper() + P.MODE_NAMES[flt.kind][1:] if flt.kind != "mixed"
                    else "Toda la carpeta") if flt.empty else " · ".join(flt.parts_text()))
         items = [row("go", go[0], go[1] if n else "Sacá algún filtro (Rojo sobre su fila)", "fotos.svg", bool(n))]
+        items[0]["key_dots"] = not n   # «Rojo» con su punto de color (lo otro son los filtros: nombres, lugares)
         if act.searcher.installed() or flt.q:   # (con texto, aunque falte el buscador: para poder sacarlo)
             items.append(row("q", f"Texto: «{flt.q}»" if flt.q else "Texto: —",
                              "Escribir qué se ve: «perro en la playa»", "buscar.svg"))

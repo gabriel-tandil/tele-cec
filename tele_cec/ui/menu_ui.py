@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -117,8 +118,22 @@ def typed_char(event) -> str:
 
 MAX_ROWS = 7   # filas visibles a la vez: las listas largas (carpetas) se desplazan
 MAX_HELP_ROWS = 10
-# En la ayuda, los colores del control se muestran con un punto de su color.
+# Las teclas de colores del control, en pantalla, siempre con un punto de su color (no su nombre): en la ayuda, los
+# pies, los avisos. Lo que va entre «» (nombres de sitios, radios, carpetas) no se toca.
 KEY_COLORS = {"Rojo": "#ef4444", "Verde": "#22c55e", "Amarillo": "#eab308", "Azul": "#3b82f6"}
+_KEY_WORD = re.compile(r"\b(Rojo|Verde|Amarillo|Azul)\b")
+_QUOTED = re.compile(r"(«[^»]*»)")
+
+
+def key_dots(text: str) -> str:
+    """El texto como markup de Pango, con «Rojo», «Amarillo», «Azul» y «Verde» cambiados por un ● de su color."""
+    out = []
+    for i, part in enumerate(_QUOTED.split(str(text))):
+        esc = GLib.markup_escape_text(part)
+        if i % 2 == 0:
+            esc = _KEY_WORD.sub(lambda m: f'<span foreground="{KEY_COLORS[m.group(1)]}">●</span>', esc)
+        out.append(esc)
+    return "".join(out)
 
 
 def _monitor_geometry() -> tuple[int, int]:
@@ -543,6 +558,8 @@ class Panel:
             self.badges.append(badge)
             texts.pack_start(name_line, False, False, 0)
             sub = Gtk.Label(label=str(it.get("sub") or ""), xalign=0)
+            if it.get("key_dots"):   # textos propios (Configuración, Filtros), no nombres de carpetas o radios
+                sub.set_markup(key_dots(it.get("sub") or ""))
             sub.get_style_context().add_class("sub")
             sub.set_ellipsize(Pango.EllipsizeMode.END)
             texts.pack_start(sub, False, False, 0)
@@ -670,19 +687,14 @@ class Panel:
         self.mode = "hidden"
 
     def _keys_markup(self, keys: str) -> str:
-        out = []
-        for part in keys.split("  "):
-            esc = GLib.markup_escape_text(part)
-            color = KEY_COLORS.get(part)
-            out.append(f'<span foreground="{color}">●</span> {esc}' if color else esc)
-        return "   ".join(out)
+        return "   ".join(key_dots(part) for part in keys.split("  "))
 
     def _show_help(self, msg: dict) -> None:
         rows = [tuple(r) for r in (msg.get("rows") or [])]
         top = max(0, min(int(msg.get("top") or 0), max(0, len(rows) - MAX_HELP_ROWS)))
         _set_title(self.help_title, str(msg.get("title") or "Ayuda"))
         self.help_page.set_text(str(msg.get("page") or ""))
-        self.help_hint.set_text(str(msg.get("hint") or ""))
+        self.help_hint.set_markup(key_dots(msg.get("hint") or ""))
         for child in self.help_grid.get_children():
             self.help_grid.remove(child)
         for i, (keys, desc) in enumerate(rows[top:top + MAX_HELP_ROWS]):
@@ -732,7 +744,7 @@ class Panel:
             lbl.set_max_width_chars(34)
             self.img_lines.pack_start(lbl, False, False, 0)
         self.img_status.set_text(str(msg.get("status") or ""))
-        self.img_hint.set_text(str(msg.get("hint") or ""))
+        self.img_hint.set_markup(key_dots(msg.get("hint") or ""))
         self.img_lines.show_all()
         self._toast_id += 1
         self._present("image")
@@ -787,7 +799,7 @@ class Panel:
         hint_ctx = self.date_hint.get_style_context()
         hint_ctx.remove_class("msg" if not msg.get("is_msg") else "hint")
         hint_ctx.add_class("msg" if msg.get("is_msg") else "hint")
-        self.date_hint.set_text(str(msg.get("hint") or ""))
+        self.date_hint.set_markup(key_dots(msg.get("hint") or ""))
         self.date_grid.show_all()
         self._toast_id += 1
         self._present("dates")
@@ -826,7 +838,7 @@ class Panel:
         return cell
 
     def _set_hint(self, text: str, is_msg: bool = False) -> None:
-        self.hint.set_text(text)
+        self.hint.set_markup(key_dots(text))
         ctx = self.hint.get_style_context()
         ctx.remove_class("hint" if is_msg else "msg")
         ctx.add_class("msg" if is_msg else "hint")
@@ -954,7 +966,7 @@ class Panel:
             return
         self._toast_id += 1
         tid = self._toast_id
-        self.toast_label.set_text(text)
+        self.toast_label.set_markup(key_dots(text))
         self._present("toast")
 
         def done() -> bool:

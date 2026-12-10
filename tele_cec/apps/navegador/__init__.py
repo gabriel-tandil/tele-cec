@@ -408,7 +408,7 @@ a img,a b{{flex:none;width:40px;height:40px;border-radius:9px}}
 a b{{display:flex;align-items:center;justify-content:center;background:#2a2a33;color:#9cc0ff;font-size:1.2em}}
 </style></head><body><main>
 <h1>{html.escape(self.name)}</h1>
-<p class="h">0 escribir una dirección o buscar · Flechas y OK moverse y abrir · 1 guardar o sacar una página · Amarillo ver los sitios · CC modo mouse · Atrás volver · Azul qué página es</p>
+<p class="h">0 escribir una dirección o buscar · Flechas y OK moverse y abrir · 1 guardar o sacar una página · <em style="color:#eab308;font-style:normal">●</em> ver los sitios · CC modo mouse · Atrás volver · <em style="color:#3b82f6;font-style:normal">●</em> qué página es</p>
 <nav>
 {body}
 </nav></main></body></html>

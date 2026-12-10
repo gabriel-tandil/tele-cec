@@ -165,7 +165,7 @@ class MediaMixin:
             await y.mpris.ctl(mpris[cmd])
         elif cmd == "home":
             if not await y.home():
-                await self.toast("Para ir al inicio con el azul, cerrá YouTube y abrilo de nuevo", 2500)
+                await self.toast("Para ir al inicio con Azul, cerrá YouTube y abrilo de nuevo", 2500)
         elif cmd in ("next", "previous"):
             if not await y.step(1 if cmd == "next" else -1):
                 await self.toast("No hay otro video en la lista", 1500)

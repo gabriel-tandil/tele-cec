@@ -23,6 +23,7 @@
     window.addEventListener('load', add, { once: true });
   }
   if (window.top !== window) { hideCursor(); return; }
+  const KEY_DOT = { Rojo: '#ef4444', Verde: '#22c55e', Amarillo: '#eab308', Azul: '#3b82f6' };
   const V = "__NAV_VERSION__";
   if (window.__tcnav && window.__tcnav.v === V) return;
   if (window.__tcnav && typeof window.__tcnav.destroy === 'function') { try { window.__tcnav.destroy(); } catch (e) { /* nada */ } }
@@ -580,7 +581,13 @@
       const label = document.createElement('span'); label.textContent = 'Ir a';
       input = document.createElement('input'); input.id = GO_ID + '-input'; input.type = 'text';
       input.autocomplete = 'off'; input.spellcheck = false; input.placeholder = 'una dirección o qué buscar';
-      const help = document.createElement('small'); help.textContent = C.go_hint || '';
+      const help = document.createElement('small');
+      // las teclas de colores, con un punto de su color (como en el panel de la TV)
+      String(C.go_hint || '').split(/\b(Rojo|Verde|Amarillo|Azul)\b/).forEach((part, i) => {
+        if (i % 2 === 0) { help.append(part); return; }
+        const dot = document.createElement('span'); dot.textContent = '●';
+        dot.style.color = KEY_DOT[part]; help.append(dot);
+      });
       box.append(label, input, help);
     }
     if (prefill != null) input.value = String(prefill);
