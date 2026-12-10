@@ -5990,6 +5990,12 @@ echo '</mame>'
         st_, body_, ct_, _h = await fw.get("/api/caras/personas", {})
         check(st_ == 200 and json.loads(body_)[0][1] == "Persona A" and fdb.touched > 0,
               "la página: /api/caras/personas (y anota que se está etiquetando)")
+        pid_ = json.loads(body_)[0][0]
+        _s, b_old, _c, _h = await fw.get("/api/caras/persona", {"p": str(pid_), "caras": "fecha"})
+        _s, b_new, _c, _h = await fw.get("/api/caras/persona", {"p": str(pid_), "caras": "nueva"})
+        old_, new_ = json.loads(b_old), json.loads(b_new)
+        check(len(old_) > 1 and sorted(old_) == sorted(new_) and old_ != new_,
+              f"las caras de una persona: de la más vieja a la más nueva, o al revés: {old_} {new_}")
         st_, body_, ct_, _h = await fw.get(f"/api/caras/cara/{free_[0]}", {})
         check(st_ == 200 and ct_ == "image/jpeg" and body_ == b"\xff\xd8", "el recorte de una cara")
         st_, body_, _c, _h = await fw.post({"que": "nombrar_ids", "ids": [free_[0]], "nombre": "Persona B"})

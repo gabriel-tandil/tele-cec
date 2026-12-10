@@ -84,7 +84,7 @@ class FacesWeb:
                 if not data:
                     return 404, b"", "text/plain", {}
                 return 200, data, "image/jpeg", {"Cache-Control": "no-store"}
-            faces_mode = "sim" if q.get("caras") == "sim" else "fecha"
+            faces_mode = q.get("caras") if q.get("caras") in ("sim", "nueva") else "fecha"
             run = asyncio.to_thread
             if what == "grupos":
                 mode = q.get("modo", "todos")

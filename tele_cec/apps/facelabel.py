@@ -67,8 +67,11 @@ class FaceLabeler:
         return vec, per, arch, ids, {int(p): names[int(p)] for p in set(per.tolist()) if int(p) in names}
 
     def _order_faces(self, rows: list, mode: str) -> list[int]:
-        """rows: (id, vector) por fecha. «sim»: por la dirección en que más difieren (las parecidas quedan juntas)."""
+        """rows: (id, vector) por fecha. «sim»: por la dirección en que más difieren (las parecidas quedan juntas);
+        «nueva»: al revés (las más nuevas primero)."""
         import numpy as np  # noqa: PLC0415
+        if mode == "nueva":
+            rows = rows[::-1]
         if mode == "sim" and len(rows) > 2:
             V = np.stack([self._vec(x[1]) for x in rows])
             V = V - V.mean(0)
@@ -213,10 +216,34 @@ class FaceLabeler:
 
     # ------------------------------------------------------------ Personas
     def person(self, p: int, faces_mode: str) -> list[int]:
+        """Las caras de una persona: por fecha (la de la foto, como «Por fecha» en la TV; las sin fecha, al final), de la
+        más vieja a la más nueva o al revés («nueva»), o las parecidas juntas («sim»)."""
         with self.db._lock:
-            return self._order_faces(self._c().execute(
-                "SELECT c.id, c.vector FROM caras c JOIN archivos a ON a.id = c.archivo WHERE persona = ? ORDER BY a.rel",
-                (p,)).fetchall(), faces_mode)
+            rows = self._c().execute(
+                "SELECT c.id, c.vector, a.tipo, a.rel FROM caras c JOIN archivos a ON a.id = c.archivo WHERE persona = ? "
+                "ORDER BY a.rel", (p,)).fetchall()
+        if faces_mode != "sim":
+            rows = self._by_date(rows, newest=faces_mode == "nueva")
+        return self._order_faces([(r[0], r[1]) for r in rows], "sim" if faces_mode == "sim" else "fecha")
+
+    def _by_date(self, rows: list, newest: bool) -> list:
+        """rows (id, vector, tipo, rel) por la fecha que se sepa de cada archivo (sin leerlos: la guardada, la del
+        nombre o la de las carpetas); las que no tienen ninguna, al final en el orden de las carpetas."""
+        from . import photodates  # noqa: PLC0415
+        paths = [self.db.real_path(t, rel) for _i, _v, t, rel in rows]
+        try:
+            known = photodates.dates().known(list(dict.fromkeys(paths)))
+        except Exception:  # noqa: BLE001  (sin las fechas guardadas: las del nombre y las carpetas igual sirven)
+            known = {}
+        dated, undated = [], []
+        for row, path in zip(rows, paths):
+            parts = photodates.date_parts(path, known.get(path))
+            if parts is None:
+                undated.append(row)
+            else:
+                dated.append(((parts[0], parts[1] or 0, parts[2] or 0, path), row))
+        dated.sort(key=lambda kr: kr[0], reverse=newest)
+        return [r for _k, r in dated] + undated
 
     def together(self, ps: list[int]) -> list[list[int]]:
         """Archivos donde están todas esas personas: una cara de cada una (los cuadros de un video, como uno)."""

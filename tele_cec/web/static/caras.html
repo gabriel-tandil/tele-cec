@@ -14,7 +14,7 @@ button{touch-action:manipulation}button:disabled{opacity:.4;cursor:default}.f im
 </style>
 <header><a id=vol href="/" title="Volver al control de la tele" aria-label="Volver">←</a> <button id=tg>Grupos</button> <button id=tq>Por persona</button> <button id=tp>Personas</button> <button id=tr>Revisar</button> <button id=un title=Deshacer aria-label=Deshacer><span class=et>Deshacer</span><span class=mo>↶</span></button>
  <span class=et>Grupos:</span> <select id=modo><option value=todos>¿Es Fulano? de mayor a menor</option><option value=tam>por tamaño</option><option value=cerca>los más unidos primero</option></select> <span class=et>Parecidos a:</span> <select id=pa title="Solo los grupos que se parecen a esa persona"><option value="">cualquiera</option></select> <button id=re title="Recalcular el parecido con los nombres nuevos">Reordenar</button>
- <span class=et>Caras:</span> <select id=oc><option value=fecha>por fecha</option><option value=sim>parecidas juntas</option></select> <span id=m></span><br>
+ <span class=et>Caras:</span> <select id=oc><option value=fecha>más viejas primero</option><option value=nueva>más nuevas primero</option><option value=sim>parecidas juntas</option></select> <span id=m></span><br>
  <small>Clic: marcar (amarillo). Mayús+clic: marcar desde la anterior. Doble clic o clic derecho: ver la foto y pasar con ← → (espacio: marcar, S: aceptar la sugerencia, R: recuadro, Esc: salir).</small></header>
 <datalist id=n></datalist><div id=sg></div><button id=nv hidden onclick="location.reload()">Hay una versión nueva de la página: tocá acá para recargar</button><small class=mov>Toque: ver la foto. Mantener apretado: marcar; con alguna marcada, cada toque marca o desmarca.</small><main id=c></main><section id=v><button id=vx title="Cerrar (Esc)" aria-label="Cerrar">✕</button><img id=vi><div id=vb><small id=vt></small>
 <div id=vn><button id=vg class=si title="Tecla S"></button><input id=vo autocomplete=off placeholder="Otro nombre" size=16><button id=vp>Poner</button></div>
@@ -149,7 +149,7 @@ async function tanda(){vista="q";const d=await get(`/api/caras/porpersona?p=${pq
 $("tq").onclick=porPersona
 $("tr").onclick=revisar
 const otra=()=>vista=="q"?(pq?tanda():porPersona()):vista=="r"?revisar():vista=="g"?grupos():per?persona(per):personas()
-$("modo").onchange=$("pa").onchange=()=>{desde=0;grupos()};$("re").onclick=()=>{desde=0;reord=1;grupos()};$("oc").onchange=otra
+$("modo").onchange=$("pa").onchange=()=>{desde=0;grupos()};$("re").onclick=()=>{desde=0;reord=1;grupos()};$("oc").onchange=()=>{try{localStorage.setItem("caras.orden",$("oc").value)}catch(e){}otra()};try{const o=localStorage.getItem("caras.orden");if(o&&[...$("oc").options].some(x=>x.value==o))$("oc").value=o}catch(e){}
 $("tg").onclick=grupos;$("tp").onclick=personas;$("un").onclick=async()=>{await post({que:"deshacer"});otra()}
 grupos()
 // avisa si la página cambió en el servidor mientras estaba abierta
