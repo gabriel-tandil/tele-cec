@@ -93,6 +93,8 @@ _S: list[tuple[str, str, str, str, list[tuple[Any, str]] | None, bool]] = [
      [(n, f"{n} %") for n in (2, 5, 10)], False),
     ("web.menu_qr", "Celular", "QR en el menú de la TV", "Para abrir esta página con la cámara del celular",
      None, False),
+    ("web.qr_name", "Celular", "QR con el nombre de la Pi", "Sí: el nombre en la red (sirve aunque cambie la IP). "
+     "No: la IP (si algún celular no abre la página con el nombre)", None, False),
     ("web.fullscreen_prompt", "Celular", "Pedir pantalla completa", "Al abrir la página, si estaba prendida",
      None, False),
     ("web.share_max_mb", "Celular", "Bajar fotos y videos hasta", "Lo que se ve en la TV, al celular",

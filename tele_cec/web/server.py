@@ -153,6 +153,7 @@ class WebRemote:
     def configure(self, cfg: dict[str, Any]) -> None:
         self.volume_step = int(cfg.get("volume_step", 5))
         self.menu_qr = bool(cfg.get("menu_qr", True))
+        self.qr_name = bool(cfg.get("qr_name", True))
         self.fullscreen_prompt = bool(cfg.get("fullscreen_prompt", False))
         # Fotos: hasta qué tamaño se baja al celular una foto o un video (MB; 0 = nada).
         self.share_max_mb = max(0.0, float(cfg.get("share_max_mb", SHARE_MAX_MB)))
@@ -174,11 +175,12 @@ class WebRemote:
         return True
 
     def phone_qr(self) -> dict[str, Any] | None:
-        """El QR para abrir esta página desde el celular (con la IP de la Pi en la red de la casa: los nombres .local
-        no andan en todos los celulares). Se regenera solo si cambia la dirección. None = no se puede mostrar."""
+        """El QR para abrir esta página desde el celular: con el nombre de la Pi en la red («RaspberryPiTele.local»,
+        sigue valiendo si cambia la IP) o, con qr_name = false, con su IP (los nombres .local no andan en todos los
+        celulares). Se regenera solo si cambia la dirección. None = no se puede mostrar."""
         if self.server is None:
             return None
-        url = f"http://{_lan_ip() or _hostname()}:{self.port}/"
+        url = f"http://{_hostname() if self.qr_name else (_lan_ip() or _hostname())}:{self.port}/"
         path = LOG_DIR / "celular-qr.svg"
         if url != self._qr_url or not path.is_file():
             if not shutil.which("qrencode"):

@@ -3318,11 +3318,13 @@ echo '</mame>'
           f"el menú va en dos columnas: {grid} ({ctl.overlay.columns})")
     # 6 opciones → 3 por columna: Netflix Tidal Videos | Fotos Juegos Ayuda
     moves = []
-    for k in ("DOWN", "RIGHT", "UP", "LEFT", "UP", "RIGHT"):
+    for k in ("DOWN", "RIGHT", "UP", "LEFT", "UP", "DOWN", "DOWN", "DOWN", "DOWN", "UP", "RIGHT"):
         await ctl.run_action(f"menu:{k.lower()}")
         moves.append(grid[ctl._menu_sel])
-    check(moves == ["Tidal", "Juegos", "Fotos", "Netflix", "Videos", "Videos"] and ctl._menu_chip,
-          f"▲ ▼ dentro de la columna (dando la vuelta), ◀ ▶ a la otra (en Videos, ▶ va a su botoncito): {moves}")
+    check(moves == ["Tidal", "Juegos", "Fotos", "Netflix", "Ayuda", "Netflix", "Tidal", "Videos", "Fotos", "Videos", "Videos"]
+          and ctl._menu_chip,
+          f"▲ ▼ en el orden del menú (del último al primero y del final de una columna a la otra), ◀ ▶ a la otra "
+          f"columna (en Videos, ▶ va a su botoncito): {moves}")
     await ctl.run_action("menu:right")
     check(grid[ctl._menu_sel] == "Ayuda", "▶ desde el botoncito: la otra columna")
     await ctl.run_action("menu:right")

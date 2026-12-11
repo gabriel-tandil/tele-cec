@@ -213,12 +213,24 @@ def phone_qr_test() -> None:
         server.LOG_DIR, server._lan_ip = tmp, lambda: "192.168.1.50"
         server.shutil.which = lambda name: "/usr/bin/" + name
         server.subprocess.run = fake_run
-        web = server.WebRemote(SimpleNamespace(), {"port": 8765})
+        named = server.WebRemote(SimpleNamespace(), {"port": 8765})
+        named.server = object()
+        real_host = server._hostname
+        server._hostname = lambda: "RaspberryPiTele.local"
+        try:
+            qr = named.phone_qr()
+        finally:
+            server._hostname = real_host
+        check(qr and qr["url"] == "RaspberryPiTele.local:8765" and runs[-1][-1] == "http://RaspberryPiTele.local:8765/",
+              f"QR con el nombre de la Pi en la red (lo de siempre): {qr}")
+        runs.clear()
+        web = server.WebRemote(SimpleNamespace(), {"port": 8765, "qr_name": False})
+        web._qr_url = "otra"
         check(web.phone_qr() is None, "sin el servidor andando: sin QR")
         web.server = object()
         qr = web.phone_qr()
         check(qr and qr["url"] == "192.168.1.50:8765" and runs and runs[0][-1] == "http://192.168.1.50:8765/"
-              and Path(qr["path"]).is_file(), f"QR con la IP y el puerto: {qr} {runs}")
+              and Path(qr["path"]).is_file(), f"con qr_name = false, QR con la IP y el puerto: {qr} {runs}")
         web.phone_qr()
         check(len(runs) == 1, "la segunda vez usa el mismo archivo (no lo regenera)")
         server._lan_ip = lambda: "192.168.0.120"

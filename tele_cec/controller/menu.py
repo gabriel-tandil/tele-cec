@@ -737,8 +737,9 @@ class MenuMixin:
             row = min(row, length - 1)
         else:
             length = min(per_col, n - col * per_col)
-            row = (row + drow) % length  # dentro de la columna, dando la vuelta
-        sel = col * per_col + row
+            row = min(row, length - 1)
+        # ▲ ▼ siguen el orden del menú: del final de una columna al principio de la otra, y del último, al primero
+        sel = (col * per_col + row + drow) % n if drow else col * per_col + row
         if sel != self._menu_sel or chip_before:
             self._menu_sel = sel
             await self.overlay.select(sel)
