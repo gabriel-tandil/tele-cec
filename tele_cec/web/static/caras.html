@@ -10,9 +10,9 @@ button{touch-action:manipulation}button:disabled{opacity:.4;cursor:default}.f im
 .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}.f img{width:100%;height:auto;aspect-ratio:1}.f .j{display:flex;gap:2px}.f .j img{min-width:0;flex:1}.g{padding:.5em}.g>input{width:100%;box-sizing:border-box;margin:.4em 0}.g>button{margin:.15em 0}
 #vb{display:block;padding:.4em .5em calc(.5em + env(safe-area-inset-bottom))}#vt{display:block;margin-bottom:.4em;line-height:1.25}#vn,#vw,#vz{margin-top:.4em;gap:.4em}#vb button{padding:.6em .3em}
 #vn{flex-wrap:wrap}#vg{flex:1 0 100%}#vo{flex:1;min-width:0}#vn #vp{padding-inline:1em}#vz button{flex:1 1 auto;white-space:nowrap;font-size:.9em}#vw button{flex:1}#vx{font-size:1.2em}}
-.fv{margin:.6em 0}.fa{position:relative;display:inline-block;max-width:100%;line-height:0}.fa img{display:block;max-width:100%;max-height:70vh}
-.cj{position:absolute;box-sizing:border-box;border:2px solid #fc3;border-radius:3px;cursor:pointer}.cj span{position:absolute;left:-2px;bottom:100%;background:#fc3;color:#111;font:bold 12px/1.5 system-ui,sans-serif;padding:0 .4em;border-radius:3px 3px 3px 0}
-.cj.cn{border-color:#6d6}.cj.cn span{background:#6d6}.cj.es{border-color:#999}.cj.es span{background:#999}.cj.x{box-shadow:0 0 0 3px #8cf}
+.fv{margin:.6em 0}.fa{display:inline-block;max-width:100%;line-height:0;touch-action:pan-y}.fa.zm{overflow:hidden;touch-action:none}.fz{position:relative;transform-origin:0 0;--z:1}.fz.zt{transition:transform .2s}.fa img{display:block;max-width:100%;max-height:70vh}
+.cj{position:absolute;box-sizing:border-box;border:calc(2px/var(--z)) solid #fc3;border-radius:calc(3px/var(--z));cursor:pointer}.cj span{position:absolute;left:calc(-2px/var(--z));bottom:100%;transform:scale(calc(1/var(--z)));transform-origin:0 100%;background:#fc3;color:#111;font:bold 12px/1.5 system-ui,sans-serif;padding:0 .4em;border-radius:3px 3px 3px 0}
+.cj.cn{border-color:#6d6}.cj.cn span{background:#6d6}.cj.es{border-color:#999}.cj.es span{background:#999}.cj.x{box-shadow:0 0 0 calc(3px/var(--z)) #8cf}
 .nro{display:inline-block;min-width:1.4em;text-align:center;margin-right:.4em;border-radius:4px;color:#111;font-weight:bold;background:#fc3}.nro.cn{background:#6d6}.nro.es{background:#999}
 .fc.vista{outline:2px solid #8cf}.fcab{display:flex;gap:.7em;align-items:center}.fcab img{width:72px;height:72px;border-radius:5px;cursor:pointer;flex:none}.fcab img.x{outline:4px solid #fc3}.fc .ac input{flex:1 1 9em;min-width:0}.lote .ac input{flex:1 1 9em;min-width:0}
 body.solo header>:not(#un):not(#m),body.solo .mov{display:none!important}body.solo header{display:flex;gap:.6em;align-items:center}body.solo #m{margin:0;flex:1}
@@ -171,6 +171,22 @@ async function tanda(){vista="q";hist();const d=await get(`/api/caras/porpersona
 const ARCH=new URLSearchParams(location.search).get("foto"),fotoImgs=new Map(),fotoMarc=new Set()
 const estado=x=>x.nombre==null?"sn":ESP.includes(x.nombre)?"es":"cn"
 const txtNombre=n=>n==null?"Sin nombre":n=="(ignorar)"?"Desconocido":n=="(no es una cara)"?"No es una cara":n
+// Pellizcar acerca la foto con sus recuadros (hasta 6×) y, acercada, un dedo la mueve; menos de 1,08× vuelve al tamaño
+// normal. x, y: el corrimiento, en fracciones del tamaño de la foto (así sigue bien si cambia, como al abrir el teclado).
+// El acercamiento de cada foto o cuadro queda en fotoZoom, para no perderlo al poner un nombre (se arma todo de nuevo).
+const fotoZoom=new Map()
+function acercable(w,z,key){let g=null;const Q=fotoZoom.get(key)||{s:1,x:0,y:0};fotoZoom.set(key,Q)
+ const pon=anim=>{Q.x=Math.min(0,Math.max(1-Q.s,Q.x));Q.y=Math.min(0,Math.max(1-Q.s,Q.y));w.classList.toggle("zm",Q.s>1);z.classList.toggle("zt",!!anim)
+  z.style.setProperty("--z",Q.s);z.style.transform=Q.s==1?"":`translate(${Q.x*100}%,${Q.y*100}%) scale(${Q.s})`}
+ const toma=t=>{const b=w.getBoundingClientRect(),fx=v=>(v-b.left)/b.width,fy=v=>(v-b.top)/b.height
+  if(t.length==2){const m=zMed(t),px=fx(m.x),py=fy(m.y);return{dos:1,s0:Q.s,d0:m.d||1,qx:(px-Q.x)/Q.s,qy:(py-Q.y)/Q.s,fx,fy}}
+  return t.length==1&&Q.s>1?{px:fx(t[0].clientX)-Q.x,py:fy(t[0].clientY)-Q.y,fx,fy}:null}
+ w.addEventListener("touchstart",e=>{g=toma(e.touches)},{passive:true})
+ w.addEventListener("touchmove",e=>{const t=e.touches;if(!g||!e.cancelable||t.length!=(g.dos?2:1))return;e.preventDefault()
+  if(g.dos){const m=zMed(t);Q.s=Math.min(6,Math.max(1,g.s0*m.d/g.d0));Q.x=g.fx(m.x)-Q.s*g.qx;Q.y=g.fy(m.y)-Q.s*g.qy}else{Q.x=g.fx(t[0].clientX)-g.px;Q.y=g.fy(t[0].clientY)-g.py}
+  pon()},{passive:false})
+ const fin=e=>{if(!e.touches.length&&Q.s<1.08){Q.s=1;Q.x=Q.y=0;pon(true)}g=toma(e.touches)}
+ w.addEventListener("touchend",fin);w.addEventListener("touchcancel",fin);pon()}
 async function foto(){vista="a";hist()
  const c=$("c"),y=scrollY;if(!c.querySelector(".fa"))c.replaceChildren(E("p",{className:"carga",textContent:"Cargando las caras…"}))
  const d=await get("/api/caras/dearchivo?p="+encodeURIComponent(ARCH||""))
@@ -181,10 +197,10 @@ async function foto(){vista="a";hist()
  // la foto (o cada cuadro) con los recuadros: se arma una vez y queda (después de cada cambio solo se repintan)
  const figs=[...new Set(d.caras.map(x=>x.cuadro))].map((q,k)=>{const cs=d.caras.filter(x=>x.cuadro==q),key=q||"foto"
   let m=fotoImgs.get(key);if(!m){m=E("img",{src:`/api/caras/foto/${cs[0].id}?rec=0`,alt:""});fotoImgs.set(key,m)}
-  const w=E("div",{className:"fa"},m)
+  const z=E("div",{className:"fz"},m),w=E("div",{className:"fa"},z);acercable(w,z,key)
   const pon=()=>{const W=m.naturalWidth,H=m.naturalHeight;if(!W)return
    for(const x of cs){const [x1,y1,x2,y2]=x.box,b=E("div",{className:"cj "+estado(x)+(marc.has(x.id)?" x":""),title:txtNombre(x.nombre),onclick:()=>ve(x.id)},E("span",{textContent:num.get(x.id)}))
-    Object.assign(b.style,{left:x1/W*100+"%",top:y1/H*100+"%",width:(x2-x1)/W*100+"%",height:(y2-y1)/H*100+"%"});cajas.set(x.id,b);w.append(b)}}
+    Object.assign(b.style,{left:x1/W*100+"%",top:y1/H*100+"%",width:(x2-x1)/W*100+"%",height:(y2-y1)/H*100+"%"});cajas.set(x.id,b);z.append(b)}}
   if(m.complete&&m.naturalWidth)pon();else m.onload=pon
   m.onerror=()=>w.replaceChildren(E("p",{textContent:"No se pudo abrir la foto"}))
   return E("figure",{className:"fv"},...(d.video?[E("figcaption",{textContent:`Cuadro ${k+1} del video`})]:[]),w)})
@@ -212,7 +228,7 @@ async function foto(){vista="a";hist()
  const sin=d.caras.filter(x=>x.nombre==null).length
  c.replaceChildren(E("p",{className:"fres"},`${d.caras.length} cara${d.caras.length>1?"s":""} ${d.video?"en el video":"en la foto"}`+(sin?` · ${sin} sin nombre`:"")+" ",
    E("button",{textContent:"Marcar todas",onclick:()=>{ids.forEach(i=>marc.add(i));pintaM()}})),
-  ...figs,E("p",{className:"esp"},E("span",{className:"nro cn",textContent:"1"})," con nombre ",E("span",{className:"nro sn",textContent:"2"})," sin nombre ",E("span",{className:"nro es",textContent:"3"})," desconocido o no es una cara · Tocar un recuadro: ir a su cara"),
+  ...figs,E("p",{className:"esp"},E("span",{className:"nro cn",textContent:"1"})," con nombre ",E("span",{className:"nro sn",textContent:"2"})," sin nombre ",E("span",{className:"nro es",textContent:"3"})," desconocido o no es una cara · Tocar un recuadro: ir a su cara · Pellizcar: acercar la foto"),
   lote,...d.caras.map(ficha))
  pintaM();scrollTo(0,y)}
 $("tq").onclick=porPersona
