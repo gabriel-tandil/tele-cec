@@ -41,7 +41,7 @@ DEFAULT_DIR = "~/.local/share/tele-cec/caras"
 DB_FILE = "caras.sqlite"
 CARRY_MIN_SIM = 0.85   # para pasar el nombre de una cara a la del mismo contenido en otro archivo (ver carry_names)
 PEOPLE_CACHE_FILE = "personas-guardadas.json"   # people() y portraits() de la última vez (ver FaceDB._disk_load)
-IGNORE = "(ignorar)"   # la persona de las caras que no son de nadie («No es nadie»: desconocidos)
+IGNORE = "(ignorar)"   # la persona de las caras que no son de nadie («Desconocido»)
 NOT_FACE = "(no es una cara)"   # la de los errores del detector («No es una cara»: una mancha, un cuadro…)
 SPECIAL = (IGNORE, NOT_FACE)    # las dos: no son personas (no se listan, no se sugieren ni enseñan a reconocer)
 TOP_K = 10             # el parecido con una persona: el promedio de sus caras más parecidas (estas)
@@ -49,7 +49,7 @@ MAX_PEOPLE = 10        # en un filtro, como mucho
 UNDO_MAX = 200
 BACKUPS_KEPT = 14      # respaldos diarios de los nombres que se guardan
 # Quién parece ser una cara sin nombre, según el parecido con la persona más parecida (medido con las caras ya
-# nombradas: 9 de cada 10 dan 0,62 o más; de las marcadas «nadie conocido», solo 1 de cada 7):
+# nombradas: 9 de cada 10 dan 0,62 o más; de las marcadas «desconocido», solo 1 de cada 7):
 SURE = 0.62            # desde acá: solo el nombre
 MAYBE = 0.52           # desde acá: «Fulano ?»
 FLOOR = 0.42           # desde acá: «Fulano ??»; menos, no se dice
@@ -432,7 +432,7 @@ class FaceDB:
                    alone: bool = False) -> set[str]:
         """Las fotos y videos (rutas reales) donde están TODAS esas personas: con el nombre puesto y, según match
         (ver MATCH_CUTS; uno para todas o uno por persona, en el orden de ids), también las caras sin nombre que se
-        les parecen. alone: y nadie más, ni siquiera una cara desconocida o «nadie conocido» (las «no es una cara» no
+        les parecen. alone: y nadie más, ni siquiera una cara desconocida o «desconocido» (las «no es una cara» no
         cuentan): cada cara (de todos los cuadros, en un video) tiene que ser de una de ellas (con el nombre puesto
         o, según su match, sin nombre y parecida)."""
         if not self.available() or not ids:
@@ -476,7 +476,7 @@ class FaceDB:
 
     def _files_with_others(self, c: sqlite3.Connection, ids: Any, ok_faces: set[int], among: set[str]) -> set[str]:
         """(files_with, con alone) De `among` (donde ya están todas), las que tienen alguna cara que no es de esas
-        personas: con otro nombre (o «nadie conocido»), o sin nombre y que no está en ok_faces. Las «no es una cara»
+        personas: con otro nombre (o «desconocido»), o sin nombre y que no está en ok_faces. Las «no es una cara»
         no cuentan. Se miran solo las caras de esas fotos (y de todos los cuadros de esos videos), no toda la base."""
         want = {int(p) for p in ids}
         want |= {p for (p,) in c.execute("SELECT id FROM personas WHERE nombre = ?", (NOT_FACE,))}
@@ -530,7 +530,7 @@ class FaceDB:
         return True
 
     def named_in(self, path: str) -> int:
-        """Cuántas caras de ese archivo tienen nombre (o son «nadie conocido» / «no es una cara»)."""
+        """Cuántas caras de ese archivo tienen nombre (o son «desconocido» / «no es una cara»)."""
         with self._lock:
             ids = self._rows_of(path)
             if not ids:

@@ -30,6 +30,11 @@ ORDER_FILE = "orden_grupos.npz"   # (lo arma facegroups.order)
 MAX_SUG_FILE = 40   # las caras de una foto o video a las que se les busca a quién se parecen (of_file)
 
 
+def _shown(name: str) -> str:
+    """Cómo se muestra un nombre: las dos marcas que no son personas, con el mismo texto que en las páginas."""
+    return {SPECIAL[0]: "Desconocido", SPECIAL[1]: "No es una cara"}.get(name, name)
+
+
 class FaceLabeler:
     def __init__(self, db: FaceDB):
         self.db = db
@@ -343,6 +348,11 @@ class FaceLabeler:
                             "cuadro": f["frame"], "sug": sug})
         return {"video": video, "caras": out}
 
+    def of_face(self, i: int) -> dict[str, Any]:
+        """Las caras de la foto (o video) donde está esa cara (ver of_file)."""
+        where = self.photo_of(i)
+        return self.of_file(where[1]) if where else {"error": "Esa cara ya no está"}
+
     def photo_of(self, i: int) -> tuple[str, str, tuple] | None:
         """(tipo, ruta, caja) de una cara (un cuadro de video: la ruta del video)."""
         with self.db._lock:
@@ -471,7 +481,7 @@ class FaceLabeler:
                     c.execute("DELETE FROM grupos WHERE cara = ?", (i,))
                 else:
                     c.execute("UPDATE caras SET persona = ? WHERE id = ?", (p, i))
-            return f"{len(allf) - len(out & set(allf))} caras → {name}"
+            return f"{len(allf) - len(out & set(allf))} caras → {_shown(name)}"
         if q == "nombrar_ids":  # solo las marcadas
             ids = [int(x) for x in d.get("ids") or []]
             if not name or not ids:
@@ -479,7 +489,7 @@ class FaceLabeler:
             self.db.push_undo(self.db.snapshot(ids))
             p = self._pid(name)
             c.executemany("UPDATE caras SET persona = ? WHERE id = ?", [(p, i) for i in ids])
-            return f"{len(ids)} caras → {name}"
+            return f"{len(ids)} caras → {_shown(name)}"
         if q == "soltar":  # sin nombre, pero conservan su grupo
             ids = [int(x) for x in d.get("ids") or []]
             self.db.push_undo(self.db.snapshot(ids))
@@ -503,14 +513,14 @@ class FaceLabeler:
             for i in ids:
                 c.execute("UPDATE caras SET persona = NULL WHERE id = ?", (i,))
                 c.execute("DELETE FROM grupos WHERE cara = ?", (i,))
-            return f"{len(ids)} caras quitadas"
+            return f"{len(ids)} caras sin nombre, fuera de su grupo"
         if q == "renombrar":  # si el nombre ya existe, las une
             if not name:
                 raise ValueError("falta el nombre")
             ids = [x[0] for x in c.execute("SELECT id FROM caras WHERE persona = ?", (int(d["p"]),))]
             self.db.push_undo(self.db.snapshot(ids))
             c.execute("UPDATE caras SET persona = ? WHERE persona = ?", (self._pid(name), int(d["p"])))
-            return f"Ahora es {name}"
+            return f"Ahora es {_shown(name)}"
         if q == "retrato":  # la cara que muestra a esa persona
             p, i = int(d["p"]), int(d["cara"])
             if not c.execute("SELECT 1 FROM caras WHERE id = ? AND persona = ?", (i, p)).fetchone():

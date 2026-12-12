@@ -5648,7 +5648,7 @@ echo '</mame>'
             await ctl.a_menu("ok")
             names_n = [it["name"] for it in ov.items]
             check(ctl._menu_mode == "facename" and names_n[0] == "Persona A" and "Otra persona…" in names_n
-                  and names_n.index("No es Persona B") < names_n.index("No es nadie conocido") < names_n.index("Sacar el nombre")
+                  and names_n.index("No es Persona B") < names_n.index("Desconocido") < names_n.index("Sacar el nombre")
                   < names_n.index("▶ Ver las fotos de Persona B") and ctl._menu_sel == 0 and ov.typing,
                   f"OK en una cara con nombre: primero cambiarlo (por si está mal); ver sus fotos, abajo: {names_n}")
             await ctl.a_menu("pick:7")  # «p»
@@ -5668,7 +5668,7 @@ echo '</mame>'
             await ctl.a_menu("ok")
             nf_at = next(i for i, it in enumerate(ov.items) if it.get("notface"))
             check(ov.items[nf_at]["name"] == "No es una cara" and any(it.get("ignore") for it in ov.items),
-                  f"«No es una cara», aparte de «No es nadie conocido»: {[it['name'] for it in ov.items]}")
+                  f"«No es una cara», aparte de «Desconocido»: {[it['name'] for it in ov.items]}")
             for _ in range(nf_at):
                 await ctl.a_menu("down")
             await ctl.a_menu("ok")
@@ -6005,6 +6005,10 @@ echo '</mame>'
         check(not da_["video"] and da_["caras"] and da_["caras"][0]["box"] == [10, 10, 60, 60]
               and "Persona A" in [x_["nombre"] for x_ in da_["caras"]] and all("sug" in x_ for x_ in da_["caras"]),
               f"«Caras de esta foto»: las caras de un archivo, con su recuadro y nombre: {da_}")
+        _s, body_, _c, _h = await fw.get("/api/caras/dearchivo", {"i": str(da_["caras"][0]["id"])})
+        check(json.loads(body_) == da_, "las mismas, pedidas por una de sus caras (desde el visor)")
+        st_, _b, _c, _h = await fw.get("/api/caras/dearchivo", {"i": "999999"})
+        check("error" in json.loads(_b), "una cara que ya no está: avisa")
         _s, body_, _c, _h = await fw.get("/api/caras/dearchivo", {"p": "/otro/lado.jpg"})
         check(json.loads(body_) == {"video": False, "caras": []}, "un archivo fuera de la base: sin caras")
         st_, body_, _c, _h = await fw.post({"que": "nombrar_ids", "ids": [free_[0]], "nombre": "Persona B"})
