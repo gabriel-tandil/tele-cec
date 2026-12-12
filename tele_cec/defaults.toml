@@ -193,6 +193,7 @@ STOP = "back"                 # ■ = salir del video (vuelve a la lista)
 
 [keys.player_menu]
 SUB_PICTURE = "subtitles"
+STOP = "back"                 # ■ = salir (también en la pantalla final, al terminar la película o la serie)
 F1_BLUE = "profiles"
 F2_RED = "audio"
 F4_YELLOW = "smart_skip"

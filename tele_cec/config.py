@@ -126,7 +126,10 @@ DEFAULT_SELECTORS: dict[str, Any] = {
         r"(next|siguiente|pr[oó]ximo)\s+episod"
     ),
     "next_episode": '[data-uia="control-next"], [data-uia="next-episode-seamless-button"]',
-    "player_back": '[data-uia="nfplayer-exit"], [data-uia="player-back-to-browse"], [data-uia="control-nav-back"], button[aria-label*="back to browse" i], button[aria-label*="volver" i]',
+    "player_back": '[data-uia="nfplayer-exit"], [data-uia="player-back-to-browse"], [data-uia="control-nav-back"], button[aria-label*="back to browse" i], button[aria-label*="volver" i], '
+                   '[data-uia*="back-to-browse"], button[aria-label*="regresar" i], [role="button"][aria-label*="regresar" i]',
+    # Pantalla final (terminó lo que se veía). Además se reconoce sola por el video achicado o terminado.
+    "postplay": '[data-uia*="postplay"], [data-uia*="post-play"], .postplay, [class*="PostPlay"], [class*="postplay"]',
     # Si alguno de estos está visible en el reproductor, las flechas navegan en vez de adelantar/volumen.
     "player_menu": (
         '[data-uia="selector-audio-subtitle"], [data-uia="episode-selector"], [data-uia*="episode-list"], '

@@ -226,6 +226,23 @@
       p.querySelector('[data-uia="nfplayer-exit"]').addEventListener('click', exit);
     }
     app.querySelector('.skip').addEventListener('click', (e) => { log('skip-intro' + (e.isTrusted ? ':trusted' : '')); e.target.remove(); });
+    if (params.has('fin')) {
+      // Pantalla final al terminar una serie (diseño de 2026): el video sigue corriendo achicado en un recuadro, al lado
+      // «Regresar a Explorar» y la recomendación con «Reproducir T1:E1». Sin ningún data-uia «postplay».
+      setTimeout(() => {
+        const v = app.querySelector('video');
+        for (const el of app.querySelectorAll('.skip, .ctrls, .controls, .topbar')) el.remove();
+        const pp = h(`<div style="position:fixed;inset:0;background:#7aa3d6">
+          <div style="position:absolute;left:3vw;top:3vh"><button aria-label="Regresar a Explorar">← Regresar a Explorar</button></div>
+          <div class="tile" style="position:absolute;left:5vw;top:15vh;width:28vw;height:30vh;background:#222"><button style="width:100%;height:100%">Ranma1/2</button></div>
+          <div style="position:absolute;left:55vw;top:70vh"><button>▶ Reproducir T1:E1</button> <button>▶ Reproducir tráiler</button></div></div>`);
+        app.appendChild(pp);
+        v.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:80%';
+        pp.querySelector('.tile').prepend(v);
+        for (const b of pp.querySelectorAll('button')) b.addEventListener('click', () => log('postplay:' + b.textContent.trim()));
+        pp.querySelector('[aria-label="Regresar a Explorar"]').addEventListener('click', exit);
+      }, 1200);
+    }
     return;
   }
 

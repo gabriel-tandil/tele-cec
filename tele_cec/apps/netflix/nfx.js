@@ -365,6 +365,12 @@
   }
 
   function initial(root, cands) {
+    // En la pantalla final, empezar por «Reproducir…» (no por el tráiler ni por «Regresar a Explorar»).
+    if (postplay()) {
+      const play = (cands || candidates(root)).find((e) => usable(e, { inView: true })
+        && /^(▶\s*)?(reproducir|play|ver|continuar|siguiente)\b/i.test(textOf(e)) && !/tr[aá]iler/i.test(textOf(e)));
+      if (play) return play;
+    }
     for (const sel of (C.initial || [])) {
       const el = $$(sel, root).find((e) => !matches(e, C.ignore) && usable(e, { inView: true }));
       if (el) return el;
@@ -580,6 +586,8 @@
       if (anyShown(C.player_menu)) return { key: 'Escape' };
       const b = $$(C.player_back).find((e) => e.isConnected);
       if (b) { try { b.click(); } catch (e) { /* nada */ } return { done: 'player_back' }; }
+      // En la pantalla final, history.back() puede volver a abrir lo que se terminó de ver: mejor al inicio.
+      if (postplay()) { location.href = '/browse'; return { done: 'browse' }; }
       if (history.length > 1) { history.back(); return { done: 'history' }; }
       location.href = '/browse';
       return { done: 'browse' };
@@ -608,13 +616,26 @@
     return list.filter((e) => !list.some((o) => o !== e && o.contains(e)));
   }
 
+  // Pantalla final (terminó la película o el último episodio): sigue en /watch, pero el video quedó chiquito en
+  // un recuadro (o terminó) y hay botones («Regresar a Explorar», «Reproducir T1:E1», otro título). No siempre trae
+  // un data-uia «postplay», así que se reconoce por el video.
+  function postplay() {
+    if (!inPlayer()) return false;
+    if (anyShown(C.postplay)) return true;
+    const v = document.querySelector('video');
+    if (!v) return false;
+    if (v.ended) return true;
+    const r = v.getBoundingClientRect();
+    return r.width > 20 && r.height > 20 && r.width < vw() * 0.6 && r.height < vh() * 0.6;
+  }
+
   function ctx() {
     const a = document.activeElement;
     let c;
     if (a && a !== document.body && matches(a, TEXT_SEL)) c = 'text';
     else if (inPlayer()) {
       if (S.navMode && S.navModePath === location.pathname) c = 'player_menu';
-      else { S.navMode = false; c = anyShown(C.player_menu) ? 'player_menu' : 'player'; }
+      else { S.navMode = false; c = (anyShown(C.player_menu) || postplay()) ? 'player_menu' : 'player'; }
       if (c === 'player' && S.cur) setCur(null);
     } else if (anyShown(C.profile_gate) || (profileLinks().length && !anyShown(C.row))) c = 'profiles';
     else c = 'browse';
