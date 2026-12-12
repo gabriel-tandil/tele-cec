@@ -920,9 +920,19 @@ async function photoSheet() {
 // Las fotos son el original (se precarga la siguiente y se cambia cuando llegó, sin quedar en blanco).
 // «Caras de esta foto» (el enlace chico al lado del nombre, en la presentación): la página de caras en modo foto
 // (/caras?foto=RUTA: todas las caras detectadas, recuadradas, para verlas y ponerles o cambiarles el nombre) encima de
-// la presentación, que queda donde estaba. Se cierra con ✕ o con el «atrás» del celular, como una hoja.
-function facesOverlay(path, onClose) {
+// la presentación. Se cierra con ✕ o con el «atrás» del celular, como una hoja. Sus botones Anterior y Siguiente piden
+// la otra foto a step(±1, ruta de la que se ve) → la ruta, o null si no hay (la página de caras usa secuenciaCaras).
+function facesOverlay(path, step, onClose) {
   buzz();
+  window.secuenciaCaras = {
+    hay: () => [true, true],
+    paso: async (n) => {
+      const p = open ? await step(n, path) : null;
+      if (!p || !open) return null;
+      path = p;
+      return "p=" + encodeURIComponent(p);
+    },
+  };
   const bg = el("div", "fx-over");
   const top = el("div", "fx-top");
   const x = el("button", "", "✕");
@@ -948,6 +958,7 @@ function facesOverlay(path, onClose) {
   x.addEventListener("click", () => { buzz(); close(); });
   document.body.appendChild(bg);
 }
+const FACES_TRIES = 100;   // «Caras de esta foto», Siguiente: cuántas fotos sin caras se saltean como mucho
 const VW_SYNC_S = 1.5;   // un video del espejo más corrido que esto respecto de la TV se acomoda
 function viewerPage(app, opts) {
   opts = opts || {};
@@ -1078,7 +1089,7 @@ function viewerPage(app, opts) {
           }
           video.addEventListener("loadedmetadata", () => {
             if (tvMode) follow(true);
-            else video.play().catch(() => { setMuted(true); video.play().catch(() => {}); });
+            else if (!hold) video.play().catch(() => { setMuted(true); video.play().catch(() => {}); });
           }, {once: true});
           video.addEventListener("error", () => {
             if (!alive() || shown !== key) return;
@@ -1160,17 +1171,44 @@ function viewerPage(app, opts) {
       let hold = false;
       function openFaces(path) {
         hold = true;
-        const v = !tvMode && video && !video.paused ? video : null;
-        if (v) v.pause();
-        facesOverlay(path, async () => {
-          hold = false;
-          if (v && video === v) v.play().catch(() => {});
+        const was = paused;   // (pausar el video de abajo no es una pausa de verdad)
+        if (!tvMode && video) video.pause();
+        facesOverlay(path, facesStep, async () => {
+          hold = false; window.secuenciaCaras = null;
           if (tvMode || !cur || !alive()) return;
+          paused = was; setPlayIcon();
+          if (!paused && video) video.play().catch(() => {});
+          else if (!paused) schedule(L.delay * 1000);
           const id = cur.id, d = await get("/api/fotos/datos?p=" + encodeURIComponent(id));
           if (!alive() || !cur || cur.id !== id || !d.ok) return;
           Object.assign(cur, d, {id, url: cur.url, pos: cur.pos});
           infoLines(cur);
         });
+      }
+
+      // Anterior y Siguiente en «Caras de esta foto»: en el celular, la próxima de la lista que tenga caras (y la
+      // presentación queda ahí); con la TV, pasa la TV y se ve la que quedó (si la TV ya había pasado sola, la de ahora).
+      async function facesStep(step, path) {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        if (tvMode) {
+          const was = cur && cur.raw;
+          if (step > 0 && was && was !== path) return was;
+          await go(step);
+          for (let i = 0; i < 16 && hold; i++) {
+            await wait(400);
+            const d = await get("/api/espejo");
+            if (d && d.raw && d.raw !== was) return d.raw;
+          }
+          return null;
+        }
+        for (let ix = L.ix + step, n = 0; ix >= 0 && n < FACES_TRIES && hold; ix += step, n++) {
+          while (L.loading && hold) await wait(100);
+          if (ix >= L.items.length && L.items.length < L.total) await loadMore();
+          if (ix >= L.items.length) return null;
+          const p = L.items[ix].path, d = await get("/api/fotos/datos?p=" + encodeURIComponent(p));
+          if (d && d.ok && d.faces > 0 && hold) { showAt(ix); return d.raw || p; }
+        }
+        return null;
       }
 
       // ---- fuente «phone»: la lista del filtro
