@@ -27,6 +27,7 @@ SURE, MARGIN, BATCH = 0.5, 0.1, 60   # «Por persona»: seguras, ventaja sobre l
 REVIEW_FILE = "revisar.json"
 PER_PERSON_FILE = "por_persona.npz"
 ORDER_FILE = "orden_grupos.npz"   # (lo arma facegroups.order)
+MAX_SUG_FILE = 40   # las caras de una foto o video a las que se les busca a quién se parecen (of_file)
 
 
 class FaceLabeler:
@@ -319,6 +320,28 @@ class FaceLabeler:
             sug = self.suggested(i, x[0], x[3]) if with_sug else None
         return {"rel": x[2].rsplit("__", 1)[0] if x[1] == "video" else x[2], "video": x[1] == "video", "quienes": who,
                 "nombre": x[3], "sug": sug}
+
+    def of_file(self, path: str) -> dict[str, Any]:
+        """Las caras de una foto (o de los cuadros de un video), para etiquetarlas desde la presentación del celular:
+        {"video", "caras": [{"id", "nombre", "box", "cuadro", "sug"}]}, de izquierda a derecha y por cuadro. box en
+        píxeles de /api/caras/foto/ID (la foto como la vio el indexador, o el cuadro del video); sug: [nombre,
+        parecido] de la persona más parecida (distinta de la que tiene), o None."""
+        faces = self.db.faces_of(path)
+        video = any(f["frame"] for f in faces)
+        out = []
+        with self.db._lock:
+            c = self._c()
+            for k, f in enumerate(faces):
+                sug = None
+                if k < MAX_SUG_FILE and f["name"] not in SPECIAL:
+                    arch = c.execute("SELECT archivo FROM caras WHERE id = ?", (f["id"],)).fetchone()
+                    try:
+                        sug = self.suggested(f["id"], arch[0], f["name"] or None) if arch else None
+                    except ImportError:
+                        sug = None
+                out.append({"id": f["id"], "nombre": f["name"] or None, "box": [round(v, 1) for v in f["box"]],
+                            "cuadro": f["frame"], "sug": sug})
+        return {"video": video, "caras": out}
 
     def photo_of(self, i: int) -> tuple[str, str, tuple] | None:
         """(tipo, ruta, caja) de una cara (un cuadro de video: la ruta del video)."""

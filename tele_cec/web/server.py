@@ -694,7 +694,7 @@ class WebRemote:
                                "dl_error": "" if size <= self.share_max else self._too_big(size),
                                "url": "/api/fotos/archivo?" + urllib.parse.urlencode({"p": str(path), "view": "1"}),
                                "dl": "/api/fotos/archivo?" + urllib.parse.urlencode({"p": str(path), "dl": "1"}),
-                               "fav": False}
+                               "fav": False, "raw": raw, "faces": 0}
         try:
             out["fav"] = bool(act.is_favorite(raw))
         except Exception:
@@ -704,6 +704,10 @@ class WebRemote:
             out["where"] = lines[0]
             out["pos"] = next((x for x in lines[2:] if x.startswith("Foto ")), "")
             out["people"] = act.people_line(raw).removeprefix("Personas: ")
+            try:
+                out["faces"] = len(act.faces.faces_of(raw)) if act.faces_on() else 0
+            except Exception:  # (la base ocupada o rota: sin el enlace)
+                log.debug("Celular: no pude contar las caras de %s", raw, exc_info=True)
             try:
                 parts = photodates.date_parts(raw, photodates.dates().date_of(raw))
                 if parts:

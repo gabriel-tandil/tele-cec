@@ -274,6 +274,15 @@
   body.viewing .ptitle, body.viewing .vw-over, body.viewing #rbtn { transition: opacity .35s; }
   body.viewing.vw-idle .ptitle, body.viewing.vw-idle .vw-over, body.viewing.vw-idle #rbtn { opacity: 0; pointer-events: none; }
   .vw-info .np-title { font-size: 17px; }
+  .vw-info .np-title .facelink { display: inline-block; margin-left: 10px; padding: 2px 0; font-size: 13px; text-decoration: underline; }
+  /* «Caras de esta foto»: la página de caras encima de la presentación */
+  .fx-over { position: fixed; inset: 0; z-index: 9; background: #0b0b0e; display: flex; flex-direction: column;
+    padding-top: env(safe-area-inset-top); }
+  .fx-top { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); }
+  .fx-top .fx-t { flex: 1; font-weight: 600; }
+  .fx-top button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,0.14);
+    color: var(--text); font-size: 18px; }
+  .fx-over iframe { flex: 1; width: 100%; border: 0; background: #0b0b0e; }
   .vw-info .ln { color: var(--muted); font-size: 14px; margin-top: 3px; }
   .vw-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px 0 4px; }
   .vw-bar button, .vw-bar a { min-width: 48px; height: 48px; padding: 0 12px; border-radius: 12px; display: grid;
@@ -909,6 +918,36 @@ async function photoSheet() {
 // - «phone» (solo en el celular, desde Buscar y filtrar): la lista del filtro en el orden de la TV, que pasa sola cada
 //   delay_s (los videos, enteros y con sonido); la TV no se toca. «Mandarla a la TV» abre ese filtro en la TV.
 // Las fotos son el original (se precarga la siguiente y se cambia cuando llegó, sin quedar en blanco).
+// «Caras de esta foto» (el enlace chico al lado del nombre, en la presentación): la página de caras en modo foto
+// (/caras?foto=RUTA: todas las caras detectadas, recuadradas, para verlas y ponerles o cambiarles el nombre) encima de
+// la presentación, que queda donde estaba. Se cierra con ✕ o con el «atrás» del celular, como una hoja.
+function facesOverlay(path, onClose) {
+  buzz();
+  const bg = el("div", "fx-over");
+  const top = el("div", "fx-top");
+  const x = el("button", "", "✕");
+  x.setAttribute("aria-label", "Cerrar"); x.title = "Volver a la foto";
+  top.append(el("div", "fx-t", "Caras de esta foto"), x);
+  const fr = el("iframe");
+  fr.title = "Caras de esta foto";
+  fr.src = "/caras?foto=" + encodeURIComponent(path);
+  bg.append(top, fr);
+  let open = true;
+  const remove = () => {
+    if (!open) return false;
+    open = false;
+    bg.remove();
+    sheets.splice(sheets.indexOf(close), 1);
+    if (onClose) onClose();
+    return true;
+  };
+  const close = () => remove() ? historyBack() : Promise.resolve();
+  close.remove = remove;
+  sheets.push(close);
+  history.pushState({sheet: true}, "");
+  x.addEventListener("click", () => { buzz(); close(); });
+  document.body.appendChild(bg);
+}
 const VW_SYNC_S = 1.5;   // un video del espejo más corrido que esto respecto de la TV se acomoda
 function viewerPage(app, opts) {
   opts = opts || {};
@@ -992,7 +1031,16 @@ function viewerPage(app, opts) {
         if (d.place) lines.push("📍 " + d.place);
         if (d.people) lines.push("👤 " + d.people);
         lines.push([d.where, d.pos].filter(Boolean).join(" · "));
-        info.replaceChildren(el("div", "np-title", d.name), ...lines.filter(Boolean).map((t) => el("div", "ln", t)));
+        const title = el("div", "np-title", d.name);
+        const path = d.raw || (!tvMode && d.id) || "";
+        if (d.faces > 0 && path) {   // las caras detectadas: verlas y ponerles o cambiarles el nombre
+          const a = el("a", "facelink", `Caras (${d.faces}) →`);
+          a.href = "/caras?foto=" + encodeURIComponent(path);
+          a.title = "Ver las caras de esta foto y ponerles o cambiarles el nombre";
+          a.addEventListener("click", (ev) => { ev.preventDefault(); openFaces(path); });
+          title.append(a);
+        }
+        info.replaceChildren(title, ...lines.filter(Boolean).map((t) => el("div", "ln", t)));
         bFav.replaceChildren(svg(d.fav ? "star" : "star-o"));
         bFav.classList.toggle("on", !!d.fav);
         bDl.href = d.dl; bDl.download = d.name;
@@ -1107,12 +1155,30 @@ function viewerPage(app, opts) {
         setTimeout(pollTv, 1000);
       }
 
+      // «Caras de esta foto»: mientras está abierta, la presentación del celular no pasa sola ni sigue el video; al
+      // volver, los nombres de la foto se leen de nuevo (pudieron cambiar).
+      let hold = false;
+      function openFaces(path) {
+        hold = true;
+        const v = !tvMode && video && !video.paused ? video : null;
+        if (v) v.pause();
+        facesOverlay(path, async () => {
+          hold = false;
+          if (v && video === v) v.play().catch(() => {});
+          if (tvMode || !cur || !alive()) return;
+          const id = cur.id, d = await get("/api/fotos/datos?p=" + encodeURIComponent(id));
+          if (!alive() || !cur || cur.id !== id || !d.ok) return;
+          Object.assign(cur, d, {id, url: cur.url, pos: cur.pos});
+          infoLines(cur);
+        });
+      }
+
       // ---- fuente «phone»: la lista del filtro
       const L = {items: [], total: 0, seed: 0, delay: 8, ix: 0, loading: false};
       let timer = 0;
       function schedule(ms) {
         clearTimeout(timer);
-        if (!paused) timer = setTimeout(() => { if (!alive()) return; if (zoom.s > 1) schedule(2000); else go(1); }, ms);
+        if (!paused) timer = setTimeout(() => { if (!alive()) return; if (zoom.s > 1 || hold) schedule(2000); else go(1); }, ms);
       }
       async function loadMore() {
         if (L.loading || (L.total && L.items.length >= L.total)) return;

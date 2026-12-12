@@ -6000,6 +6000,13 @@ echo '</mame>'
               f"las caras de una persona: de la más vieja a la más nueva, o al revés: {old_} {new_}")
         st_, body_, ct_, _h = await fw.get(f"/api/caras/cara/{free_[0]}", {})
         check(st_ == 200 and ct_ == "image/jpeg" and body_ == b"\xff\xd8", "el recorte de una cara")
+        _s, body_, _c, _h = await fw.get("/api/caras/dearchivo", {"p": str(pf_root / "2018" / "playa.jpg")})
+        da_ = json.loads(body_)
+        check(not da_["video"] and da_["caras"] and da_["caras"][0]["box"] == [10, 10, 60, 60]
+              and "Persona A" in [x_["nombre"] for x_ in da_["caras"]] and all("sug" in x_ for x_ in da_["caras"]),
+              f"«Caras de esta foto»: las caras de un archivo, con su recuadro y nombre: {da_}")
+        _s, body_, _c, _h = await fw.get("/api/caras/dearchivo", {"p": "/otro/lado.jpg"})
+        check(json.loads(body_) == {"video": False, "caras": []}, "un archivo fuera de la base: sin caras")
         st_, body_, _c, _h = await fw.post({"que": "nombrar_ids", "ids": [free_[0]], "nombre": "Persona B"})
         st2_, body2_, _c, _h = await fw.post({"que": "deshacer"})
         check(st_ == 200 and json.loads(body_)["ok"] == "1 caras → Persona B" and json.loads(body2_)["ok"] == "Deshecho",

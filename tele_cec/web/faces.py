@@ -8,6 +8,7 @@ GET /api/caras/persona?p=&caras= las caras de una persona
 GET /api/caras/juntas?p=1,2      archivos donde están todas (una cara de cada una)
 GET /api/caras/candidatos?ids=|g=   personas de más a menos parecidas
 GET /api/caras/info?i=&sug=1     el archivo de una cara, quiénes más están, a quién se parece
+GET /api/caras/dearchivo?p=      las caras de una foto o video (desde la presentación del celular: /caras?foto=)
 GET /api/caras/porpersona[?p=&tipo=]   «Por persona»
 GET /api/caras/revisar           los casos para revisar
 GET /api/caras/cara/ID           el recorte (JPEG)
@@ -107,6 +108,8 @@ class FacesWeb:
                 return _json(await run(lab.candidates, ids, _int(q.get("g"))))
             if what == "info":
                 return _json(await run(lab.info, _int(q.get("i")), bool(q.get("sug"))))
+            if what == "dearchivo":
+                return _json(await run(lab.of_file, q.get("p", "")))
             if what == "porpersona":
                 p = _int(q["p"]) if q.get("p") else None
                 return _json(await run(lab.per_person_page, p, q.get("tipo", "seguras")))

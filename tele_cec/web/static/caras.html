@@ -10,6 +10,12 @@ button{touch-action:manipulation}button:disabled{opacity:.4;cursor:default}.f im
 .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}.f img{width:100%;height:auto;aspect-ratio:1}.f .j{display:flex;gap:2px}.f .j img{min-width:0;flex:1}.g{padding:.5em}.g>input{width:100%;box-sizing:border-box;margin:.4em 0}.g>button{margin:.15em 0}
 #vb{display:block;padding:.4em .5em calc(.5em + env(safe-area-inset-bottom))}#vt{display:block;margin-bottom:.4em;line-height:1.25}#vn,#vw,#vz{margin-top:.4em;gap:.4em}#vb button{padding:.6em .3em}
 #vn{flex-wrap:wrap}#vg{flex:1 0 100%}#vo{flex:1;min-width:0}#vn #vp{padding-inline:1em}#vz button{flex:1 1 auto;white-space:nowrap;font-size:.9em}#vw button{flex:1}#vx{font-size:1.2em}}
+.fv{margin:.6em 0}.fa{position:relative;display:inline-block;max-width:100%;line-height:0}.fa img{display:block;max-width:100%;max-height:70vh}
+.cj{position:absolute;box-sizing:border-box;border:2px solid #fc3;border-radius:3px;cursor:pointer}.cj span{position:absolute;left:-2px;bottom:100%;background:#fc3;color:#111;font:bold 12px/1.5 system-ui,sans-serif;padding:0 .4em;border-radius:3px 3px 3px 0}
+.cj.cn{border-color:#6d6}.cj.cn span{background:#6d6}.cj.es{border-color:#999}.cj.es span{background:#999}.cj.x{box-shadow:0 0 0 3px #8cf}
+.nro{display:inline-block;min-width:1.4em;text-align:center;margin-right:.4em;border-radius:4px;color:#111;font-weight:bold;background:#fc3}.nro.cn{background:#6d6}.nro.es{background:#999}
+.fc.vista{outline:2px solid #8cf}.fcab{display:flex;gap:.7em;align-items:center}.fcab img{width:72px;height:72px;border-radius:5px;cursor:pointer;flex:none}.fcab img.x{outline:4px solid #fc3}.fc .ac input{flex:1 1 9em;min-width:0}.lote .ac input{flex:1 1 9em;min-width:0}
+body.solo header>:not(#un):not(#m),body.solo .mov{display:none!important}body.solo header{display:flex;gap:.6em;align-items:center}body.solo #m{margin:0;flex:1}
 @media(max-width:700px) and (max-height:460px){#vw,#vz{display:none}}
 </style>
 <header><a id=vol href="/" title="Volver al control de la tele" aria-label="Volver">←</a> <button id=tg>Grupos</button> <button id=tq>Por persona</button> <button id=tp>Personas</button> <button id=tr>Revisar</button> <button id=un title=Deshacer aria-label=Deshacer><span class=et>Deshacer</span><span class=mo>↶</span></button>
@@ -159,24 +165,74 @@ async function tanda(){vista="q";hist();const d=await get(`/api/caras/porpersona
  if(!ids.length){c.replaceChildren(barra,E("p",{textContent:"No quedan en esta lista. Recalcular puede traer más."}),E("button",{textContent:"Recalcular",onclick:e=>calcula(e.target)}));return}
  const t=tira(ids,marc,()=>ids.length?pinta():tanda(),null,()=>{},i=>{const x=inf.get(i);return x[4]?`${x[1]} · ya hay otra en la foto`:pq.tipo=="dudosas"&&x[2]?`${x[1]} · ${x[2]} ${x[3]}`:""+x[1]})
  c.replaceChildren(barra,E("div",{className:"ac"},conf()),E("small",{textContent:`Marcá las que NO son ${d.nombre}; las demás se confirman. Solo cuentan las ${ids.length} que se ven.`}),t,E("div",{className:"ac"},conf()));pinta()}
+// «Caras de esta foto» (/caras?foto=RUTA, desde la presentación del celular): la foto (o cada cuadro del video) con todas
+// las caras detectadas recuadradas y numeradas, y una ficha por cara para ponerle, cambiarle o sacarle el nombre.
+// Tocar un recuadro lleva a su ficha; tocar la carita la marca, para nombrar varias juntas.
+const ARCH=new URLSearchParams(location.search).get("foto"),fotoImgs=new Map(),fotoMarc=new Set()
+const estado=x=>x.nombre==null?"sn":ESP.includes(x.nombre)?"es":"cn"
+const txtNombre=n=>n==null?"Sin nombre":n=="(ignorar)"?"Desconocido":n=="(no es una cara)"?"No es una cara":n
+async function foto(){vista="a";hist()
+ const c=$("c"),y=scrollY;if(!c.querySelector(".fa"))c.replaceChildren(E("p",{className:"carga",textContent:"Cargando las caras…"}))
+ const d=await get("/api/caras/dearchivo?p="+encodeURIComponent(ARCH||""))
+ if(!d.caras.length){c.replaceChildren(E("p",{textContent:"En esta foto no se encontraron caras (o todavía no se buscaron)."}));return}
+ const ids=d.caras.map(x=>x.id),num=new Map(ids.map((i,k)=>[i,k+1])),fichas=new Map(),cajas=new Map(),marc=fotoMarc
+ for(const i of [...marc])if(!num.has(i))marc.delete(i)
+ const ve=i=>{const f=fichas.get(i);if(!f)return;f.scrollIntoView({block:"center",behavior:"smooth"});f.classList.add("vista");setTimeout(()=>f.classList.remove("vista"),1500)}
+ // la foto (o cada cuadro) con los recuadros: se arma una vez y queda (después de cada cambio solo se repintan)
+ const figs=[...new Set(d.caras.map(x=>x.cuadro))].map((q,k)=>{const cs=d.caras.filter(x=>x.cuadro==q),key=q||"foto"
+  let m=fotoImgs.get(key);if(!m){m=E("img",{src:`/api/caras/foto/${cs[0].id}?rec=0`,alt:""});fotoImgs.set(key,m)}
+  const w=E("div",{className:"fa"},m)
+  const pon=()=>{const W=m.naturalWidth,H=m.naturalHeight;if(!W)return
+   for(const x of cs){const [x1,y1,x2,y2]=x.box,b=E("div",{className:"cj "+estado(x)+(marc.has(x.id)?" x":""),title:txtNombre(x.nombre),onclick:()=>ve(x.id)},E("span",{textContent:num.get(x.id)}))
+    Object.assign(b.style,{left:x1/W*100+"%",top:y1/H*100+"%",width:(x2-x1)/W*100+"%",height:(y2-y1)/H*100+"%"});cajas.set(x.id,b);w.append(b)}}
+  if(m.complete&&m.naturalWidth)pon();else m.onload=pon
+  m.onerror=()=>w.replaceChildren(E("p",{textContent:"No se pudo abrir la foto"}))
+  return E("figure",{className:"fv"},...(d.video?[E("figcaption",{textContent:`Cuadro ${k+1} del video`})]:[]),w)})
+ // marcar caritas para nombrar varias juntas
+ const bi=E("input",{placeholder:"¿Quién es?"}),bn=E("b"),lote=E("div",{className:"g lote"})
+ const pintaM=()=>{lote.hidden=!marc.size;bn.textContent=`${marc.size} marcada${marc.size>1?"s":""}: `
+  for(const i of ids){const v=marc.has(i);cajas.get(i)?.classList.toggle("x",v);fichas.get(i)?.querySelector(".fcab img").classList.toggle("x",v)}}
+ const ponLote=async v=>{v=(v||"").trim();if(!v){$("m").textContent="Falta el nombre";return}if(await post({que:"nombrar_ids",ids:[...marc],nombre:v})){marc.clear();bi.value="";foto()}}
+ conLista(bi,()=>({ids:marc}),ponLote);bi.onkeydown=e=>{if(e.key=="Enter")ponLote(bi.value)}
+ lote.append(bn,E("div",{className:"ac"},bi,E("button",{className:"si",textContent:"Poner a las marcadas",onclick:()=>ponLote(bi.value)}),E("button",{textContent:"Desmarcar",onclick:()=>{marc.clear();pintaM()}})))
+ const ficha=x=>{const i=x.id,n=x.nombre,real=n!=null&&!ESP.includes(n),inp=E("input",{placeholder:real?"Otro nombre":"¿Quién es?"})
+  const hacer=async q=>{if(await post(q))foto()}
+  const poner=v=>{v=(v||"").trim();if(!v){$("m").textContent="Falta el nombre";return}hacer({que:"nombrar_ids",ids:[i],nombre:v})}
+  conLista(inp,()=>({ids:[i]}),poner);inp.onkeydown=e=>{if(e.key=="Enter")poner(inp.value)}
+  const bt=(t,q,tit="",cls="")=>E("button",{textContent:t,title:tit,className:cls,onclick:()=>hacer(q)})
+  const cara=E("img",{src:"/api/caras/cara/"+i,title:"Tocar: marcar (para nombrar varias juntas)",onclick:()=>{marc.has(i)?marc.delete(i):marc.add(i);pintaM()}})
+  const f=E("div",{className:"g fc"},E("div",{className:"fcab"},cara,E("div",{},E("span",{className:"nro "+estado(x),textContent:num.get(i)}),E("b",{textContent:txtNombre(n)}),
+    ...(x.sug?[E("small",{textContent:` · se parece a ${x.sug[0]} (${x.sug[1]})`})]:[]))),
+   E("div",{className:"ac"},...(x.sug?[bt(`Es ${x.sug[0]}`,{que:"nombrar_ids",ids:[i],nombre:x.sug[0]},"Aceptar la sugerencia","si")]:[]),inp,E("button",{textContent:"Poner",onclick:()=>poner(inp.value)})),
+   E("div",{className:"ac"},...(real?[bt("No es "+n,{que:"noes",i},"El nombre está mal: lo saca y no lo vuelve a proponer para esta cara")]:[]),
+    ...(n!=null?[bt("Sacar el nombre",{que:"soltar",ids:[i]},"Queda sin nombre")]:[]),
+    ...(n!="(ignorar)"?[bt("Desconocido",{que:"nombrar_ids",ids:[i],nombre:"(ignorar)"},"Es una cara, de alguien que no conocés")]:[]),
+    ...(n!="(no es una cara)"?[bt("No es una cara",{que:"nombrar_ids",ids:[i],nombre:"(no es una cara)"},"Un error del detector")]:[])))
+  fichas.set(i,f);return f}
+ const sin=d.caras.filter(x=>x.nombre==null).length
+ c.replaceChildren(E("p",{className:"fres"},`${d.caras.length} cara${d.caras.length>1?"s":""} ${d.video?"en el video":"en la foto"}`+(sin?` · ${sin} sin nombre`:"")+" ",
+   E("button",{textContent:"Marcar todas",onclick:()=>{ids.forEach(i=>marc.add(i));pintaM()}})),
+  ...figs,E("p",{className:"esp"},E("span",{className:"nro cn",textContent:"1"})," con nombre ",E("span",{className:"nro sn",textContent:"2"})," sin nombre ",E("span",{className:"nro es",textContent:"3"})," desconocido o no es una cara · Tocar un recuadro: ir a su cara"),
+  lote,...d.caras.map(ficha))
+ pintaM();scrollTo(0,y)}
 $("tq").onclick=porPersona
 $("tr").onclick=revisar
-const otra=()=>vista=="q"?(pq?tanda():porPersona()):vista=="r"?revisar():vista=="g"?grupos():per?persona(per):personas()
+const otra=()=>vista=="a"?foto():vista=="q"?(pq?tanda():porPersona()):vista=="r"?revisar():vista=="g"?grupos():per?persona(per):personas()
 $("modo").onchange=$("pa").onchange=()=>{desde=0;grupos()};$("re").onclick=()=>{desde=0;reord=1;grupos()};$("oc").onchange=()=>{try{localStorage.setItem("caras.orden",$("oc").value)}catch(e){}otra()};try{const o=localStorage.getItem("caras.orden");if(o&&[...$("oc").options].some(x=>x.value==o))$("oc").value=o}catch(e){}
 // El «atrás» del celular (o del navegador): vuelve a la pantalla anterior de esta página (y cierra la foto abierta),
 // en vez de salir. Cada pantalla distinta (Grupos y su página, Personas, una persona, Por persona y su tanda, Revisar)
 // queda en el historial; volver a cargar la misma (después de nombrar, deshacer…) no agrega otro paso.
 let pasos=[],cur=-1,volviendo=false
-function claveHist(){return [vista,vista=="p"&&per?per[0]:"",vista=="q"&&pq?pq.p+"/"+pq.tipo:"",vista=="g"?desde:""].join("|")}
+function claveHist(){return [vista,vista=="p"&&per?per[0]:"",vista=="q"&&pq?pq.p+"/"+pq.tipo:"",vista=="g"?desde:"",vista=="a"?ARCH:""].join("|")}
 function hist(){const k=claveHist(),st={k,vista,per,pq,desde};if(volviendo||(cur>=0&&pasos[cur].k==k)){if(cur>=0)pasos[cur]=st;return}
  pasos.length=cur+1;pasos.push(st);cur=pasos.length-1;if(cur==0)history.replaceState({n:0},"");else history.pushState({n:cur},"")}
 function fotoHist(){history.pushState({n:cur,foto:1},"")}
 function cerrarV(){if(history.state&&history.state.foto)history.back();else if(V)cerrar()}
 addEventListener("popstate",e=>{const s=e.state||{n:0};if(V){cerrar();if(s.n==cur)return}if(s.foto)return
  const p=pasos[s.n];if(!p||s.n==cur)return;cur=s.n;volviendo=true;vista=p.vista;per=p.per;pq=p.pq;desde=p.desde
- try{(vista=="g"?grupos:vista=="r"?revisar:vista=="q"?(pq?tanda:porPersona):per?()=>persona(per):personas)()}finally{volviendo=false}})
+ try{(vista=="a"?foto:vista=="g"?grupos:vista=="r"?revisar:vista=="q"?(pq?tanda:porPersona):per?()=>persona(per):personas)()}finally{volviendo=false}})
 $("tg").onclick=grupos;$("tp").onclick=personas;$("un").onclick=async()=>{await post({que:"deshacer"});otra()}
-grupos()
+if(ARCH){document.body.classList.add("solo");document.title="Caras de esta foto";foto()}else grupos()
 // avisa si la página cambió en el servidor mientras estaba abierta
 let version=null;const mirar=async()=>{try{const r=await fetch("/caras");if(!r.ok)return;const t=await r.text();if(version===null)version=t;else if(t!=version)$("nv").hidden=false}catch(e){}}
 mirar();setInterval(mirar,60000);addEventListener("focus",mirar)
