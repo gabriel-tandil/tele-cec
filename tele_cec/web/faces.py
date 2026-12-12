@@ -33,9 +33,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("web")
 Reply = tuple[int, bytes, str, dict[str, str]]
-# Las caritas, en el navegador: son muchas y casi nunca cambian. Hasta 30 días se muestra la guardada al instante y, con
-# más de un día, se renueva por detrás (el número de una cara borrada puede pasar a otra: no conviene fijarlas del todo).
-CROP_CACHE = f"private, max-age=86400, stale-while-revalidate={30 * 86400}"
+# Las caritas, en el navegador: son muchas y casi nunca cambian. Durante 30 días se usa la guardada sin preguntar; después
+# (hasta un año) se muestra igual al instante y se renueva por detrás. No para siempre: el número de una cara borrada
+# puede pasar a otra.
+CROP_CACHE = f"private, max-age={30 * 86400}, stale-while-revalidate={365 * 86400}"
 PHOTO_CACHE = 6   # fotos ya armadas (pasar con ← → y volver no las vuelve a leer)
 
 
