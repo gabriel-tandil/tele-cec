@@ -1355,7 +1355,9 @@ def _static(name: str, no_cache: bool = False) -> tuple[int, bytes, str, dict[st
         or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     if ctype.startswith("text/") or ctype.endswith(("+json", "+xml")):
         ctype += "; charset=utf-8"
-    return 200, data, ctype, {"Cache-Control": "no-cache" if no_cache else "max-age=86400"}
+    # no-store y no no-cache: al volver atrás o recuperar una pestaña, el navegador muestra su copia sin preguntar, y una
+    # página vieja no se da cuenta de que lo es (toma como suya la primera versión que le informan)
+    return 200, data, ctype, {"Cache-Control": "no-store" if no_cache else "max-age=86400"}
 
 
 async def _read_request(reader: asyncio.StreamReader):
