@@ -1,4 +1,4 @@
-<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><title>Caras</title><link rel=icon href=/favicon.ico>
+<!doctype html><html lang=es><meta charset=utf-8><meta name=version content="@VERSION@"><meta name=viewport content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><title>Caras</title><link rel=icon href=/favicon.ico>
 <style>.esp{margin:.5em 0;font-size:.85em;opacity:.75}body{font:16px system-ui,sans-serif;background:#0b0b0e;color:#ddd;margin:0 1em 4em}header{position:sticky;top:0;background:#0b0b0e;padding:.6em 0;border-bottom:1px solid #444;z-index:1}
 button,input,select{font:inherit;padding:.35em .7em;border-radius:6px;border:1px solid #555;background:#333;color:#eee}button{cursor:pointer}button.si{background:#2d5f3a}
 .g{background:#272727;border-radius:8px;padding:.7em;margin:.8em 0}.f{display:flex;flex-wrap:wrap;gap:4px;margin-top:.6em}.f img{width:110px;height:110px;border-radius:5px;cursor:pointer}.f img.x{opacity:.55;outline:4px solid #fc3}
@@ -284,7 +284,7 @@ addEventListener("popstate",e=>{const s=e.state||{n:0};if(FX)return cerroCaras()
  try{(vista=="a"?foto:vista=="g"?grupos:vista=="r"?revisar:vista=="q"?(pq?tanda:porPersona):per?()=>persona(per):personas)()}finally{volviendo=false}})
 $("tg").onclick=grupos;$("tp").onclick=personas;$("un").onclick=async()=>{await post({que:"deshacer"});otra()}
 if(ARCH){document.body.classList.add("solo");if(SEC)document.body.classList.add("sec");document.title="Caras de esta foto";foto()}else grupos()
-// avisa si la página cambió en el servidor mientras estaba abierta
-let version=null;const mirar=async()=>{try{const r=await fetch("/caras");if(!r.ok)return;const t=await r.text();if(version===null)version=t;else if(t!=version)$("nv").hidden=false}catch(e){}}
-mirar();setInterval(mirar,60000);addEventListener("focus",mirar)
+// avisa si la página cambió en el servidor mientras estaba abierta; si ya era vieja al abrirla (una copia guardada), la recarga
+const mia=document.querySelector("meta[name=version]").content;const mirar=async alAbrir=>{try{const r=await fetch("/caras",{cache:"no-cache"});if(!r.ok)return;const v=(/<meta name=version content="([^"]*)"/.exec(await r.text())||[])[1];if(v&&v!=mia){if(alAbrir===true)location.reload();else $("nv").hidden=false}}catch(e){}}
+mirar(true);setInterval(mirar,60000);addEventListener("focus",mirar)
 </script></html>

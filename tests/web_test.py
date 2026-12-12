@@ -582,6 +582,13 @@ async def main() -> int:
         st, h, body = await http(port, "GET", "/")
         check(st == 200 and h["Content-Type"].startswith("text/html") and b"Tele-CEC" in body,
               "/ devuelve la página")
+        for pg_, f_ in (("/", "index.html"), ("/caras", "caras.html")):   # guardada en el navegador, con su versión
+            st, h, body = await http(port, "GET", pg_)
+            st2, h2, body2 = await http(port, "GET", pg_, headers={"If-None-Match": h["ETag"]})
+            st3, _, body3 = await http(port, "GET", pg_, headers={"If-None-Match": '"vieja"'})
+            check(st == 200 and h["Cache-Control"] == "no-cache" and server.PAGES[f_].encode() in body
+                  and b"@VERSION@" not in body and (st2, body2) == (304, b"") and "Content-Length" not in h2
+                  and st3 == 200 and body3 == body, f"{pg_}: si no cambió no se vuelve a mandar, y lleva su versión: {h2}")
         st, h, body = await http(port, "GET", "/manifest.webmanifest")
         check(st == 200 and json.loads(body)["display"] == "standalone", "manifiesto para la pantalla de inicio")
         icons = json.loads(body)["icons"]
@@ -609,7 +616,7 @@ async def main() -> int:
               and s["volume"] == {"level": 35, "muted": False},
               f"estado: app en pantalla, lo que suena (con su app y tapa) y volumen: {s['app']} {s['now']}")
         from tele_cec.web import server as server_mod
-        check(s.get("ui") and s["ui"] == server_mod._ui_version(),
+        check(s.get("ui") and s["ui"] == server_mod._page_version("index.html"),
               f"y la versión de la página (si cambia, la página abierta en el celular se recarga sola): {s.get('ui')}")
         check(s.get("remote") is True, f"con Tidal en la TV, la página abre sola el control remoto: {s.get('remote')}")
         check(server.WebRemote(ctl, {"remote_apps": ["videos"]}).remote_apps == {"videos"},

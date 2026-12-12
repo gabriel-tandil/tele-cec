@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="version" content="@VERSION@">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b0b0e">
 <meta name="color-scheme" content="dark">
@@ -2976,7 +2977,8 @@ async function poll() {
 // Se instaló otra versión en la Pi: la página abierta se recarga sola (si no se está escribiendo algo).
 function checkVersion(ui) {
   if (!ui) return;
-  if (!checkVersion.seen) { checkVersion.seen = ui; return; }
+  // la suya, escrita en la página: una copia guardada (al volver atrás, o una pestaña recuperada) también nota que es vieja
+  if (!checkVersion.seen) checkVersion.seen = document.querySelector("meta[name=version]").content;
   if (ui === checkVersion.seen) return;
   const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
   // con la pantalla apagada no: se cortarían los controles de la pantalla bloqueada (se recarga al volver)

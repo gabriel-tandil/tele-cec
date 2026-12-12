@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("web")
 Reply = tuple[int, bytes, str, dict[str, str]]
+# Las caritas, en el navegador: son muchas y casi nunca cambian. Hasta 30 días se muestra la guardada al instante y, con
+# más de un día, se renueva por detrás (el número de una cara borrada puede pasar a otra: no conviene fijarlas del todo).
+CROP_CACHE = f"private, max-age=86400, stale-while-revalidate={30 * 86400}"
 PHOTO_CACHE = 6   # fotos ya armadas (pasar con ← → y volver no las vuelve a leer)
 
 
@@ -80,12 +83,12 @@ class FacesWeb:
                 data = await asyncio.to_thread(lab.db.crop, _int(what[5:]))
                 if not data:
                     return 404, b"", "text/plain", {}
-                return 200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"}
+                return 200, data, "image/jpeg", {"Cache-Control": CROP_CACHE}
             if what.startswith("foto/"):
                 data = await self._photo(lab, _int(what[5:]), q.get("rec") != "0")
                 if not data:
                     return 404, b"", "text/plain", {}
-                return 200, data, "image/jpeg", {"Cache-Control": "no-store"}
+                return 200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"}
             faces_mode = q.get("caras") if q.get("caras") in ("sim", "nueva") else "fecha"
             run = asyncio.to_thread
             if what == "grupos":

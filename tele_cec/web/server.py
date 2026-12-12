@@ -59,15 +59,17 @@ STATIC_FILES = {"manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.pn
 STATIC = Path(__file__).with_name("static")
 
 
-def _ui_version() -> str:
-    """Un resumen de la página del celular: si cambia (se instaló otra versión), la página abierta se recarga sola."""
+def _page_version(name: str) -> str:
+    """Un resumen de una página del celular: si cambia (se instaló otra versión), la que está abierta se recarga."""
     try:
-        return hashlib.sha1((STATIC / "index.html").read_bytes()).hexdigest()[:10]
+        return hashlib.sha1((STATIC / name).read_bytes()).hexdigest()[:10]
     except OSError:
         return ""
 
 
-UI_VERSION = _ui_version()
+PAGES = {n: _page_version(n) for n in ("index.html", "caras.html")}
+UI_VERSION = PAGES["index.html"]
+VERSION_MARK = b"@VERSION@"   # (en las páginas: ahí va su versión, para que una copia guardada sepa que es vieja)
 ICONS = Path(__file__).resolve().parent.parent / "ui" / "icons"
 REMOTE_APPS = ("netflix", "youtube", "tidal", "navegador", "android")
 TEXT_APPS = {"youtube", "tidal", "android"}  # (el Navegador escribe por su script, no con wtype)
@@ -335,9 +337,9 @@ class WebRemote:
             if path.startswith("/api/caras/"):  # el etiquetado de caras (web/faces.py)
                 return await self.faces.get(path, query)
             if path in ("/", "/index.html"):
-                return _static("index.html", no_cache=True)
+                return _page("index.html", headers)
             if path == "/caras":
-                return _static("caras.html", no_cache=True)
+                return _page("caras.html", headers)
             if path.startswith("/icons/tema/"):  # los del tema del sistema (carpeta, play…), como en la TV
                 return _theme_icon(path[len("/icons/tema/"):])
             if path.startswith("/icons/"):
@@ -1345,7 +1347,21 @@ def _json(obj: Any, status: int = 200) -> tuple[int, bytes, str, dict[str, str]]
         {"Cache-Control": "no-store"}
 
 
-def _static(name: str, no_cache: bool = False) -> tuple[int, bytes, str, dict[str, str]]:
+def _page(name: str, headers: dict[str, str]) -> tuple[int, bytes, str, dict[str, str]]:
+    """Una página, con su versión adentro. El navegador la guarda y pregunta si cambió (no-cache + ETag): si no, 304
+    sin volver a mandarla. Al volver atrás o recuperar una pestaña muestra la guardada sin preguntar: si es vieja, la
+    misma página lo nota por su versión y se recarga."""
+    try:
+        data = (STATIC / name).read_bytes().replace(VERSION_MARK, PAGES[name].encode())
+    except OSError:
+        return 404, b"", "text/plain", {}
+    tag = f'"{hashlib.sha1(data).hexdigest()[:16]}"'
+    extra = {"Cache-Control": "no-cache", "ETag": tag}
+    same = tag in [t.strip().removeprefix("W/") for t in headers.get("if-none-match", "").split(",")]
+    return (304 if same else 200), (b"" if same else data), "text/html; charset=utf-8", extra
+
+
+def _static(name: str) -> tuple[int, bytes, str, dict[str, str]]:
     path = STATIC / name
     try:
         data = path.read_bytes()
@@ -1355,9 +1371,7 @@ def _static(name: str, no_cache: bool = False) -> tuple[int, bytes, str, dict[st
         or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     if ctype.startswith("text/") or ctype.endswith(("+json", "+xml")):
         ctype += "; charset=utf-8"
-    # no-store y no no-cache: al volver atrás o recuperar una pestaña, el navegador muestra su copia sin preguntar, y una
-    # página vieja no se da cuenta de que lo es (toma como suya la primera versión que le informan)
-    return 200, data, ctype, {"Cache-Control": "no-store" if no_cache else "max-age=86400"}
+    return 200, data, ctype, {"Cache-Control": "max-age=86400"}
 
 
 async def _read_request(reader: asyncio.StreamReader):
@@ -1393,11 +1407,11 @@ async def _respond(writer: asyncio.StreamWriter, status: int, body: bytes, ctype
 
 
 def _head(status: int, length: int, ctype: str, extra: dict[str, str] | None) -> bytes:
-    reason = {200: "OK", 206: "Partial Content", 400: "Bad Request", 403: "Forbidden", 404: "Not Found",
+    reason = {200: "OK", 206: "Partial Content", 304: "Not Modified", 400: "Bad Request", 403: "Forbidden", 404: "Not Found",
               405: "Method Not Allowed", 413: "Content Too Large", 416: "Range Not Satisfiable",
               500: "Internal Server Error"}.get(status, "OK")
-    head = [f"HTTP/1.1 {status} {reason}", f"Content-Type: {ctype}", f"Content-Length: {length}",
-            "Connection: close", "X-Content-Type-Options: nosniff", "Referrer-Policy: no-referrer"]
+    head = [f"HTTP/1.1 {status} {reason}", f"Content-Type: {ctype}",
+            *([] if status == 304 else [f"Content-Length: {length}"]), "Connection: close", "X-Content-Type-Options: nosniff", "Referrer-Policy: no-referrer"]
     head += [f"{k}: {v}" for k, v in (extra or {}).items()]
     return ("\r\n".join(head) + "\r\n\r\n").encode("latin-1")
 

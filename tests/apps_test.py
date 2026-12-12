@@ -6000,6 +6000,8 @@ echo '</mame>'
               f"las caras de una persona: de la más vieja a la más nueva, o al revés: {old_} {new_}")
         st_, body_, ct_, _h = await fw.get(f"/api/caras/cara/{free_[0]}", {})
         check(st_ == 200 and ct_ == "image/jpeg" and body_ == b"\xff\xd8", "el recorte de una cara")
+        check("max-age=86400" in _h["Cache-Control"] and "stale-while-revalidate" in _h["Cache-Control"],
+              f"el navegador guarda los recortes: {_h}")
         _s, body_, _c, _h = await fw.get("/api/caras/dearchivo", {"p": str(pf_root / "2018" / "playa.jpg")})
         da_ = json.loads(body_)
         check(not da_["video"] and da_["caras"] and da_["caras"][0]["box"] == [10, 10, 60, 60]
