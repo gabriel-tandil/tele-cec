@@ -21,7 +21,7 @@ header>#fa,header>#fs{display:none}body.solo.sec header>#fa,body.solo.sec header
 body.solo header>:not(#un):not(#m):not(#fa):not(#fs),body.solo .mov{display:none!important}body.solo header{display:flex;gap:.6em;align-items:center}body.solo #m{margin:0;flex:1}
 @media(max-width:700px) and (max-height:460px){#vw,#vd,#vz{display:none}}
 </style>
-<header><a id=vol href="/" title="Volver al control de la tele" aria-label="Volver">←</a> <button id=tg>Grupos</button> <button id=tq>Por persona</button> <button id=tp>Personas</button> <button id=tr>Revisar</button> <button id=fa title="La foto anterior (←)">← Anterior</button><button id=fs title="La foto siguiente (→)">Siguiente →</button> <button id=un title=Deshacer aria-label=Deshacer><span class=et>Deshacer</span><span class=mo>↶</span></button>
+<header><a id=vol href="/" title="Volver a la pantalla anterior" aria-label="Volver">←</a> <button id=tg>Grupos</button> <button id=tq>Por persona</button> <button id=tp>Personas</button> <button id=tr>Revisar</button> <button id=fa title="La foto anterior (←)">← Anterior</button><button id=fs title="La foto siguiente (→)">Siguiente →</button> <button id=un title=Deshacer aria-label=Deshacer><span class=et>Deshacer</span><span class=mo>↶</span></button>
  <span class=et>Grupos:</span> <select id=modo><option value=todos>¿Es Fulano? de mayor a menor</option><option value=tam>por tamaño</option><option value=cerca>los más unidos primero</option></select> <span class=et>Parecidos a:</span> <select id=pa title="Solo los grupos que se parecen a esa persona"><option value="">cualquiera</option></select> <button id=re title="Recalcular el parecido con los nombres nuevos">Reordenar</button>
  <span class=et>Caras:</span> <select id=oc><option value=fecha>más viejas primero</option><option value=nueva>más nuevas primero</option><option value=sim>parecidas juntas</option></select> <span id=m></span><br>
  <small>Clic: marcar (amarillo). Mayús+clic: marcar desde la anterior. Doble clic o clic derecho: ver la foto y pasar con ← → (espacio: marcar, S: aceptar la sugerencia, R: recuadro, C: todas las caras de la foto, Esc: salir).</small></header>
@@ -279,6 +279,8 @@ function hist(){const k=claveHist(),st={k,vista,per,pq,desde};if(volviendo||(cur
  pasos.length=cur+1;pasos.push(st);cur=pasos.length-1;if(cur==0)history.replaceState({n:0},"");else history.pushState({n:cur},"")}
 function fotoHist(){history.pushState({n:cur,foto:1},"")}
 function cerrarV(){if(history.state&&history.state.foto)history.back();else if(V)cerrar()}
+// la flecha ← de arriba: un paso atrás, como el «atrás» del celular; desde la primera pantalla, a la página principal
+$("vol").onclick=e=>{if(cur>0&&!e.ctrlKey&&!e.metaKey){e.preventDefault();history.back()}}
 addEventListener("popstate",e=>{const s=e.state||{n:0};if(FX)return cerroCaras();if(V){cerrar();if(s.n==cur)return}if(s.foto)return
  const p=pasos[s.n];if(!p||s.n==cur)return;cur=s.n;volviendo=true;vista=p.vista;per=p.per;pq=p.pq;desde=p.desde
  try{(vista=="a"?foto:vista=="g"?grupos:vista=="r"?revisar:vista=="q"?(pq?tanda:porPersona):per?()=>persona(per):personas)()}finally{volviendo=false}})
