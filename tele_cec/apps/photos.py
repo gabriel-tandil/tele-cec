@@ -739,7 +739,13 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             photomoves.follow(self, listed, roots)
         except Exception:  # noqa: BLE001  (si falla, se indexa como siempre)
             log.exception("Fotos: no pude seguir las fotos movidas")
-        return (ix or self.indexer).plan(listed, roots)
+        # Solo la colección (faces_root): las otras carpetas (pendrives, copias…) se miran pero no se indexan.
+        coll = self.faces_root().rstrip("/")
+        roots = [r for r in roots if r.rstrip("/") == coll or coll.startswith(r.rstrip("/") + "/")
+                 or r.startswith(coll + "/")]
+        if not roots:
+            return False
+        return (ix or self.indexer).plan(self.in_collection(listed), roots)
 
     def only_kind(self, files: list[str], kind: str) -> list[str]:
         """Solo las fotos (photos), solo los videos (videos) o todo (mixed)."""
@@ -921,6 +927,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             if not any(ch in str(f) for ch in "*?["):
                 return str(Path(os.path.expanduser(str(f))))
         return str(Path.home() / "Imágenes")
+
+    def in_collection(self, files: list[str]) -> list[str]:
+        """Las de la colección predeterminada (faces_root): solo esas se indexan para buscar por texto, se les buscan
+        las caras y se les lee de fondo la ubicación. Las de otras carpetas se miran igual, pero sin eso."""
+        prefix = self.faces_root().rstrip("/") + "/"
+        return [f for f in files if f.startswith(prefix)]
 
     def faces_on(self) -> bool:
         """Si se puede filtrar por personas (está la base de caras y no se apagó con [apps.fotos] faces = false)."""
@@ -1192,14 +1204,14 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     def _start_places(self, files: list[str]) -> bool:
         """Las ubicaciones que falten (para filtrar por lugar), de fondo y de a poco: mientras se miran las fotos o se
-        leen las fechas, espera ([apps.fotos] places = false: nunca)."""
+        leen las fechas, espera ([apps.fotos] places = false: nunca). Solo las de la colección (ver in_collection)."""
         if self.command or not self.cfg.get("places", True):
             return False
         pl = photoplaces.places()
         dates = photodates.dates()
         busy = getattr(dates, "busy", lambda: False)
         pl.hold = lambda: self.running() or busy()
-        return pl.start(files)
+        return pl.start(self.in_collection(files))   # solo las de la colección
 
     def today_files(self, folder: Path, today: Any = None) -> tuple[list[str], int]:
         """«Un día como hoy»: (las fotos y videos de esta fecha en otros años, de la más vieja a la más nueva; ±días).

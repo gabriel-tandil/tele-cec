@@ -6156,6 +6156,18 @@ echo '</mame>'
         (["/media/*/*"], "/otra"))]
     check(r0 == ["/mnt/fotosRemotas", str(Path.home() / "Imágenes"), "/otra"],
           f"las caras son de la primera carpeta de Fotos sin comodines (o de faces_root): {r0}")
+    pa0 = PA0({"folders": ["/media/*/*", "/col"]})
+    ic0 = pa0.in_collection(["/col/a.jpg", "/colx/b.jpg", "/media/u/p/c.jpg", "/col/sub/d.mp4"])
+    check(ic0 == ["/col/a.jpg", "/col/sub/d.mp4"],
+          f"solo la colección se indexa, tiene caras y se le lee el lugar de fondo: {ic0}")
+    seen0: list = []
+    pa0.roots = lambda: [Path("/media/u/p"), Path("/col")]  # type: ignore[method-assign]
+    pa0.list_file = lambda r: tmp / f"lista-{r.name}.lst"  # type: ignore[method-assign]
+    (tmp / "lista-p.lst").write_text("/media/u/p/c.jpg\n", encoding="utf-8")
+    (tmp / "lista-col.lst").write_text("/col/a.jpg\n", encoding="utf-8")
+    pa0.indexer.plan = lambda listed, roots: seen0.append((listed, roots)) or False  # type: ignore[method-assign]
+    pa0.plan_index()
+    check(seen0 == [(["/col/a.jpg"], ["/col"])], f"el índice de la búsqueda no mira el pendrive: {seen0}")
 
     print("Fotos: el índice de la búsqueda, al día de fondo")
     from tele_cec.apps import photoindex as pix_mod, photoindex_store as pst
