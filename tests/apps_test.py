@@ -6165,9 +6165,33 @@ echo '</mame>'
     pa0.list_file = lambda r: tmp / f"lista-{r.name}.lst"  # type: ignore[method-assign]
     (tmp / "lista-p.lst").write_text("/media/u/p/c.jpg\n", encoding="utf-8")
     (tmp / "lista-col.lst").write_text("/col/a.jpg\n", encoding="utf-8")
-    pa0.indexer.plan = lambda listed, roots: seen0.append((listed, roots)) or False  # type: ignore[method-assign]
+    pa0.indexer.plan = lambda listed, roots, keep=None: seen0.append((listed, roots, keep)) or False  # type: ignore
     pa0.plan_index()
-    check(seen0 == [(["/col/a.jpg"], ["/col"])], f"el índice de la búsqueda no mira el pendrive: {seen0}")
+    check(seen0 == [(["/col/a.jpg"], ["/col"], "/col")],
+          f"el índice de la búsqueda no mira el pendrive, y saca lo de afuera de la colección: {seen0}")
+    pa1 = PA0({"folders": ["/media/*/*", "/col"], "index_scope": "todas"})
+    check(pa1.in_collection(["/col/a.jpg", "/media/u/p/c.jpg"]) == ["/col/a.jpg", "/media/u/p/c.jpg"]
+          and pa1.places_in("/media/u/p") and not pa0.places_in("/media/u/p"),
+          "con index_scope = \"todas\", el índice y los lugares son de todas las carpetas")
+    seen0.clear()
+    pa1.roots, pa1.list_file = pa0.roots, pa0.list_file  # type: ignore[method-assign]
+    pa1.indexer.plan = pa0.indexer.plan  # type: ignore[method-assign]
+    pa1.plan_index()
+    check(seen0 == [(["/media/u/p/c.jpg", "/col/a.jpg"], ["/media/u/p", "/col"], None)],
+          f"y el índice planea todas, sin sacar nada: {seen0}")
+    check([pa0.heavy_in(x) for x in ("/col", "/col/sub", "/", "/colx", "/media/u/p")] == [True, True, True, False, False]
+          and not pa0.places_in("/colx") and not pa0.faces_in("/colx") and not pa1.faces_in("/media/u/p"),
+          "Texto, personas y lugar: solo en la colección (o en una carpeta que la contiene)")
+    from tele_cec.controller.menu import _filter_item as fi0, _trips_item as ti0
+    check(ti0(pa0, Path("/media/u/p")) is None and ti0(pa0, Path("/col")) is not None
+          and fi0(pa0, Path("/media/u/p"))["sub"] == "Fechas y fotos o videos",
+          f"en el pendrive no hay Viajes y «Buscar y filtrar» es solo de fechas: {fi0(pa0, Path('/media/u/p'))['sub']}")
+    from tele_cec.apps.photoplaces import PhotoPlaces as PP0
+    pp0 = PP0(tmp / "lugares-prueba.json")
+    pp0._load().update({"/col/a.jpg": [1.0, 2.0], "/media/u/p/c.jpg": [3.0, 4.0], "/colx/d.jpg": 0})
+    n0 = pp0.prune(lambda f: f.startswith("/col/"))
+    check(n0 == 2 and set(PP0(tmp / "lugares-prueba.json")._load()) == {"/col/a.jpg"},
+          f"las ubicaciones guardadas de afuera de la colección se sacan: {n0}")
 
     print("Fotos: el índice de la búsqueda, al día de fondo")
     from tele_cec.apps import photoindex as pix_mod, photoindex_store as pst
@@ -6234,6 +6258,14 @@ echo '</mame>'
     (idir / "indexado.json").write_text(json.dumps(meta))
     ix.plan(listed, [str(fdir)])
     check(a_ in ix.add, f"una que cambió se vuelve a hacer: {ix.add}")
+    meta2 = json.loads((idir / "indexado.json").read_text())
+    meta2["/pendrive/x.jpg"] = [1, 2]
+    (idir / "indexado.json").write_text(json.dumps(meta2))
+    (idir / "rutas.txt").write_text(f"{a_}\n/pendrive/x.jpg\n")
+    ix.plan(listed, [str(fdir)], keep=str(fdir))
+    check(ix.remove == ["/pendrive/x.jpg"] and "/pendrive/x.jpg" not in json.loads((idir / "indexado.json").read_text()),
+          f"lo de afuera de la colección se saca del índice, aunque exista: {ix.remove}")
+    (idir / "rutas.txt").write_text(f"{a_}\n{fdir}/2026/ya-no-esta.jpg\n")
     # El indexador (uno de mentira, sin torch): avisa lo hecho y se puede cortar
     fake_ix = tmp / "fake_indexer.py"
     fake_ix.write_text(

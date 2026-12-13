@@ -140,6 +140,20 @@ class PhotoPlaces:
                 self._save()
                 self._unsaved = 0
 
+    def prune(self, keep: Callable[[str], bool]) -> int:
+        """Saca las guardadas que no pasan `keep` (las de afuera de la colección). Cuántas sacó."""
+        if self.busy():
+            return 0
+        with self._lock:
+            data = self._load()
+            drop = [f for f in data if not keep(f)]
+            for f in drop:
+                del data[f]
+            if drop:
+                self._save()
+                self._unsaved = 0
+        return len(drop)
+
     def carry(self, moved: dict[str, str], copied: dict[str, str]) -> int:
         """Fotos y videos movidos (moved: la ruta vieja pasa a la nueva) o convertidos (copied: la nueva, si todavía
         no tiene, se queda con lo de la vieja): no se vuelven a leer sus ubicaciones (ver photomoves). Cuántas cambiaron."""

@@ -770,19 +770,21 @@ search_dir = ""                      # buscar por texto (4, o «Buscar y filtrar
                                      # modelos ("" = ~/.local/share/tele-cec/buscador; ver apps/photosearch.py)
 search_results = 80                  # cuántas fotos muestra una búsqueda (de la más parecida a la menos)
 search_index = true                  # agregar al índice las fotos y videos nuevos, de fondo, solo con la TV sin usar
-                                     # (solo los de la colección: faces_root)
 search_skip = []                     # carpetas que no se indexan (p. ej. una copia de la cámara del celular)
 show_filter = true                   # arriba a la izquierda, qué se mira y en qué orden, hasta que se toque
                                      # 8 (después se recuerda lo último elegido)
 places = true                        # leer de fondo dónde se sacó cada foto (GPS), para filtrar por lugar (5)
-                                     # (solo las de la colección: faces_root)
 place_km = 1                         # 5 = las fotos sacadas a menos de tantos km de la que se ve
 trip_km = 40                         # viajes: los días con fotos a más de tantos km de casa (la zona con más fotos)
 faces = true                         # quién está en cada foto (0 = elegir por personas), si está la base de caras
 faces_dir = ""                       # la base de caras y sus modelos ("" = ~/.local/share/tele-cec/caras; ver apps/faces.py)
 faces_root = ""                      # la colección: la carpeta a la que son relativas las rutas de la base de caras
-                                     # ("" = la primera de folders sin comodines). Solo sus fotos tienen caras, se
-                                     # indexan para buscar por texto y se les lee el lugar de fondo
+                                     # ("" = la primera de folders sin comodines). Solo sus fotos tienen caras
+index_scope = "coleccion"            # dónde se indexa para buscar por texto y se lee el lugar (GPS) de fondo:
+                                     #   "coleccion" = solo en la colección (faces_root): en las otras carpetas no
+                                     #   aparecen Texto, Lugar, Viajes ni el mapa, y al arrancar se saca del índice
+                                     #   y de las ubicaciones guardadas lo que haya de afuera;
+                                     #   "todas" = en todas las carpetas de folders (las caras, igual, solo en la colección)
 command = []                         # otro visor en vez de feh ({carpeta} = la carpeta elegida)
 
 [apps.juegos]                        # Juegos: las ROMs de MAME (ver README → Juegos)

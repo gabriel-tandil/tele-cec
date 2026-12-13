@@ -243,7 +243,7 @@ def _dates_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
 
 def _search_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
     """«Buscar» en la carpeta configurada (si está el buscador): escribir qué se busca."""
-    if not act.searcher.installed():
+    if not act.search_in(root):
         return None
     return {"kind": "search", "path": str(root), "name": "Buscar", "icon": "buscar.svg", "enabled": True,
             "current": False, "sub": "Escribí qué buscar: «perro en la playa», «torta de cumpleaños»…"}
@@ -251,7 +251,7 @@ def _search_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
 
 def _map_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
     """«Mapa» en la carpeta configurada: dónde hay fotos (si se leen las ubicaciones y está Pillow)."""
-    if not act.cfg.get("places", True) or not photomap.available():
+    if not act.places_in(root) or not photomap.available():
         return None
     return {"kind": "photomap", "path": str(root), "name": "Mapa", "icon": "mapa.svg", "enabled": True,
             "current": False, "sub": "Dónde hay fotos: elegí una zona o un lugar"}
@@ -259,7 +259,7 @@ def _map_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
 
 def _trips_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
     """«Viajes» en la carpeta configurada: los armados solos con las fechas y las ubicaciones."""
-    if not act.cfg.get("places", True):
+    if not act.places_in(root):   # (fuera de la colección no se leen las ubicaciones: ver PhotosActivity.heavy_in)
         return None
     return {"kind": "trips", "path": str(root), "name": "Viajes", "icon": "viajes.svg", "enabled": True,
             "current": False, "sub": "Los días lejos de casa, armados solos con las fechas y los lugares"}
@@ -268,15 +268,16 @@ def _trips_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
 def _filter_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
     """«Buscar y filtrar» en la carpeta configurada: la pantalla de filtros (texto, personas, fechas, lugar, viaje y
     qué se ve, todo junto; ver controller/filters.py)."""
-    what = [x for x, on in (("texto", act.searcher.installed()), ("personas", act.faces_on()), ("fechas", True),
-                            ("lugar", bool(act.cfg.get("places", True)))) if on]
+    what = [x for x, on in (("texto", act.search_in(root)), ("personas", act.faces_in(root)), ("fechas", True),
+                            ("lugar", act.places_in(root))) if on]
     return {"kind": "filter", "path": str(root), "name": "Buscar y filtrar", "icon": "buscar.svg", "enabled": True,
-            "current": False, "sub": (", ".join(what[:-1]) + " y " + what[-1]).capitalize() + ", todo junto"}
+            "current": False, "sub": ((", ".join(what[:-1]) + " y " + what[-1]).capitalize() + ", todo junto"
+                                      if len(what) > 1 else "Fechas y fotos o videos")}
 
 
 def _people_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
     """«Personas» en la carpeta configurada: elegir quiénes (si está la base de caras)."""
-    if not act.faces_on():
+    if not act.faces_in(root):
         return None
     return {"kind": "people", "path": str(root), "name": "Personas", "icon": "personas.svg", "enabled": True,
             "current": False, "sub": "Las fotos de una persona, o de varias juntas"}

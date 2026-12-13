@@ -14,6 +14,9 @@ from ..system import keyboard
 
 log = logging.getLogger("tele")
 
+# Fuera de la colección (ver PhotosActivity.heavy_in) no hay índice de búsqueda, caras ni ubicaciones.
+OUTSIDE_TEXT = "En esta carpeta no hay {}: solo en la colección ([apps.fotos] index_scope)"
+
 
 
 def search_wait(f: activities_mod.PhotosActivity, mode: str) -> str:
@@ -276,6 +279,8 @@ class MediaMixin:
         elif cmd in ("trips", "viajes"):
             if f.command or f.current_folder is None:
                 await self.toast("Con el visor de fotos configurado no hay viajes", 3000)
+            elif not f.places_in(self._fotos_root(f)):
+                await self.toast(OUTSIDE_TEXT.format("viajes"), 3500)
             else:
                 await self.trips_open(self._fotos_root(f), fotos=f)
         elif cmd in ("faces", "caras"):
@@ -288,11 +293,15 @@ class MediaMixin:
                 await self.toast("Con el visor de fotos configurado no se puede elegir por personas", 3000)
             elif not f.faces_on():
                 await self.toast("Todavía no se sabe quién está en las fotos", 3000)
+            elif not f.faces_in(self._fotos_root(f)):
+                await self.toast(OUTSIDE_TEXT.format("personas"), 3500)
             else:
                 await self.people_open(self._fotos_root(f), fotos=f)
         elif cmd in ("photomap", "mapa"):
             if f.command or f.current_folder is None:
                 await self.toast("Con el visor de fotos configurado no hay mapa de las fotos", 3000)
+            elif not f.places_in(self._fotos_root(f)):
+                await self.toast(OUTSIDE_TEXT.format("mapa de las fotos"), 3500)
             else:
                 await self.photo_map_open(self._fotos_root(f), fotos=f)
         elif cmd in ("date", "fecha"):
@@ -408,6 +417,9 @@ class MediaMixin:
         start = info["path"] if info else None
         flt = parse_filter(f.mode)
         root = self._fotos_root(f)
+        if not (flt and flt.near) and not f.places_in(root):
+            await self.toast(OUTSIDE_TEXT.format("filtro por lugar"), 3500)
+            return
         if flt and flt.near:  # otra vez 5: sin el lugar (queda lo demás)
             rest = flt.replace(near=None, where="")
             mode = rest.kind if rest.empty else rest.mode()

@@ -109,16 +109,17 @@ class FiltersMenuMixin:
                    else "Toda la carpeta") if flt.empty else " · ".join(flt.parts_text()))
         items = [row("go", go[0], go[1] if n else "Sacá algún filtro (Rojo sobre su fila)", "fotos.svg", bool(n))]
         items[0]["key_dots"] = not n   # «Rojo» con su punto de color (lo otro son los filtros: nombres, lugares)
-        if act.searcher.installed() or flt.q:   # (con texto, aunque falte el buscador: para poder sacarlo)
+        # Texto, personas y lugar: solo donde hay índice (la colección; ver PhotosActivity.heavy_in). Si ya están
+        # elegidos, quedan igual, para poder sacarlos.
+        if act.search_in(root) or flt.q:   # (con texto, aunque falte el buscador: para poder sacarlo)
             items.append(row("q", f"Texto: «{flt.q}»" if flt.q else "Texto: —",
                              "Escribir qué se ve: «perro en la playa»", "buscar.svg"))
-        if act.faces_on():
+        if act.faces_in(root) or flt.people:
             items.append(row("people", "Personas: " + (flt.who or f"{len(flt.people)}") if flt.people else "Personas: —",
                              "Varias: donde están juntas", "personas.svg"))
         items.append(row("dates", "Fechas: " + P.date_range_text(flt.start, flt.end) if flt.dated else "Fechas: —",
                          "Desde qué mes y año (y hasta cuál)", "calendario.svg"))
-        places = bool(act.cfg.get("places", True))
-        if places:
+        if act.places_in(root) or flt.near or flt.days:
             items.append(row("place", f"Lugar: cerca de {flt.where}" if flt.near and flt.where
                              else "Lugar: este lugar" if flt.near else "Lugar: —",
                              f"a menos de {mapview.km_text(flt.near[2])}" if flt.near
@@ -162,7 +163,7 @@ class FiltersMenuMixin:
                 await self.overlay.select(self._menu_sel)
             self._menu_restart_timer()
         elif sub == "pick" and rest.isdigit():
-            if self.activities["fotos"].searcher.installed():  # empezar a escribir qué buscar
+            if self.activities["fotos"].search_in(st["root"]):  # empezar a escribir qué buscar
                 await self._filters_child("q")
                 if self._menu_mode == "search":
                     self._search["text"] = ""   # un texto nuevo (el de antes se cambia con OK en su fila)

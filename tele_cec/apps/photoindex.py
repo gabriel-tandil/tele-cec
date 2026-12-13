@@ -122,13 +122,27 @@ class PhotoIndexer:
         return n
 
     # ------------------------------------------------------------ qué hay que hacer (en un hilo: lee y mira archivos)
-    def plan(self, listed: list[str], roots: list[str]) -> bool:
+    def plan(self, listed: list[str], roots: list[str], keep: str | None = None) -> bool:
         """Arma las tareas comparando la lista de la presentación (`listed`, de las carpetas `roots`) con el índice.
-        True si hay algo para hacer."""
+        keep: solo va lo de adentro de esa carpeta (la colección): lo de afuera que esté en el índice se saca, aunque
+        exista ([apps.fotos] index_scope = "coleccion"). True si hay algo para hacer."""
         indexed = photoindex_store.indexed_paths(str(self.dir))
         if indexed is None:   # instalación de cero (sin el de rclip): se arma entero, de a poco
             log.info("Índice de fotos: todavía no hay índice en %s: empieza de cero", self.dir)
             indexed = set()
+        outside: list[str] = []
+        if keep:
+            inside = keep.rstrip("/") + "/"
+            outside = [f for f in indexed if not f.startswith(inside)]
+            for name in ("indexado.json", "fallidos.json"):   # (las anotaciones de lo de afuera, también)
+                data = self._json(name)
+                drop = [f for f in data if f and not f.startswith(inside)]
+                if drop:
+                    for f in drop:
+                        del data[f]
+                    self._save_json(name, data)
+            if outside:
+                log.info("Índice de fotos: %d de afuera de la colección (%s): se sacan", len(outside), keep)
         skip = tuple(s.rstrip("/") + "/" for s in self.skip)
         want = [f for f in dict.fromkeys(listed) if os.path.splitext(f)[1].lower() in INDEX_EXT
                 and not f.startswith(skip)]
@@ -140,6 +154,7 @@ class PhotoIndexer:
         in_roots = tuple(r.rstrip("/") + "/" for r in roots)
         remove = [f for f in indexed if f.startswith(in_roots) and f not in want_set and not f.startswith(skip)
                   and not os.path.exists(f)]
+        remove = list(dict.fromkeys(remove + outside))
         # Las que cambiaron: como mucho una vez por día (mira el tamaño y la fecha de cada una).
         meta = self._json("indexado.json")
         changed: list[str] = []

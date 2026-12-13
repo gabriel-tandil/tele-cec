@@ -739,13 +739,17 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             photomoves.follow(self, listed, roots)
         except Exception:  # noqa: BLE001  (si falla, se indexa como siempre)
             log.exception("Fotos: no pude seguir las fotos movidas")
-        # Solo la colección (faces_root): las otras carpetas (pendrives, copias…) se miran pero no se indexan.
-        coll = self.faces_root().rstrip("/")
-        roots = [r for r in roots if r.rstrip("/") == coll or coll.startswith(r.rstrip("/") + "/")
-                 or r.startswith(coll + "/")]
+        # Solo la colección (faces_root; con index_scope = "todas", todas para la búsqueda): las otras carpetas
+        # (pendrives, copias…) se miran pero no se indexan. Las caras, siempre solo la colección.
+        if ix is not None or not self.index_all():
+            roots = [r for r in roots if self._overlaps(r, self.faces_root())]
+            prefix = self.faces_root().rstrip("/") + "/"
+            listed = [f for f in listed if f.startswith(prefix)]
         if not roots:
             return False
-        return (ix or self.indexer).plan(self.in_collection(listed), roots)
+        if ix is None and not self.index_all():   # lo que quedó de afuera de la colección se saca del índice
+            return self.indexer.plan(listed, roots, keep=self.faces_root())
+        return (ix or self.indexer).plan(listed, roots)
 
     def only_kind(self, files: list[str], kind: str) -> list[str]:
         """Solo las fotos (photos), solo los videos (videos) o todo (mixed)."""
@@ -928,11 +932,41 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 return str(Path(os.path.expanduser(str(f))))
         return str(Path.home() / "Imágenes")
 
+    def index_all(self) -> bool:
+        """[apps.fotos] index_scope = "todas": el índice de la búsqueda y las ubicaciones, de todas las carpetas de
+        Fotos; "coleccion" (lo de siempre): solo de la colección (faces_root). Las caras son siempre solo de la
+        colección (las rutas de la base son relativas a ella)."""
+        return str(self.cfg.get("index_scope") or "coleccion").strip().lower() in ("todas", "all")
+
     def in_collection(self, files: list[str]) -> list[str]:
-        """Las de la colección predeterminada (faces_root): solo esas se indexan para buscar por texto, se les buscan
-        las caras y se les lee de fondo la ubicación. Las de otras carpetas se miran igual, pero sin eso."""
+        """Las que se indexan para buscar por texto y a las que se les lee de fondo la ubicación: las de la colección
+        predeterminada (faces_root), o todas con index_scope = "todas". Las de otras carpetas se miran igual."""
+        if self.index_all():
+            return files
         prefix = self.faces_root().rstrip("/") + "/"
         return [f for f in files if f.startswith(prefix)]
+
+    @staticmethod
+    def _overlaps(folder: Path | str, base: str) -> bool:
+        """Si la carpeta es `base`, está adentro o la contiene (en ese caso, parte de lo que se mira es de `base`)."""
+        a, b = str(folder).rstrip("/"), base.rstrip("/")
+        return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+    def heavy_in(self, folder: Path | str) -> bool:
+        """Si en esa carpeta hay índice de búsqueda y ubicaciones (ver in_collection)."""
+        return self.index_all() or self._overlaps(folder, self.faces_root())
+
+    def search_in(self, folder: Path | str) -> bool:
+        """Buscar por texto en esa carpeta: está el buscador y la carpeta se indexa."""
+        return self.searcher.installed() and self.heavy_in(folder)
+
+    def places_in(self, folder: Path | str) -> bool:
+        """Filtrar por lugar, el mapa y los viajes en esa carpeta: se leen las ubicaciones y la carpeta se indexa."""
+        return bool(self.cfg.get("places", True)) and self.heavy_in(folder)
+
+    def faces_in(self, folder: Path | str) -> bool:
+        """Elegir por personas en esa carpeta: está la base de caras y la carpeta es (o tiene parte de) la colección."""
+        return self.faces_on() and self._overlaps(folder, self.faces_root())
 
     def faces_on(self) -> bool:
         """Si se puede filtrar por personas (está la base de caras y no se apagó con [apps.fotos] faces = false)."""
@@ -1516,7 +1550,13 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     def resume_dates(self) -> bool:
         """Al arrancar el servicio: sigue leyendo de fondo las fechas que falten de las listas ya guardadas (si no,
-        esperaba a la próxima vez que se abriera Fotos, y cada reinicio la cortaba). True si quedó trabajando."""
+        esperaba a la próxima vez que se abriera Fotos, y cada reinicio la cortaba). True si quedó trabajando.
+        Con index_scope = "coleccion", antes saca las ubicaciones guardadas de afuera de la colección."""
+        if not self.index_all():
+            inside = self.faces_root().rstrip("/") + "/"
+            n = photoplaces.places().prune(lambda f: f.startswith(inside))
+            if n:
+                log.info("Fotos: saqué las ubicaciones guardadas de %d archivos de afuera de la colección", n)
         if self.command or not (self.cfg.get("on_this_day", True) or self.cfg.get("places", True)):
             return False
         files: list[str] = []
