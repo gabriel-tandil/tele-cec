@@ -63,5 +63,9 @@ class FavoritesMixin:
         return added
 
     def favorite_files(self, folder: Path | None = None) -> list[str]:
-        """Los favoritos que todavía existen (de todas las carpetas, no solo de esta: son pocos y van juntos)."""
-        return [p for p in self.favorites() if os.path.isfile(p)]
+        """Los favoritos que todavía existen: los de `folder` (con sus subcarpetas) o, sin carpeta, todos."""
+        favs = self.favorites()
+        if folder is not None:
+            inside = os.path.join(str(folder), "")
+            favs = [p for p in favs if p.startswith(inside)]
+        return [p for p in favs if os.path.isfile(p)]

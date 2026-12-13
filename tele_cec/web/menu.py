@@ -335,7 +335,8 @@ class MenuWeb:
             cached = self._lists[key]
         _t, files, order, seed = cached
         part = files[offset:offset + limit]
-        what = flt.name() if flt is not None else {photos.TODAY: "un día como hoy", photos.FAVORITES: "★ favoritas"}.get(
+        what = flt.name() if flt is not None else {photos.TODAY: "un día como hoy", photos.FAVORITES: "★ favoritas",
+                                                        photos.ALL_FAVORITES: "★ favoritas"}.get(
             mode, photos.MODE_NAMES.get(mode, mode))
         return {"what": what, "mode": mode, "total": len(files), "offset": offset, "order": order,
                 "path": str(root),

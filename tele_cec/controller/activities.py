@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import photodates
-from ..apps.photos import FAVORITES, MODE_NAMES, MODES, ORDER_NAMES, TODAY, parse_filter
+from ..apps.photos import MODE_NAMES, MODES, ORDER_NAMES, TODAY, is_favorites, parse_filter
 from ..system import audio as audio_mod
 
 log = logging.getLogger("tele")
@@ -238,7 +238,7 @@ class ActivitiesMixin:
         if mode == TODAY:
             what = f"Un día como hoy: las fotos del {photodates.month_day_text(datetime.date.today())} de otros años"
             down = "Ver toda la carpeta"
-        elif mode == FAVORITES:
+        elif is_favorites(mode):
             what, down = "★ Favoritas: las guardadas con 1", "Ver toda la carpeta"
         elif flt:
             _en, n = getattr(fotos, "search_found", {}).get(flt.q, ("", 0)) if flt.q else ("", 0)

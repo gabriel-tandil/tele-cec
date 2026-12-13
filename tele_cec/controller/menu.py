@@ -218,10 +218,14 @@ def _today_item(act: activities_mod.PhotosActivity, path: Path) -> dict | None:
     return item
 
 
-def _favorites_item(act: activities_mod.PhotosActivity, path: Path) -> dict:
-    """«★ Favoritas»: las fotos guardadas con 1 (de todas las carpetas), en el orden en que se guardaron."""
-    files = act.favorite_files()
-    item = {"kind": "play", "mode": activities_mod.photos.FAVORITES, "path": str(path), "icon": "media-playback-start",
+def _favorites_item(act: activities_mod.PhotosActivity, path: Path, everywhere: bool = False,
+                    files: list[str] | None = None) -> dict:
+    """«★ Favoritas»: las fotos guardadas con 1 en esta carpeta (con sus subcarpetas) o, `everywhere` (afuera de las
+    carpetas), las de todas; en el orden en que se guardaron."""
+    if files is None:
+        files = act.favorite_files(None if everywhere else path)
+    mode = activities_mod.photos.ALL_FAVORITES if everywhere else activities_mod.photos.FAVORITES
+    item = {"kind": "play", "mode": mode, "path": str(path), "icon": "media-playback-start",
             "name": "▶ ★ Favoritas", "enabled": bool(files), "current": False}
     if files:
         videos = sum(1 for f in files if activities_mod.photos.is_video(f))
@@ -229,9 +233,10 @@ def _favorites_item(act: activities_mod.PhotosActivity, path: Path) -> dict:
         parts = [_plural(photos, act.unit)] if photos else []
         if videos:
             parts.append(_plural(videos, ("video", "videos")))
-        item["sub"] = " y ".join(parts) + " guardadas con 1 · otra vez 1 las saca"
+        item["sub"] = " y ".join(parts) + (" guardada con 1 · otra vez 1 la saca" if len(files) == 1
+                                           else " guardadas con 1 · otra vez 1 las saca")
     else:
-        item["sub"] = "Todavía no hay: 1 guarda la foto que se está viendo"
+        item["sub"] = ("Todavía no hay" if everywhere else "No hay en esta carpeta") + ": 1 guarda la foto que se está viendo"
     return item
 
 
@@ -1194,7 +1199,7 @@ class MenuMixin:
                               "icon": "folder", "sub": "predeterminada" if root == default else "",
                               "enabled": True, "current": False})
             if isinstance(act, activities_mod.PhotosActivity) and not act.command and items:
-                items.append(_favorites_item(act, Path(items[0]["path"])))  # las guardadas con 1
+                items.append(_favorites_item(act, Path(items[0]["path"]), everywhere=True))  # las guardadas con 1
             if isinstance(act, activities_mod.VideosActivity) and not act.command and items:
                 items.append(_video_favorites_item(act))  # los guardados con 1
             if _resume_on(act) and items:
@@ -1260,11 +1265,15 @@ class MenuMixin:
             if today_item is not None:
                 items.append(today_item)
             if not act.command:
-                items.append(_favorites_item(act, path))
+                items.append(_favorites_item(act, path))   # las de esta carpeta
                 items.append(_filter_item(act, path))   # (texto, personas, fechas y lugar: todo en una pantalla)
                 trip_item = _trips_item(act, path)
                 if trip_item:
                     items.append(trip_item)
+        elif isinstance(act, activities_mod.PhotosActivity) and not act.command:
+            favs = act.favorite_files(path)   # en las subcarpetas, solo si hay alguna guardada acá
+            if favs:
+                items.append(_favorites_item(act, path, files=favs))
         for d in subfolders:
             items.append({"kind": "dir", "path": str(d), "name": d.name, "icon": "folder", "sub": "",
                           "enabled": True, "current": False})

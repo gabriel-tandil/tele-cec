@@ -18,7 +18,7 @@ meses, de la más vieja a la más nueva (salvo que se haya elegido otro orden co
 La fecha de cada foto en una esquina (CC en el control, con mpv): el día, o el mes, o el año, según lo que se sepa
 (del nombre, de la foto o de las carpetas). Queda prendida o apagada para las próximas veces.
 Favoritas (1 en el control): guarda la foto que se ve en una lista (~/.local/share/tele-cec/fotos-favoritas.txt);
-otra vez la saca. En Carpetas ▸ está «★ Favoritas» para verlas, y en la esquina se ve un ★ en las guardadas.
+otra vez la saca. En Carpetas ▸ está «★ Favoritas» para verlas (afuera, todas; adentro de una carpeta, las de ahí), y en la esquina se ve un ★ en las guardadas.
 Mientras suena un video, la música de Tidal de fondo se pausa (on_video, lo pone el controlador).
 """
 
@@ -56,12 +56,13 @@ from .mpv import SCRIPTS, Mpv, base_args, mpv_pids
 
 MODES = ("photos", "mixed", "videos")   # los que pasa ▼
 TODAY = "today"                          # «Un día como hoy»: las fotos de esta fecha en otros años
-FAVORITES = "favorites"                  # «★ Favoritas»: las guardadas con 1
+FAVORITES = "favorites"                  # «★ Favoritas»: las guardadas con 1 en esta carpeta (y sus subcarpetas)
+ALL_FAVORITES = "favorites_all"          # «★ Favoritas» de afuera de las carpetas: las de todas
 DATE = "date"   # «Por fecha»: «date:2015» (el año), «date:2015-12» (un mes), «date:2015-0» (sin mes), «date:1990..2005»
 SEARCH = "search"   # (de antes) buscar por texto: «search:mixed:perro en la playa»
 FILTER = "filter"   # fechas, texto y qué se ve, juntos: ver Filter
 MAX_NEAR_KM = 20040   # el radio más grande de «cerca de»: media vuelta al mundo (el mapa bien alejado llega a miles)
-ALL_MODES = MODES + (TODAY, FAVORITES)
+ALL_MODES = MODES + (TODAY, FAVORITES, ALL_FAVORITES)
 DATES_DIR = "Por fecha"   # la carpeta (que no existe) de los años y los meses, adentro de cada carpeta configurada
 ORDERS = ("random", "oldest", "newest", "folder")   # los que pasa 2
 SEARCH_ORDERS = ("relevance",) + ORDERS   # con una búsqueda por texto, también «por parecido»
@@ -80,7 +81,7 @@ SHOW_NAMES_FILE = "fotos-nombres-en-pantalla"   # en ~/.cache/tele-cec: «si» o
 SHOW_FILTER_FILE = "fotos-filtro-en-pantalla"   # en ~/.cache/tele-cec: «si» o «no» (lo último elegido con 8)
 HIDDEN_PLACES_FILE = "viajes-ocultos"   # en ~/.cache/tele-cec: un lugar por línea, sacado de la lista de Viajes
 MODE_NAMES = {"photos": "solo fotos", "mixed": "fotos y videos", "videos": "solo videos", TODAY: "un día como hoy",
-              FAVORITES: "favoritas"}
+              FAVORITES: "favoritas", ALL_FAVORITES: "favoritas"}
 _DATE_RE = re.compile(r"((?:19|20)\d{6})[_-]?(\d{6})?")  # IMG_20201130_185306 · VID-20201108-WA0001
 
 
@@ -382,6 +383,11 @@ def valid_mode(mode: str | None) -> bool:
     return mode in ALL_MODES or parse_filter(mode) is not None
 
 
+def is_favorites(mode: str | None) -> bool:
+    """Las favoritas de una carpeta o las de todas."""
+    return mode in (FAVORITES, ALL_FAVORITES)
+
+
 def mode_name(mode: str) -> str:
     """«solo fotos», «favoritas», «2015», ««perro» · 2015 a 2020 · solo videos»…"""
     f = parse_filter(mode)
@@ -543,7 +549,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             what = "Filtro: " + flt.name()
         elif mode == TODAY:
             what = "Un día como hoy"
-        elif mode == FAVORITES:
+        elif is_favorites(mode):
             what = "★ Favoritas"
         else:
             what = "Sin filtro: " + MODE_NAMES.get(mode, mode)
@@ -668,7 +674,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         «Por fecha», de la más vieja; Favoritas, en el orden en que se guardaron (al azar solo con shuffle = true)."""
         if mode == TODAY:
             return "random" if self.cfg.get("today_shuffle", True) else "oldest"
-        if mode == FAVORITES:
+        if is_favorites(mode):
             return "random" if self.shuffle else "saved"
         f = parse_filter(mode)
         if f and f.q:
@@ -1159,7 +1165,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     def use_mpv(self, mode: str) -> bool:
         """mpv para todo (la placa de video achica, hace zoom y mueve la foto); feh solo para «solo fotos» si se
         eligió ([apps.fotos] viewer = "feh") o si no está mpv."""
-        if mode in (TODAY, FAVORITES, DATE) or parse_filter(mode):  # con los videos (de ese día, guardados…), si hay mpv
+        if mode in (TODAY, FAVORITES, ALL_FAVORITES, DATE) or parse_filter(mode):  # con los videos (de ese día, guardados…), si hay mpv
             return bool(shutil.which("mpv"))
         if mode != "photos":
             return True
@@ -1317,8 +1323,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 return [], ""
         if mode == TODAY:
             files, _spread = await asyncio.to_thread(self.today_files, folder)
-        elif mode == FAVORITES:
-            files = await asyncio.to_thread(self.favorite_files, folder)
+        elif is_favorites(mode):
+            files = await asyncio.to_thread(self.favorite_files, folder if mode == FAVORITES else None)
         elif flt:
             found = await self.filter_files(folder, flt)
             if found is None:
@@ -1332,7 +1338,8 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         return [], {"photos": "No hay fotos en esta carpeta", "videos": "No hay videos en esta carpeta",
                     "mixed": "No hay fotos ni videos en esta carpeta",
                     TODAY: "No hay fotos de esta fecha en otros años",
-                    FAVORITES: "Todavía no hay favoritas: 1 guarda la foto que se está viendo"
+                    FAVORITES: "No hay favoritas en esta carpeta: 1 guarda la foto que se está viendo",
+                    ALL_FAVORITES: "Todavía no hay favoritas: 1 guarda la foto que se está viendo"
                     }.get(mode) or self.filter_fail_text(flt)
 
     async def open(self, folder: Path | None = None, mode: str | None = None, start: str | None = None) -> bool:

@@ -4041,13 +4041,19 @@ echo '</mame>'
         check(ph.favorite_files() == [fav, vid], "para verlas: las que existen, en el orden en que se guardaron")
         _, its = ctl._picker_entries("fotos", None)
         row = its[-1]
-        check(row.get("mode") == "favorites" and row["name"] == "▶ ★ Favoritas" and row["enabled"]
+        check(row.get("mode") == "favorites_all" and row["name"] == "▶ ★ Favoritas" and row["enabled"]
               and row["sub"] == "1 foto y 1 video guardadas con 1 · otra vez 1 las saca" and row["path"] == its[0]["path"]
               and its[0]["kind"] == "dir",
               f"en Carpetas ▸ (la lista de carpetas), al final: «★ Favoritas» con cuántas hay: {row}")
         _, its = ctl._picker_entries("fotos", hoy)
         check([i.get("mode") for i in its if i.get("mode") in ("today", "favorites")] == ["today", "favorites"],
               "y adentro de la carpeta, después de «Un día como hoy»")
+        check(ph.favorite_files(hoy / "2009") == [fav] and ph.favorite_files(hoy / "2017") == [vid]
+              and ph.favorite_files(hoy / "20") == [], "adentro de una carpeta, solo las de ahí (y sus subcarpetas)")
+        _, its = ctl._picker_entries("fotos", hoy / "2009")
+        row = [i for i in its if i.get("mode") == "favorites"]
+        check(len(row) == 1 and row[0]["path"] == str(hoy / "2009") and row[0]["sub"].startswith("1 foto guardada con 1"),
+              f"en una subcarpeta con favoritas, también la fila (con las de ahí): {row}")
         favs_opened: list = []
 
         async def fake_open_mpv_favs(files, start):
@@ -4065,12 +4071,15 @@ echo '</mame>'
             ph._favorites = []
             ph._save_favorites()
             ok = await ph.open(hoy, mode="favorites")
-            check(not ok and ph.fail_text.startswith("Todavía no hay favoritas"), f"sin ninguna: avisa: {ph.fail_text}")
+            check(not ok and ph.fail_text.startswith("No hay favoritas en esta carpeta"), f"sin ninguna: avisa: {ph.fail_text}")
+            ok = await ph.open(hoy, mode="favorites_all")
+            check(not ok and ph.fail_text.startswith("Todavía no hay favoritas"), f"y desde afuera de las carpetas: {ph.fail_text}")
             row = ctl._picker_entries("fotos", None)[1][-1]
             check(not row["enabled"] and row["sub"].startswith("Todavía no hay"), f"y en Carpetas ▸ queda en gris: {row}")
         finally:
             photos_mod.shutil.which = real_which_hoy
-        check(photos_mod.FAVORITES in photos_mod.ALL_MODES and photos_mod.MODE_NAMES[photos_mod.FAVORITES] == "favoritas",
+        check(photos_mod.FAVORITES in photos_mod.ALL_MODES and photos_mod.MODE_NAMES[photos_mod.FAVORITES] == "favoritas"
+              and photos_mod.ALL_FAVORITES in photos_mod.ALL_MODES,
               "es un modo más (el celular también puede pedirlo)")
     finally:
         ctl.activities["fotos"] = real_fotos
