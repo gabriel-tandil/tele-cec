@@ -65,6 +65,18 @@ def main() -> int:
     by = {it["key"]: it for it in settings.listing(cfg)["items"]}
     check(by["apps.fotos.delay_s"]["source"] == "aquí" and by["apps.fotos.delay_s"]["base"] == "10 s",
           "lo cambiado dice qué había en el archivo")
+    sc = by["apps.fotos.index_scope"]
+    check(sc["value"] == "coleccion" and sc["group"] == "Fotos" and not sc["restart"]
+          and [c["value"] for c in sc["choices"]] == ["coleccion", "todas"],
+          f"dónde se busca por texto y por lugar se elige desde la TV y el celular: {sc['text']}")
+    from tele_cec.apps.photos import PhotosActivity
+    pa = PhotosActivity(fotos)
+    before = pa.places_in("/media/u/pendrive")
+    r = settings.change(ctl, "apps.fotos.index_scope", "todas")
+    check(r["ok"] and not r.get("restart") and not before and pa.index_all() and pa.places_in("/media/u/pendrive"),
+          f"y se aplica al momento, sin reiniciar: {r['message']}")
+    settings.change(ctl, "apps.fotos.index_scope", clear=True)
+    check(not pa.index_all(), "sacar el cambio vuelve a «solo la colección»")
     settings.change(ctl, "apps.fotos.delay_s", clear=True)
     settings.change(ctl, "menu.columns", clear=True)
     check(fotos["delay_s"] == 10 and ctl._menu_columns == 2 and config_mod.load(user).apps["fotos"]["delay_s"] == 10,
