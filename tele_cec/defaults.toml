@@ -277,7 +277,7 @@ F1_BLUE = "music:info"        # azul = qué suena: tema, artista, disco y por d�
 SUB_PICTURE = "music:lyrics"  # CC = mostrar las letras (otra vez = volver al reproductor)
 F2_RED = "music:shuffle"      # rojo = mezclar / volver al orden
 F4_YELLOW = "music:my_tracks" # amarillo = Mis canciones
-NUMBER0 = "music:nav"         # cambia las flechas: recorrer la interfaz ↔ controles (volumen, temas)
+NUMBER0 = "music:nav"         # cambia las flechas: recorrer la interfaz ↔ controles (temas, buscar)
 NUMBER1 = "music:like"        # 1 = ★ me gusta (agregar/quitar de favoritos), como el 1 en Fotos
 NUMBER2 = "music:page:inicio"     # páginas de High Tide (la barra de abajo)
 NUMBER3 = "music:page:explorar"
@@ -689,7 +689,7 @@ on_reselect = "continue_watching"   # app:netflix con Netflix ya abierto
 on_reselect = "music:my_tracks"      # app:tidal con Tidal ya abierto: Mis canciones
 flatpak_id = "io.github.nokse22.high-tide"
 resume_on_open = false               # al abrir Tidal: false = en Inicio y en pausa; true = seguir con lo último que sonaba
-start_in_nav = true                  # al abrir Tidal, las flechas mueven el foco (0 cambia a controles: volumen, temas)
+start_in_nav = true                  # al abrir Tidal, las flechas mueven el foco (0 cambia a controles: temas, buscar)
 volume_step = 0.05
 start_timeout = 60                   # segundos para que High Tide termine de abrir (en una Pi tarda)
 # Cómo dibuja High Tide (GTK 4). En la Pi, con Vulkan (el de GTK) se queda sin memoria del driver y se

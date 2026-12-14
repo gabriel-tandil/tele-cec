@@ -249,7 +249,7 @@ class ActivitiesMixin:
                 ("Orden", order_text),
                 ("OK", "Pausar o seguir la presentación"),
                 ("◀ ▶  ⏪ ⏩", "Foto anterior y siguiente"),
-                ("Canal ±", "Zoom: acercar y alejar (con zoom, las flechas mueven la foto)"),
+                ("Canal ±", "Zoom: Canal + acerca (pausa), Canal − achica (sigue) · OK foto entera"),
                 ("2", "Cambiar el orden"),
                 ("4  3", "Buscar y filtrar (todo junto) · por fecha"),
                 ("5  6  7", "Fotos de este lugar · mapa · viajes"),
