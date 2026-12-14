@@ -1698,7 +1698,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     # ------------------------------------------------------------ zoom
     async def _zoom_start(self) -> bool:
-        """El primer paso de zoom (acercando o alejando) pausa la presentación (si andaba), para que no cambie de foto."""
+        """El primer paso de zoom acercando pausa la presentación (si andaba), para que no cambie de foto."""
         if not self.zoom and not self.paused:
             if not await self._pause(True):
                 return False
@@ -1731,9 +1731,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return await self.fit()
         if (not self.zoom and not smaller) or self.zoom <= self.ZOOM_MIN:
             return False
-        if not await self._zoom_start():
+        # Más chica que la pantalla la presentación sigue (la próxima foto vuelve entera); con feh no se sabe cuándo
+        # cambia de foto, así que ahí se pausa como al acercar.
+        if self.backend != "mpv" and not await self._zoom_start():
             return False
         if self.backend == "mpv":
+            self._mpv_dirty = True   # (la foto siguiente vuelve entera)
             ok = await self.mpv.set("video-zoom", round(0.32 * (self.zoom - 1), 2))
         else:
             ok = await self.key("Down")  # Down = zoom_out

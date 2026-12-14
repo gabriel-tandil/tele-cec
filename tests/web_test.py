@@ -663,7 +663,7 @@ async def main() -> int:
         empty_cfg = Path(tmp_mod.mkdtemp()) / "tele-cec.toml"  # solo lo que viene por defecto
         empty_cfg.write_text("")
         fake_cfg, ctl.cfg = ctl.cfg, config_mod.load(empty_cfg)
-        for ctx, key, want in (("browse", "NUMBER1", "Mi lista"), ("player", "UP", "olumen"),
+        for ctx, key, want in (("browse", "NUMBER1", "Mi lista"), ("player", "LEFT", "10"),
                                ("youtube", "NUMBER1", "Me gusta"), ("browse", "F2_RED", "Seguir viendo")):
             ctl.ctx = ctx
             st, _, body = await http(port, "GET", "/api/keyhelp")

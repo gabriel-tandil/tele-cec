@@ -120,7 +120,7 @@ Si una tecla no está definida en el contexto actual, se busca en el siguiente: 
 
 | Tecla | Inicio / fichas (`browse`) | Reproduciendo (`player`) |
 |---|---|---|
-| Flechas | Moverse (con resaltado) | ◀ ▶ −/+10 s · ▲ ▼ volumen |
+| Flechas | Moverse (con resaltado) | ◀ ▶ −/+10 s · ▲ ▼ nada (el volumen, con el de la TV) |
 | OK | Clic (la 1.ª vez solo muestra el resaltado) | Play / pausa |
 | Exit / Return | Volver · cerrar ficha · subir al principio · arriba de todo en el inicio: cerrar Netflix | Salir del reproductor |
 | CC (subtítulos) | — | Ciclar subtítulos |
@@ -140,7 +140,7 @@ Si una tecla no está definida en el contexto actual, se busca en el siguiente: 
 
 | Tecla | Recorriendo la interfaz (`tidal_nav`, así arranca) | Controles (`tidal`, después de 0) |
 |---|---|---|
-| Flechas | Mover el foco al elemento más cercano en esa dirección | ◀ ▶ −/+10 s · ▲ ▼ volumen |
+| Flechas | Mover el foco al elemento más cercano en esa dirección | ◀ ▶ −/+10 s · ▲ ▼ nada (el volumen, con el de la TV) |
 | OK | Abrir / elegir (un disco, una playlist, un tema) | Play / pausa |
 | Exit / Return | Atrás en Tidal (en la primera pantalla: cerrar Tidal) | Igual |
 | Canal − · Canal + | Tema anterior / siguiente | Igual |
@@ -163,7 +163,7 @@ GTK solo mueve el foco con flechas dentro de cada bloque (una fila de portadas, 
 | ◀ ▶ | Buscar de a 10 s: la barra muestra a dónde (en videos, con una miniatura) y salta al soltar | Foto anterior / siguiente |
 | ⏪ ⏩ | Buscar de a 1 minuto | Foto anterior / siguiente (también con zoom) |
 | ■ Stop | Cerrar y volver a la pantalla del menú desde la que lo abriste (Videos se acuerda por dónde ibas) | Cerrar y volver a la pantalla del menú desde la que la abriste: la carpeta, Viajes, el mapa… (la música de fondo sigue) |
-| ▲ ▼ | Volumen | ▲ = zoom (ver abajo) · ▼ no hace nada (qué se ve se elige antes, en «¿Qué ver?») |
+| ▲ ▼ | Nada (el volumen, con el de la TV; el del Bluetooth, en «Sonido») | ▲ = zoom (ver abajo) · ▼ no hace nada (qué se ve se elige antes, en «¿Qué ver?») |
 | Canal −/+ | Video o tema anterior / siguiente | Zoom directo: Canal + acerca, Canal − aleja (la foto más chica que la pantalla) |
 | Atrás | Cerrar y volver al menú, como ■ (buscando con ◀ ▶: deja de buscar, sin saltar) | Cerrar y volver al menú (con zoom: alejar) |
 | CC (subtítulos) | Videos: subtítulos | La fecha en una esquina (prender / apagar) |
@@ -179,7 +179,7 @@ GTK solo mueve el foco con flechas dentro de cada bloque (una fila de portadas, 
 
 En Música, la barra dice abajo a la derecha si está en **aleatorio** y si **repite la lista** o **el tema**. Es lo mismo que muestran los botones del reproductor del celular: se puede cambiar desde cualquiera de los dos.
 
-**Zoom en las fotos** (`fotos_zoom`): ▲ o Canal + acercan la foto, y Canal − la aleja (más chica que la pantalla); las dos pausan la presentación. Mientras hay zoom:
+**Zoom en las fotos** (`fotos_zoom`): ▲ o Canal + acercan la foto y pausan la presentación; Canal − la aleja (más chica que la pantalla) y la presentación sigue: la foto siguiente vuelve a ocupar la pantalla. Mientras hay zoom:
 
 | Tecla | Fotos con zoom |
 |---|---|
@@ -219,7 +219,7 @@ Otros contextos:
 - **Campo de texto** (`text`, por ejemplo un PIN): los números escriben dígitos.
 - **Nada abierto** (`offline`): **OK** o **Menú** abren el menú de actividades.
 
-> Las teclas de **volumen de la TV** casi nunca viajan por CEC: controlan la TV directamente, como siempre. El "volumen" de la tabla (▲ ▼, y en Videos, Música, Radio y Tidal también) es el de la **salida de sonido** (la TV por HDMI o el parlante Bluetooth), el mismo de «Sonido»: cada salida se acuerda del suyo, así que bajarlo en el Bluetooth no cambia el de la TV, y al revés. El aviso dice cuál («Volumen 40 % · Bluetooth»). El volumen propio del programa (Netflix, High Tide) queda al máximo; sin PipeWire se usa el del programa, como antes.
+> Las teclas de **volumen de la TV** casi nunca viajan por CEC: controlan la TV directamente, como siempre. ▲ ▼ no cambian el volumen (se usa el de la TV; con un parlante Bluetooth, la barra de «Sonido» o la del celular). Si la TV pasa Vol ± por CEC, cambian el de la **salida de sonido** (la TV por HDMI o el parlante Bluetooth), el mismo de «Sonido»: cada salida se acuerda del suyo, así que bajarlo en el Bluetooth no cambia el de la TV, y al revés. El aviso dice cuál («Volumen 40 % · Bluetooth»). El volumen propio del programa (Netflix, High Tide) queda al máximo; sin PipeWire se usa el del programa, como antes.
 
 ### Botón inteligente
 
@@ -389,7 +389,7 @@ resume_apps = false           # al volver: el menú (false) o lo que estaba abie
 - **Música** abre **mpv** con los temas de la carpeta (y subcarpetas, en orden natural: «2 - …» antes que «10 - …») y muestra la **tapa del disco**: la que trae el archivo o una imagen al lado (`cover.jpg`, `folder.jpg`…). La barra queda siempre a la vista con el tema, el artista y el tiempo. Puede quedar sonando mientras pasan las fotos.
 - **En la Raspberry Pi**, los videos H.264 y HEVC se decodifican por hardware y se muestran con la salida `dmabuf-wayland` de mpv (1080p a 60 cuadros sin trabarse); las fotos, las tapas y los videos en otros formatos, con OpenGL. El cambio lo hace solo un script de mpv (`tele_cec/apps/mpv_scripts/tele_cec_vo.lua`) en cada archivo. Con Vulkan (lo que mpv elige solo) la tele se veía azul: las fotos salen en colores de 10 bits que el escritorio manda directo al HDMI, y los cuadros del decodificador por hardware Vulkan no los sabe leer. Las fotos de más de 4096 píxeles de lado (p. ej. 4160 × 3120, de 13 MP) se achican a 4096 antes de dibujarlas: la placa de video de la Pi no acepta imágenes más grandes (salían negras). Mientras se ve un video, el script deja un píxel casi transparente encima: si no, el escritorio mandaba el video directo a la placa de video y, cada vez que aparecía un subtítulo o la barra, pasaba a componerlo con la GPU, que convierte los colores distinto. En películas oscuras se veía un salto de brillo con cada subtítulo.
 - Videos y Música se manejan por el canal de control de mpv; con **mpv-mpris** (lo instala `install.sh`) lo que suena aparece en la página del celular. Cada uno usa su propio mpv, sin la configuración personal de mpv (`~/.config/mpv`).
-- **Radio**: OK sobre Radio en el menú pone **la última que sonó** de una (abajo de la fila dice cuál). El botoncito **Radios ▸** (▶, o el amarillo) muestra la lista de `[apps.radio] stations` (no viene ninguna: se ponen en `config.toml`), con la que suena o la última resaltada; OK (o 1 – 9) abre **mpv** con esa emisora, o la cambia si la Radio ya estaba sonando. La primera vez (todavía no sonó ninguna) OK también muestra la lista. En la TV, una pantalla propia: la emisora, «● En vivo» y el tema que está sonando, si la emisora lo manda («Artista - Tema»), con la **tapa del disco** a la izquierda si se encuentra: las emisoras mandan solo el texto, así que se busca en iTunes (público, sin cuenta; sale de la casa solo «Artista - Tema») y se acepta solo si el artista coincide, para no poner la tapa de otro; quedan guardadas en `~/.cache/tele-cec/radio-tapas` y la misma tapa se ve en el reproductor del celular. `covers = false` lo apaga. OK pausa y sigue (después de una pausa de más de 20 s vuelve a conectar, para escuchar lo que sale en vivo y no lo de hace un rato); ▲ ▼ el volumen; ◀ ▶ o Canal ± cambian de radio, 1 – 9 eligen una de la lista, el **amarillo** muestra la lista encima (Atrás vuelve a la Radio), el **azul** dice qué suena y ■ la cierra. Se acuerda de la última que sonó. Arranca con 3 s de colchón y, si se corta la conexión, vuelve a conectarse sola. Como la Música, puede quedar sonando mientras pasan las fotos (un video de la presentación la pausa) y, con un parlante Bluetooth, abrirla desde el celular no prende la TV.
+- **Radio**: OK sobre Radio en el menú pone **la última que sonó** de una (abajo de la fila dice cuál). El botoncito **Radios ▸** (▶, o el amarillo) muestra la lista de `[apps.radio] stations` (no viene ninguna: se ponen en `config.toml`), con la que suena o la última resaltada; OK (o 1 – 9) abre **mpv** con esa emisora, o la cambia si la Radio ya estaba sonando. La primera vez (todavía no sonó ninguna) OK también muestra la lista. En la TV, una pantalla propia: la emisora, «● En vivo» y el tema que está sonando, si la emisora lo manda («Artista - Tema»), con la **tapa del disco** a la izquierda si se encuentra: las emisoras mandan solo el texto, así que se busca en iTunes (público, sin cuenta; sale de la casa solo «Artista - Tema») y se acepta solo si el artista coincide, para no poner la tapa de otro; quedan guardadas en `~/.cache/tele-cec/radio-tapas` y la misma tapa se ve en el reproductor del celular. `covers = false` lo apaga. OK pausa y sigue (después de una pausa de más de 20 s vuelve a conectar, para escuchar lo que sale en vivo y no lo de hace un rato); ◀ ▶ o Canal ± cambian de radio, 1 – 9 eligen una de la lista, el **amarillo** muestra la lista encima (Atrás vuelve a la Radio), el **azul** dice qué suena y ■ la cierra. Se acuerda de la última que sonó. Arranca con 3 s de colchón y, si se corta la conexión, vuelve a conectarse sola. Como la Música, puede quedar sonando mientras pasan las fotos (un video de la presentación la pausa) y, con un parlante Bluetooth, abrirla desde el celular no prende la TV.
 - **Fotos** abre una presentación con **mpv** en pantalla completa: avanza sola cada 8 s y con ◀ ▶ pasás a mano. La placa de video achica las fotos, hace el zoom y las mueve (antes, con feh, todo lo hacía el procesador), y la foto siguiente se lee mientras se ve la actual: pasar de foto tarda 0,2 s aunque sean de 12 MP y estén en otra máquina. Las fotos sacadas con el celular girado salen derechas. OK la pausa. ▲ hace zoom y las flechas recorren la foto (ver [Teclas](#teclas-por-defecto)).
 - **De dónde**: la primera carpeta de `folders` que tenga videos o fotos. Por defecto, primero los **pendrives** (`/media/<usuario>/<disco>`, donde los monta el escritorio) y después `~/Vídeos` o `~/Imágenes`. El menú muestra cuál va a usar («Pendrive KINGSTON», «~/Vídeos»).
 

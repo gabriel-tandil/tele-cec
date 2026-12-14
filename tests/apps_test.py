@@ -698,9 +698,9 @@ async def main() -> int:
           f"con el canal, el amarillo cicla Mis canciones → Colección → Inicio: {out}")
     ctl.music.channel = False
     out = await press("SELECT", "FORWARD", "BACKWARD", "UP", "DOWN", "NUMBER1", "F1_BLUE")
-    check(out == ["mpris:play-pause", "mpris:next", "mpris:previous", "mpris:volume+", "mpris:volume-",
+    check(out == ["mpris:play-pause", "mpris:next", "mpris:previous",
                   "like", "ov:toast:Volver a Volver\nGabo Ferro · Mancha de Rolando\n1:02 de 3:40 · en pausa"],
-          f"OK, ⏭, ⏮, ▲, ▼, 1 (★ me gusta), azul (qué suena): {out}")
+          f"OK, ⏭, ⏮, ▲ ▼ (nada: el volumen es el de la TV), 1 (★ me gusta), azul (qué suena): {out}")
     out = await press("CHANNEL_UP", "CHANNEL_DOWN", "RIGHT", "LEFT", "FAST_FORWARD", "REWIND")
     check(out == ["mpris:next", "mpris:previous", "mpris:seek+10", "mpris:seek-10", "mpris:seek+60", "mpris:seek-60"],
           f"Canal ± = tema, ◀ ▶ = 10 s, ⏪ ⏩ = 1 min (como en Música y Videos): {out}")
@@ -751,11 +751,11 @@ async def main() -> int:
     check(await ctl.context() == "videos", "contexto 'videos'")
     out = await press("SELECT", "RIGHT", "LEFT", "FAST_FORWARD", "UP", "FORWARD", "CHANNEL_DOWN", "SUB_PICTURE", "F2_RED",
                       "F4_YELLOW", "EXIT", "F1_BLUE")
-    check(out == ["mpv:ok", "mpv:seek+10", "mpv:seek-10", "mpv:seek+60", "mpv:volume+", "ov:toast:Volumen 55 %",
+    check(out == ["mpv:ok", "mpv:seek+10", "mpv:seek-10", "mpv:seek+60",
                   "mpv:next", "mpv:previous", "mpv:sub", "ov:toast:Subtítulos: Español", "mpv:audio",
                   "ov:toast:Audio: Inglés", "mpv:aspect", "ov:toast:Proporción: 4:3", "mpv:osd:cancel", "mpv:info",
                   "ov:toast:Obsession\n1:02 de 1:40:00\nVideo 1 de 3"],
-          f"OK, ▶ ◀ (buscar), ⏩ (1 min), ▲, ⏭, Canal−, CC, rojo, amarillo, Atrás (deja de buscar), azul (qué es): {out}")
+          f"OK, ▶ ◀ (buscar), ⏩ (1 min), ▲ (nada), ⏭, Canal−, CC, rojo, amarillo, Atrás (deja de buscar), azul (qué es): {out}")
     # Con PipeWire, ▲ ▼ son el volumen de la salida (la TV o el Bluetooth), no el del programa: se guarda por salida.
     out_vol: list = []
 
@@ -769,13 +769,13 @@ async def main() -> int:
     _audio_guard.available, _audio_guard.change_volume, _audio_guard.get_volume = (lambda: True), fake_out_change, fake_out_get
     _audio_guard.default_kind = lambda: "bluetooth"
     try:
-        out = await press("UP", "DOWN")
+        out = await press("VOLUME_UP", "VOLUME_DOWN")
     finally:
         (_audio_guard.available, _audio_guard.change_volume, _audio_guard.get_volume,
          _audio_guard.default_kind) = saved_av
     check(out_vol == [("+", 5), ("-", 5)] and "mpv:volume+" not in out
           and out.count("ov:toast:Volumen 40 % · Bluetooth") == 2,
-          f"con PipeWire, ▲ ▼ cambian el volumen de la salida (el del Bluetooth no toca el de la TV): {out_vol} {out}")
+          f"con PipeWire, Vol ± (si la TV los pasa) cambian el volumen de la salida (el del Bluetooth no toca el de la TV): {out_vol} {out}")
     closed.clear()
     ctl.a_close = fake_close  # type: ignore[method-assign]
     ctl.activities["videos"].scrub = False
@@ -1001,7 +1001,7 @@ async def main() -> int:
     check(music[-1:] == ["music:launch"], f"abre Tidal sin poner música: {music}")
     check(await ctl.context() == "tidal_nav", "arranca con las flechas recorriendo la interfaz")
     out = await press("DOWN", "SELECT", "NUMBER0", "DOWN")
-    check(out == ["wtype:Down", "wtype:Return", "nav:stop", "mpris:volume-"], f"▼ y OK van a la app; 0 pasa a controles: {out}")
+    check(out == ["wtype:Down", "wtype:Return", "nav:stop"], f"▼ y OK van a la app; 0 pasa a controles (ahí ▼ no hace nada): {out}")
     ctl.music.resume_on_open, ctl.music.start_in_nav = True, False
     ctl._tidal_nav = False
 
@@ -4564,6 +4564,15 @@ echo '</mame>'
           f"pasa a un video: entero, derecho, sigue la presentación y avisa que suena un video: {fm.sent} {events}")
     await pm._mpv_file(mixed[3])
     check(events == [True, False], f"y al volver a una foto, avisa que terminó: {events}")
+    pm.paused, pm._zoom_paused, pm.zoom = False, False, 0
+    fm.sent.clear()
+    await pm.zoom_out()
+    check(fm.sent == ["video-zoom=-0.32"] and pm.zoom == -1 and not pm.paused,
+          f"Canal − (más chica que la pantalla): la presentación sigue, sin pausar: {fm.sent}")
+    fm.sent.clear()
+    await pm._mpv_file(mixed[4])
+    check("video-zoom=0" in fm.sent and pm.zoom == 0 and not pm.paused,
+          f"y la foto siguiente vuelve entera (ocupa la pantalla): {fm.sent}")
     info = await pm.photo_info()
     check(info == {"path": mixed[1], "index": 2, "total": 5}, f"qué foto es, preguntado a mpv: {info}")
 
@@ -6885,8 +6894,9 @@ echo '</mame>'
         try:
             act = ctl.cfg.action_for("radio", parse_key("FORWARD"))
             check(act == ("radio:next", "radio") and ctl.cfg.action_for("radio", parse_key("NUMBER2"))[0]
-                  == "radio:station:2" and ctl.cfg.action_for("radio", parse_key("UP"))[0] == "radio:volume:+",
-                  f"teclas: ⏭ otra radio, 1 – 9 una de la lista, ▲ volumen: {act}")
+                  == "radio:station:2" and ctl.cfg.action_for("radio", parse_key("UP")) is None
+                  and ctl.cfg.action_for("radio", parse_key("VOLUME_UP"))[0] == "radio:volume:+",
+                  f"teclas: ⏭ otra radio, 1 – 9 una de la lista, ▲ nada (Vol + el volumen): {act}")
             radio_state["pos"] = 0
             start = len(log)
             await ctl.a_radio("next")
