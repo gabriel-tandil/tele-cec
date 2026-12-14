@@ -164,7 +164,7 @@ GTK solo mueve el foco con flechas dentro de cada bloque (una fila de portadas, 
 | ⏪ ⏩ | Buscar de a 1 minuto | Foto anterior / siguiente (también con zoom) |
 | ■ Stop | Cerrar y volver a la pantalla del menú desde la que lo abriste (Videos se acuerda por dónde ibas) | Cerrar y volver a la pantalla del menú desde la que la abriste: la carpeta, Viajes, el mapa… (la música de fondo sigue) |
 | ▲ ▼ | Volumen | ▲ = zoom (ver abajo) · ▼ no hace nada (qué se ve se elige antes, en «¿Qué ver?») |
-| Canal −/+ | Video o tema anterior / siguiente | Zoom directo: Canal + acerca, Canal − aleja |
+| Canal −/+ | Video o tema anterior / siguiente | Zoom directo: Canal + acerca, Canal − aleja (la foto más chica que la pantalla) |
 | Atrás | Cerrar y volver al menú, como ■ (buscando con ◀ ▶: deja de buscar, sin saltar) | Cerrar y volver al menú (con zoom: alejar) |
 | CC (subtítulos) | Videos: subtítulos | La fecha en una esquina (prender / apagar) |
 | 🔵 Azul | Qué es: el nombre (en Música, tema, artista y disco), por dónde va y el número | Qué foto es (carpeta, archivo y número, en letra grande); **otra vez**, con el cartel a la vista: dónde se sacó (un mapa, si tiene GPS) |
@@ -179,13 +179,14 @@ GTK solo mueve el foco con flechas dentro de cada bloque (una fila de portadas, 
 
 En Música, la barra dice abajo a la derecha si está en **aleatorio** y si **repite la lista** o **el tema**. Es lo mismo que muestran los botones del reproductor del celular: se puede cambiar desde cualquiera de los dos.
 
-**Zoom en las fotos** (`fotos_zoom`): ▲ o Canal + acercan la foto y pausan la presentación. Mientras hay zoom:
+**Zoom en las fotos** (`fotos_zoom`): ▲ o Canal + acercan la foto, y Canal − la aleja (más chica que la pantalla); las dos pausan la presentación. Mientras hay zoom:
 
 | Tecla | Fotos con zoom |
 |---|---|
 | ◀ ▶ ▲ ▼ | Mover la foto (ver otra parte) |
-| OK · Canal + | Acercar más (el control Philips manda Canal ± como ⏭ ⏮: hacen lo mismo) |
-| Atrás · Canal − | Alejar; desde el primer paso vuelve a la foto entera |
+| OK · Canal + | Acercar (alejada, hasta la foto entera); el control Philips manda Canal ± como ⏭ ⏮: hacen lo mismo |
+| Canal − | Alejar; sigue más allá de la foto entera (más chica) |
+| Atrás | Un paso hacia la foto entera (alejada: directo a la foto entera) |
 | ▶ · ⏸ | Foto entera de una |
 | ⏪ ⏩ | Foto anterior / siguiente (sale del zoom) |
 

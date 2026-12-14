@@ -416,6 +416,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
     TITLE_FORMAT = TITLE + "|%u|%l|%f"
 
     ZOOM_MAX = 12          # pasos de zoom (cada uno +25 % en feh): ~14 veces la foto ajustada
+    ZOOM_MIN = -4          # y para alejar (Canal −): la foto más chica que la pantalla, hasta ~0,4 veces
     RENDER_DELAY = 0.6     # s sin moverse antes de redibujar suavizado
     # Atajos de feh: el teclado numérico desplaza la foto (las flechas solas cambian de foto o hacen zoom).
     SCROLL_KEYS = {"left": "KP_Left", "right": "KP_Right", "up": "KP_Up", "down": "KP_Down"}
@@ -1696,14 +1697,22 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         return await self.key("d")
 
     # ------------------------------------------------------------ zoom
-    async def zoom_in(self) -> bool:
-        """Acerca un paso. El primero pausa la presentación (si andaba) para que no cambie de foto."""
-        if self.zoom >= self.ZOOM_MAX:
-            return False
+    async def _zoom_start(self) -> bool:
+        """El primer paso de zoom (acercando o alejando) pausa la presentación (si andaba), para que no cambie de foto."""
         if not self.zoom and not self.paused:
             if not await self._pause(True):
                 return False
             self.paused = self._zoom_paused = True
+        return True
+
+    async def zoom_in(self) -> bool:
+        """Acerca un paso (alejada con Canal −, desde el último vuelve a la foto entera)."""
+        if self.zoom >= self.ZOOM_MAX:
+            return False
+        if self.zoom == -1:
+            return await self.fit()
+        if not await self._zoom_start():
+            return False
         if self.backend == "mpv":  # video-zoom va en potencias de 2: 0.32 ≈ +25 %, como un paso de feh
             self._mpv_dirty = True
             ok = await self.mpv.set("video-zoom", round(0.32 * (self.zoom + 1), 2))
@@ -1714,12 +1723,16 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.zoom += 1
         return True
 
-    async def zoom_out(self) -> bool:
-        """Aleja un paso; desde el primero vuelve a la foto entera (y sigue la presentación si el zoom la pausó)."""
-        if not self.zoom:
-            return False
-        if self.zoom == 1:
+    async def zoom_out(self, smaller: bool = True) -> bool:
+        """Aleja un paso; desde el primero vuelve a la foto entera (y sigue la presentación si el zoom la pausó).
+        smaller (Canal −): sin zoom, o ya alejada, la achica más que la pantalla; sin smaller (Atrás), alejada vuelve
+        a la foto entera."""
+        if self.zoom == 1 or (self.zoom < 0 and not smaller):
             return await self.fit()
+        if (not self.zoom and not smaller) or self.zoom <= self.ZOOM_MIN:
+            return False
+        if not await self._zoom_start():
+            return False
         if self.backend == "mpv":
             ok = await self.mpv.set("video-zoom", round(0.32 * (self.zoom - 1), 2))
         else:

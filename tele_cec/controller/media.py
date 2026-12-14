@@ -339,13 +339,14 @@ class MediaMixin:
             await self._fotos_cycle(f, rest)
         elif cmd in ("order", "orden"):
             await self._fotos_order(f, rest)
-        elif cmd == "zoom_in":
+        elif cmd in ("zoom_in", "zoom_out"):
             entering = not f.zoom
-            if await f.zoom_in() and entering:
+            if await (f.zoom_in() if cmd == "zoom_in" else f.zoom_out()) and entering:
                 log.info("Fotos: zoom (flechas mueven la foto)")
-                await self.toast("Zoom: flechas mueven · OK acerca · Atrás aleja · ⏪ ⏩ otra foto", 2500)
-        elif cmd == "zoom_out":
-            await f.zoom_out()
+                await self.toast("Zoom: flechas mueven · Canal ± acerca y aleja · Atrás foto entera · ⏪ ⏩ otra foto",
+                                 2500)
+        elif cmd == "zoom_back":   # Atrás con zoom: un paso hacia la foto entera
+            await f.zoom_out(smaller=False)
         elif cmd in ("fit", "zoom_fit"):
             await f.fit()
         elif cmd == "scroll":

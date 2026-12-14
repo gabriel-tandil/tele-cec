@@ -119,7 +119,7 @@ trusted_click = true            # clic con mouse real vía DevTools (más compat
 #    web:save (guardar la página que se ve en los sitios)  web:fav (guardarla, o sacarla si ya estaba)
 #  Fotos: fotos:next  fotos:previous  fotos:pause  fotos:rotate  fotos:random  fotos:info  fotos:filename  fotos:mode
 #    fotos:date (la fecha en una esquina)  fotos:show_filter (el filtro y el orden arriba)  fotos:favorite (guardar en Favoritas, o sacarla)
-#    fotos:zoom_in  fotos:zoom_out  fotos:fit (sin zoom)  fotos:scroll:left|right|up|down
+#    fotos:zoom_in  fotos:zoom_out  fotos:zoom_back (hacia la foto entera)  fotos:fit (sin zoom)  fotos:scroll:left|right|up|down
 #  Netflix: my_list (Mi lista)  my_list_toggle (★ agregar o quitar)   Tidal: music:lyrics (letras)   Videos: video:aspect (proporción)
 #  YouTube: yt:key:<Tecla> (Up, Down, Left, Right, Return, Escape)  yt:play_pause|play|pause  yt:seek:+10|-10  yt:like
 #  Android: android:key:<Tecla> (a la ventana de scrcpy: Up, Down, Left, Right, Return, 0-9, BackSpace)
@@ -517,7 +517,7 @@ LEFT = "fotos:previous"
 RIGHT = "fotos:next"
 REWIND = "fotos:previous"      # ⏪ ⏩: foto anterior / siguiente (también con zoom)
 FAST_FORWARD = "fotos:next"
-BACKWARD = "fotos:zoom_out"    # Canal ±: zoom directo (Canal + acerca, Canal − aleja); el Philips los manda como ⏭ ⏮
+BACKWARD = "fotos:zoom_out"    # Canal ±: zoom directo (Canal + acerca, Canal − aleja: más chica que la pantalla); el Philips los manda como ⏭ ⏮
 FORWARD = "fotos:zoom_in"
 CHANNEL_DOWN = "fotos:zoom_out"
 CHANNEL_UP = "fotos:zoom_in"
@@ -556,9 +556,9 @@ RIGHT = "fotos:scroll:right"
 SELECT = "fotos:zoom_in"
 ENTER = "fotos:zoom_in"
 CHANNEL_UP = "fotos:zoom_in"
-EXIT = "fotos:zoom_out"       # desde el primer paso vuelve a la foto entera y sigue la presentación
-AN_RETURN = "fotos:zoom_out"
-CHANNEL_DOWN = "fotos:zoom_out"
+EXIT = "fotos:zoom_back"      # un paso hacia la foto entera (alejada: directo); después sigue la presentación
+AN_RETURN = "fotos:zoom_back"
+CHANNEL_DOWN = "fotos:zoom_out"   # (más chica que la pantalla, si se sigue)
 FORWARD = "fotos:zoom_in"     # (el control Philips manda Canal ± como ⏭ ⏮: lo mismo que Canal ±)
 BACKWARD = "fotos:zoom_out"
 REWIND = "fotos:previous"     # ⏪ ⏩: otra foto (sale del zoom)

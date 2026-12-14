@@ -1722,6 +1722,18 @@ async def main() -> int:
     out = await press("FORWARD", "FORWARD")
     check([x for x in out if x.startswith("feh:")] == ["feh:h", "feh:Up", "feh:Up"]
           and await ctl.context() == "fotos_zoom", f"Canal + (⏭ en el Philips) empieza el zoom directo y acerca: {out}")
+    out = await press("BACKWARD", "BACKWARD", "BACKWARD")
+    check([x for x in out if x.startswith("feh:")] == ["feh:Down", "feh:KP_Divide", "feh:h", "feh:h", "feh:Down"]
+          and fotos.zoom == -1
+          and await ctl.context() == "fotos_zoom",
+          f"Canal − aleja; desde la foto entera sigue: más chica que la pantalla: {out}")
+    out = await press("EXIT")
+    check(fotos.zoom == 0 and "feh:KP_Divide" in out and await ctl.context() == "fotos",
+          f"alejada, Atrás vuelve directo a la foto entera: {out}")
+    out = await press("BACKWARD", "FORWARD")
+    check(fotos.zoom == 0 and [x for x in out if x.startswith("feh:")][:2] == ["feh:h", "feh:Down"]
+          and await ctl.context() == "fotos", f"sin zoom, Canal − empieza el zoom alejando; Canal + vuelve: {out}")
+    out = await press("FORWARD")
     out = await press("FAST_FORWARD")
     check([x for x in out if x.startswith("feh:")][:1] == ["feh:next"] and fotos.zoom == 0
           and await ctl.context() == "fotos", f"con zoom, ⏩ pasa a la foto siguiente (y sale del zoom): {out}")
