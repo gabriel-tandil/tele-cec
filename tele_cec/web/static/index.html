@@ -119,7 +119,7 @@
   .mapbox .zb { position: absolute; right: 8px; display: grid; gap: 6px; top: 8px; z-index: 1; }
   .mapbox .zb button { width: 44px; height: 44px; border-radius: 10px; background: rgba(0,0,0,0.62); color: #fff;
     font-size: 26px; font-weight: 700; }
-  .dsel { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; padding: 0 2px; }
+  .dsel { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; padding: 0 2px; }
   .dsel select { font: inherit; font-weight: 700; color: var(--text); background: rgba(255,255,255,0.08);
     border: 2px solid transparent; border-radius: 12px; padding: 11px 10px; width: 100%; min-width: 0; outline: none; }
   .dsel select:disabled { opacity: .45; }
@@ -1477,7 +1477,7 @@ const MATCH_SHORT = ["solo ✓", "", "también «?»", "también «?» y «??»"
 const SEARCH_PREP = "Preparando el buscador (tarda hasta un minuto). Ya se puede escribir.";
 function filterPage(app, root, focus) {
   // Todo junto: texto, personas, fechas, lugar y qué se ve (queda al volver a la página).
-  const fresh = () => ({q: "", y1: 0, m1: 0, y2: 0, m2: 0, kind: "mixed", people: [], levels: {}, alone: false, pq: "", near: null, lq: "", res: null, init: false});
+  const fresh = () => ({q: "", y1: 0, m1: 0, d1: 0, y2: 0, m2: 0, d2: 0, kind: "mixed", people: [], levels: {}, alone: false, pq: "", near: null, lq: "", res: null, init: false});
   let st = fresh();
   const self = {
     title: app.name,
@@ -1658,7 +1658,7 @@ function filterPage(app, root, focus) {
         e.addEventListener("change", () => { onChange(+e.value); sync(); });
         return e;
       };
-      let m1 = null, y1 = null, m2 = null, y2 = null;
+      let m1 = null, y1 = null, m2 = null, y2 = null, d1 = null, d2 = null;
       if (years) {
         const ys = [];
         for (let y = years[1]; y >= years[0]; y--) ys.push([y, String(y)]);
@@ -1667,8 +1667,11 @@ function filterPage(app, root, focus) {
         y1 = sel([[0, "Sin fechas"]].concat(ys), st.y1, (v) => { st.y1 = v; });
         m2 = sel(months, st.m2, (v) => { st.m2 = v; });
         y2 = sel([[0, "Sin «hasta»"]].concat(ys), st.y2, (v) => { st.y2 = v; });
-        const box = (a, b) => { const d = el("div", "dsel"); d.append(a, b); return d; };
-        parts.push(el("div", "sect", "Desde"), box(m1, y1), el("div", "sect", "Hasta (si querés)"), box(m2, y2));
+        // El día (si querés): «Todo el mes» no lo filtra; las de fecha aproximada (sin día) entran igual, al final
+        d1 = sel([[0, "Todo el mes"]], 0, (v) => { st.d1 = v; });
+        d2 = sel([[0, "Todo el mes"]], 0, (v) => { st.d2 = v; });
+        const box = (a, b, c) => { const d = el("div", "dsel"); d.append(a, b, c); return d; };
+        parts.push(el("div", "sect", "Desde"), box(d1, m1, y1), el("div", "sect", "Hasta (si querés)"), box(d2, m2, y2));
       }
       // Fotos o videos (con solo fotos o solo videos, «▶ Ver en la TV» ya no pregunta)
       const kinds = el("div", "seg");
@@ -1701,8 +1704,8 @@ function filterPage(app, root, focus) {
         const p = new URLSearchParams();
         if (st.kind !== "mixed") p.set("kind", st.kind);
         if (st.y1) {
-          const ym = (y, m) => m ? `${y}-${m}` : `${y}`;
-          p.set("date", st.y2 ? `${ym(st.y1, st.m1)}..${ym(st.y2, st.m2)}` : ym(st.y1, st.m1));
+          const ymd = (y, m, d) => m ? (d ? `${y}-${m}-${d}` : `${y}-${m}`) : `${y}`;
+          p.set("date", st.y2 ? `${ymd(st.y1, st.m1, st.d1)}..${ymd(st.y2, st.m2, st.d2)}` : ymd(st.y1, st.m1, st.d1));
         }
         if (st.q.trim()) p.set("q", st.q.trim());
         if (st.people.length) {
@@ -1752,6 +1755,23 @@ function filterPage(app, root, focus) {
         if (years) {
           if (st.y2 && st.y2 < st.y1) { st.y2 = st.y1; y2.value = String(st.y2); }
           if (st.y2 === st.y1 && st.m1 && st.m2 && st.m2 < st.m1) { st.m2 = st.m1; m2.value = String(st.m2); }
+          // Los días: los de ese mes (sin mes, o sin «hasta», no hay día); «hasta» no antes de «desde»
+          const fillDays = (e, y, m, key) => {
+            const n = y && m ? new Date(y, m, 0).getDate() : 0;
+            if (st[key] > n) st[key] = n;
+            if (+e.dataset.n !== n) {
+              e.replaceChildren();
+              [[0, "Todo el mes"]].concat(Array.from({length: n}, (_, i) => [i + 1, String(i + 1)])).forEach(([v, t]) => {
+                const o = el("option", "", t); o.value = v; e.appendChild(o);
+              });
+              e.dataset.n = n;
+            }
+            e.value = String(st[key]);
+            e.disabled = !n;
+          };
+          if (st.y2 === st.y1 && st.m2 === st.m1 && st.m1 && st.d1 && st.d2 && st.d2 < st.d1) st.d2 = st.d1;
+          fillDays(d1, st.y1, st.m1, "d1");
+          fillDays(d2, st.y2, st.m2, "d2");
           m1.disabled = !st.y1; y2.disabled = !st.y1; m2.disabled = !st.y1 || !st.y2;
         }
         if (first) return;   // (al abrir la pantalla: ver abajo)

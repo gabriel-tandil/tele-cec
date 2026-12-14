@@ -4339,6 +4339,20 @@ echo '</mame>'
                                              "date:2015-3..2020-6", "mixed")]
           == ["2015", "diciembre de 2015", "1990 a 2005", "marzo a junio de 2015", "marzo de 2015 a junio de 2020",
               "fotos y videos"], "cómo se llaman")
+    pfd = photos_mod.parse_filter
+    check(pfd("filter:date=2020-11-8") and (pfd("filter:date=2020-11-8").d1, pfd("filter:date=2020-11-8").d2) == (8, 8)
+          and pfd("filter:date=2020-11-8..2020-12-3").mode() == "filter:date=2020-11-8..2020-12-3"
+          and pfd("filter:date=2020-11-8..2020-12").name() == "del 8 de noviembre al 31 de diciembre de 2020"
+          and pfd("filter:date=2020-2-30") is None and pfd("filter:date=2020-11-20..2020-11-8") is None
+          and pfd("filter:date=2020-11-8").replace(start=(2019, 1), end=(2019, 12)).mode() == "filter:date=2019",
+          "con días: AAAA-M-D[..AAAA-M[-D]] (días que existen, y otras fechas sin los días de antes)")
+    tail_m = "filter:date=2020-11-8..2020-11-20"
+    got = [f for f in pd.date_files(pf_root, (2020, 11), (2020, 11), 8, 20)]
+    order, arranged = pd.ordered(got, tail_m)
+    check(names(arranged) == ["VID_20201108_154412.3gp", "VID-20201120-WA0001.mp4", "sin_fecha.png"],
+          f"del 8 al 20: los de esos días y, al final, las de fecha aproximada (solo el mes o el año): {names(arranged)}")
+    mixed_d = pd.mix(got, tail_m)
+    check(names(mixed_d)[-1] == "sin_fecha.png" and len(mixed_d) == 3, f"al azar también, al final: {names(mixed_d)}")
     allm = [f for f in pd.mode_files(pf_root, "mixed") if "/2020/" in f]
     check(names(pd.date_sort(allm)) == ["sin_fecha.png", "IMG_20201101_090000.jpg", "VID_20201108_154412.3gp",
                                         "VID-20201120-WA0001.mp4", "IMG_20201130_185306.jpg"],
@@ -4401,35 +4415,37 @@ echo '</mame>'
         await ctl.a_menu("ok")
         ov = ctl.overlay
         dv = ov.dates_shown
-        check(ctl._menu_mode == "dates" and dv["fields"][1]["value"] == "2020" and dv["fields"][0]["value"] == "todo el año"
-              and dv["fields"][3]["value"] == "—" and dv["what"] == "2020" and dv["count"] == "3 fotos y 2 videos",
+        check(ctl._menu_mode == "dates" and dv["fields"][2]["value"] == "2020" and dv["fields"][1]["value"] == "todo el año"
+              and dv["fields"][5]["value"] == "—" and dv["fields"][0]["off"] and dv["selected"] == 1
+              and [f["cap"] for f in dv["fields"]] == ["día", "mes", "año"] * 2
+              and dv["what"] == "2020" and dv["count"] == "3 fotos y 2 videos",
               f"OK en «Por fecha»: el selector, en el último año, sin «hasta»: {dv}")
         await ctl.a_menu("down")  # el mes: ▼ = el de antes (de «todo el año» a diciembre)
-        check(ov.dates_shown["fields"][0]["value"] == "diciembre" and ov.dates_shown["count"] == "No hay fotos de esas fechas"
+        check(ov.dates_shown["fields"][1]["value"] == "diciembre" and ov.dates_shown["count"] == "No hay fotos de esas fechas"
               and not ov.dates_shown["can_go"], f"▼ en el mes: diciembre, y no hay: {ov.dates_shown}")
         await ctl.a_menu("down")
         check(ov.dates_shown["what"] == "Noviembre de 2020" and ov.dates_shown["count"] == "3 fotos y 2 videos",
               f"noviembre: {ov.dates_shown}")
         for k in ("right", "pick:2", "pick:0", "pick:1"):
             await ctl.a_menu(k)
-        check(ov.dates_shown["fields"][1]["value"] == "201_", f"el año, escribiéndolo con los números: {ov.dates_shown}")
+        check(ov.dates_shown["fields"][2]["value"] == "201_", f"el año, escribiéndolo con los números: {ov.dates_shown}")
         await ctl.a_menu("pick:8")
         check(ctl._dates["y1"] == 2018 and ov.dates_shown["what"] == "Noviembre de 2018"
               and ov.dates_shown["count"] == "1 foto · 1 con fecha aproximada", f"2018: {ov.dates_shown}")
-        for k in ("right", "right", "up", "up", "up"):  # hasta: el año (desde «—»: 2018, 2019, 2020)
+        for k in ("right", "right", "right", "up", "up", "up"):  # hasta: el año (desde «—»: 2018, 2019, 2020)
             await ctl.a_menu(k)
         check(ov.dates_shown["what"] == "Noviembre de 2018 a diciembre de 2020" and ov.dates_shown["count"] ==
               "4 fotos y 2 videos · 1 con fecha aproximada", f"con «hasta»: {ov.dates_shown}")
         for _ in range(4):
             await ctl.a_menu("down")  # 2020 → 2019 → 2018 → sin «hasta» (no baja de «desde»)
-        check(ctl._dates["y2"] is None and ov.dates_shown["fields"][3]["value"] == "—", "más atrás que «desde»: sin «hasta»")
+        check(ctl._dates["y2"] is None and ov.dates_shown["fields"][5]["value"] == "—", "más atrás que «desde»: sin «hasta»")
         await ctl.a_menu("back")
         check(ctl._menu_mode == "folders", "Atrás: a Carpetas")
         ctl._menu_items, ctl._menu_sel = rows, rows.index(row)   # (la fila de fechas agregada arriba)
         await ctl.a_menu("ok")
         check(ctl._menu_mode == "dates" and ctl._dates["y1"] == 2018 and ctl._dates["m1"] == 11,
               "al volver a entrar, lo último elegido")
-        for k in ("right", "right", "right", "up", "up", "up"):
+        for k in ("right", "right", "right", "right", "up", "up", "up"):
             await ctl.a_menu(k)
         switched: list = []
 
@@ -4445,6 +4461,51 @@ echo '</mame>'
             ctl._menu_switch = real_sw  # type: ignore[method-assign]
         check(switched and switched[0]["mode"] == "filter:date=2018-11..2020" and switched[0]["folder"] == str(root),
               f"OK: abre la presentación de esas fechas: {switched}")
+        # El día: un casillero más, a la izquierda del mes («todo el mes» no filtra)
+        ctl._menu_open, ctl._menu_mode = True, "folders"
+        ctl._menu_items, ctl._menu_sel = rows, rows.index(row)
+        ctl._dates = {}
+        await ctl.a_menu("ok")
+        await ctl.a_menu("left")   # del mes («todo el año») al día: sin mes, no hay día
+        await ctl.a_menu("up")
+        check(ov.dates_shown["fields"][0]["off"] and ctl._dates["d1"] == 0 and "primero elegí el mes" in ov.dates_shown["hint"],
+              f"sin mes, el día no se puede elegir (y lo dice): {ov.dates_shown['hint']}")
+        for k in ("right", "down", "down"):   # noviembre de 2020
+            await ctl.a_menu(k)
+        await ctl.a_menu("left")
+        check(ov.dates_shown["fields"][0]["value"] == "todo el mes" and ov.dates_shown["fields"][0]["next"] == "1"
+              and ov.dates_shown["fields"][0]["prev"] == "30", f"con mes: el día, «todo el mes» (▲ 1, ▼ 30): {ov.dates_shown['fields'][0]}")
+        for k in ("pick:0", "pick:8"):
+            await ctl.a_menu(k)
+        check(ctl._dates["d1"] == 8 and ov.dates_shown["what"] == "8 de noviembre de 2020"
+              and ov.dates_shown["count"] == "1 foto y 1 video · 1 con fecha aproximada, al final",
+              f"el día con los números (dos cifras): ese día, y la de solo el mes entra al final: {ov.dates_shown}")
+        await ctl.a_menu("pick:4")
+        check(ctl._dates["d1"] == 4, "una cifra que no puede seguir (4 a 9): ya es el día")
+        await ctl.a_menu("pick:9")   # 9 (ninguna) ... vuelve a 8 con ▲ ▼
+        for k in ("down",):
+            await ctl.a_menu(k)
+        check(ctl._dates["d1"] == 8, f"▼ en el día: el de antes: {ctl._dates['d1']}")
+        for k in ("right", "right", "right", "up"):   # hasta: el día (empieza en el mismo, y ▲ el siguiente)
+            await ctl.a_menu(k)
+        for _ in range(11):
+            await ctl.a_menu("up")
+        check((ctl._dates["y2"], ctl._dates["m2"], ctl._dates["d2"]) == (2020, 11, 20)
+              and ov.dates_shown["what"] == "Del 8 al 20 de noviembre de 2020"
+              and ov.dates_shown["count"] == "1 foto y 2 videos · 1 con fecha aproximada, al final",
+              f"hasta el 20: {ov.dates_shown['what']} · {ov.dates_shown['count']}")
+        switched.clear()
+        ctl._menu_switch = fake_switch  # type: ignore[method-assign]
+        try:
+            await ctl.a_menu("right")
+            await ctl.a_menu("right")
+            await ctl.a_menu("right")
+            await ctl.a_menu("ok")
+            await asyncio.sleep(0)
+        finally:
+            ctl._menu_switch = real_sw  # type: ignore[method-assign]
+        check(switched and switched[0]["mode"] == "filter:date=2020-11-8..2020-11-20",
+              f"OK: esos días: {switched}")
         ctl._menu_open, ctl._menu_mode = False, "activities"
         await ov.hide()  # el «Abriendo…» (la presentación no se abrió de verdad)
         # 3 mientras se mira: el selector encima, con las fechas que se ven; Atrás sigue la presentación

@@ -117,8 +117,8 @@ class FiltersMenuMixin:
         if act.faces_in(root) or flt.people:
             items.append(row("people", "Personas: " + (flt.who or f"{len(flt.people)}") if flt.people else "Personas: —",
                              "Varias: donde están juntas", "personas.svg"))
-        items.append(row("dates", "Fechas: " + P.date_range_text(flt.start, flt.end) if flt.dated else "Fechas: —",
-                         "Desde qué mes y año (y hasta cuál)", "calendario.svg"))
+        items.append(row("dates", "Fechas: " + P.date_range_text(flt.start, flt.end, flt.d1, flt.d2) if flt.dated else "Fechas: —",
+                         "Desde qué día, mes o año (y hasta cuál)", "calendario.svg"))
         if act.places_in(root) or flt.near or flt.days:
             items.append(row("place", f"Lugar: cerca de {flt.where}" if flt.near and flt.where
                              else "Lugar: este lugar" if flt.near else "Lugar: —",

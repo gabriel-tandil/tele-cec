@@ -259,14 +259,21 @@ class MenuWeb:
         files = await act.filter_files(root, flt)
         if files is None:
             return {"error": act.searcher.error or "No se pudo buscar"}
+        tail: set[str] = set()
         if flt.q:
             await asyncio.to_thread(photosearch_mod.remember, flt.q)
         else:
-            files = await asyncio.to_thread(act.date_sort, files)  # de la más vieja (como en la TV, sin elegir con 2)
+            # de la más vieja (como en la TV, sin elegir con 2); con un día elegido, las de fecha aproximada al final
+            tail = await asyncio.to_thread(act.approx_tail, files, flt.mode())
+            head = await asyncio.to_thread(act.date_sort, [f for f in files if f not in tail])
+            files = head + (await asyncio.to_thread(act.date_sort, [f for f in files if f in tail]) if tail else [])
         videos = sum(1 for f in files if photos.is_video(f))
         from ..controller.menu import _count_text  # noqa: PLC0415
+        count = _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt)
+        if tail:
+            count += f" · {len(tail)} con fecha aproximada, al final"
         return {"what": flt.name(), "mode": flt.mode(), "total": len(files), "photos": len(files) - videos, "videos": videos,
-                "count": _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt),
+                "count": count,
                 "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in files[:PHOTO_PREVIEW]]}
 
     def photo_order(self, mode: str, fallback: str = "", step: bool = False) -> dict[str, Any]:
@@ -339,8 +346,7 @@ class MenuWeb:
             if order == "random":
                 seed = seed or random.randrange(1, 2 ** 31)
                 key = (str(root), mode, seed)
-                files = list(files)
-                random.Random(seed).shuffle(files)
+                files = await asyncio.to_thread(act.mix, list(files), mode, random.Random(seed))
             else:
                 seed = 0
             if len(self._lists) > 4:

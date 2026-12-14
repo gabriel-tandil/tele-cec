@@ -757,23 +757,25 @@ class Panel:
             self.date_grid.remove(child)
         fields = list(msg.get("fields") or [])
         sel = int(msg.get("selected") or 0)
-        width_chars = [11, 4, 11, 4]   # «todo el año» / «septiembre»; el año
+        half = max(1, len(fields) // 2)   # los de «desde» (día, mes y año; antes, mes y año) y los de «hasta»
+        widths = {"día": 11, "mes": 11, "año": 4}   # «todo el mes» / «todo el año» / «septiembre»; el año
 
         def small(text: str, cls: str) -> Gtk.Label:
             lbl = Gtk.Label(label=text)
             lbl.get_style_context().add_class(cls)
             return lbl
-        for side, (label, col) in enumerate((("Desde", 0), ("Hasta (si querés)", 2))):
+        for side, (label, col) in enumerate((("Desde", 0), ("Hasta (si querés)", half))):
             cap = small(label, "date-side")
             cap.set_halign(Gtk.Align.START)
-            self.date_grid.attach(cap, col + side, 0, 2, 1)
-        for i, f in enumerate(fields[:4]):
-            col = i + (1 if i >= 2 else 0)   # un hueco entre «desde» y «hasta»
+            self.date_grid.attach(cap, col + side, 0, half, 1)
+        for i, f in enumerate(fields[:2 * half]):
+            col = i + (1 if i >= half else 0)   # un hueco entre «desde» y «hasta»
             on = i == sel
             self.date_grid.attach(small(("▲ " + str(f.get("next") or "")) if on and f.get("next") else " ",
                                         "date-near"), col, 1, 1, 1)
             cell = Gtk.Label(label=str(f.get("value") or ""))
-            cell.set_width_chars(width_chars[i])
+            cap_text = str(f.get("cap") or ("mes" if i % 2 == 0 else "año"))
+            cell.set_width_chars(widths.get(cap_text, 11))
             ctx = cell.get_style_context()
             ctx.add_class("date-cell")
             if on:
@@ -783,16 +785,16 @@ class Panel:
             self.date_grid.attach(cell, col, 2, 1, 1)
             self.date_grid.attach(small(("▼ " + str(f.get("prev") or "")) if on and f.get("prev") else " ",
                                         "date-near"), col, 3, 1, 1)
-            self.date_grid.attach(small("mes" if i % 2 == 0 else "año", "date-cap"), col, 4, 1, 1)
+            self.date_grid.attach(small(cap_text, "date-cap"), col, 4, 1, 1)
         gap = Gtk.Label(label="")
         gap.set_size_request(round(self.font * 1.2), -1)
-        self.date_grid.attach(gap, 2, 2, 1, 1)
+        self.date_grid.attach(gap, half, 2, 1, 1)
         self.date_what.set_text(str(msg.get("what") or ""))
         self.date_count.set_text(str(msg.get("count") or ""))
         ctx = self.date_go.get_style_context()
         for c in ("sel", "off"):
             ctx.remove_class(c)
-        if sel == 4:
+        if sel == 2 * half:   # «▶ Ver», después de los casilleros
             ctx.add_class("sel")
         if not msg.get("can_go", True):
             ctx.add_class("off")
@@ -1028,12 +1030,15 @@ def _capture(path: str, page: str) -> int:
     elif page == "fechas":
         months = ["enero", "febrero", "marzo", "abril"]
         panel.handle({"op": "dates", "title": "Fotos · Por fecha", "selected": 1, "can_go": True,
-                      "fields": [{"value": months[2], "prev": months[1], "next": months[3]},
-                                 {"value": "2015", "prev": "2014", "next": "2016"},
-                                 {"value": "junio", "prev": "mayo", "next": "julio"},
-                                 {"value": "2020", "prev": "2019", "next": "2021"}],
-                      "what": "De marzo de 2015 a junio de 2020", "count": "12.345 fotos y 321 videos · 98 con "
-                      "fecha aproximada", "hint": "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver · Atrás volver"})
+                      "fields": [{"value": "15", "prev": "14", "next": "16", "cap": "día"},
+                                 {"value": months[2], "prev": months[1], "next": months[3], "cap": "mes"},
+                                 {"value": "2015", "prev": "2014", "next": "2016", "cap": "año"},
+                                 {"value": "todo el mes", "cap": "día"},
+                                 {"value": "junio", "prev": "mayo", "next": "julio", "cap": "mes"},
+                                 {"value": "2020", "prev": "2019", "next": "2021", "cap": "año"}],
+                      "what": "Del 15 de marzo de 2015 al 30 de junio de 2020", "count": "12.345 fotos y 321 videos · "
+                      "98 con fecha aproximada, al final",
+                      "hint": "◀ ▶ elegir · ▲ ▼ cambiar · números: el día o el año · OK ver · Atrás volver"})
     elif page in ("sonido", "silencio"):
         mute = page == "silencio"
         panel.handle({"op": "show", "title": "Sonido", "numbers": False, "selected": 0,

@@ -24,6 +24,7 @@ Mientras suena un video, la música de Tidal de fondo se pausa (on_video, lo pon
 
 from __future__ import annotations
 
+import calendar
 import asyncio
 import dataclasses
 import hashlib
@@ -127,6 +128,18 @@ class Filter:
     match: int = faces.MATCH_DEFAULT      # qué caras cuentan: solo las confirmadas, o también las parecidas (ver faces)
     alone: bool = False                   # y nadie más: ninguna otra cara, ni desconocida (ver faces.files_with)
     matches: tuple[int, ...] = ()         # qué caras cuentan, una por persona (si difieren; si no, vale match)
+    d1: int = 0                           # el día de start (0: desde el principio de ese mes)
+    d2: int = 0                           # el día de end (0: hasta el final de ese mes)
+
+    @property
+    def has_days(self) -> bool:
+        """Si las fechas eligen un día (no solo meses o años): ahí las de fecha aproximada van al final."""
+        return self.dated and bool(self.d1 or self.d2)
+
+    def day_bounds(self) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+        """((año, mes, día), (año, mes, día)) de las fechas, los dos incluidos (sin día: el mes entero)."""
+        assert self.start and self.end
+        return (self.start[0], self.start[1], self.d1 or 1), (self.end[0], self.end[1], self.d2 or 31)
 
     def levels(self) -> list[int]:
         """Qué caras cuentan de cada persona, en el orden de people (matches, o match para todas)."""
@@ -149,7 +162,11 @@ class Filter:
         parts: dict[str, str] = {}
         if self.kind != "mixed":
             parts["kind"] = self.kind
-        if self.start and self.end:
+        if self.start and self.end and (self.d1 or self.d2):
+            a = f"{self.start[0]}-{self.start[1]}" + (f"-{self.d1}" if self.d1 else "")
+            b = f"{self.end[0]}-{self.end[1]}" + (f"-{self.d2}" if self.d2 else "")
+            parts["date"] = a if a == b else f"{a}..{b}"
+        elif self.start and self.end:
             a = ym(*self.start, True)
             b = ym(*self.end, False)
             if self.start == self.end:
@@ -184,6 +201,8 @@ class Filter:
     def replace(self, **kw: Any) -> Filter:
         if "people" in kw and "matches" not in kw:   # otras personas: los niveles de las de antes no valen
             kw["matches"] = ()
+        if ("start" in kw or "end" in kw) and "d1" not in kw and "d2" not in kw:   # otras fechas: sin los días de antes
+            kw["d1"] = kw["d2"] = 0
         return dataclasses.replace(self, **kw)
 
     def parts_text(self, kind: bool = True) -> list[str]:
@@ -202,7 +221,7 @@ class Filter:
         if self.near:
             out.append(f"cerca de {self.where}" if self.where else "este lugar")
         if self.start and self.end:
-            out.append(date_range_text(self.start, self.end))
+            out.append(date_range_text(self.start, self.end, self.d1, self.d2))
         if kind and self.kind != "mixed":
             out.append(MODE_NAMES[self.kind])
         return out
@@ -211,18 +230,28 @@ class Filter:
         return " · ".join(self.parts_text()) or MODE_NAMES["mixed"]
 
 
-def _parse_dates(text: str) -> tuple[YM, YM] | None:
-    """((año, mes), (año, mes)) de «2015», «2015-3», «2015-3..2018», «1990..2005-6» (con los meses completos)."""
-    ym = r"((?:18|19|20)\d{2})(?:-(\d{1,2}))?"
-    m = re.fullmatch(ym + r"(?:\.\." + ym + ")?", text or "")
+def _parse_dates(text: str) -> tuple[YM, YM, int, int] | None:
+    """((año, mes), (año, mes), día de start, día de end) de «2015», «2015-3», «2015-3..2018», «1990..2005-6» (con
+    los meses completos: día 0) o con días: «2015-4-15» (ese día), «2015-4-15..2015-5-3», «2015-4-15..2015-5»."""
+    ymd = r"((?:18|19|20)\d{2})(?:-(\d{1,2})(?:-(\d{1,2}))?)?"
+    m = re.fullmatch(ymd + r"(?:\.\." + ymd + ")?", text or "")
     if not m:
         return None
-    y1, m1 = int(m.group(1)), int(m.group(2) or 0)
-    y2, m2 = (int(m.group(3)), int(m.group(4) or 0)) if m.group(3) else (y1, m1)
-    if m1 > 12 or m2 > 12:
+    y1, m1, d1 = int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0)
+    if m.group(4):
+        y2, m2, d2 = int(m.group(4)), int(m.group(5) or 0), int(m.group(6) or 0)
+    else:
+        y2, m2, d2 = y1, m1, d1
+    if m1 > 12 or m2 > 12 or d1 > _month_len(y1, m1 or 1) or d2 > _month_len(y2, m2 or 12):
         return None
     start, end = (y1, m1 or 1), (y2, m2 or 12)
-    return (start, end) if start <= end else None
+    if (start[0], start[1], d1 or 1) > (end[0], end[1], d2 or 31):
+        return None
+    return start, end, d1, d2
+
+
+def _month_len(y: int, m: int) -> int:
+    return calendar.monthrange(y, m)[1]
 
 
 def parse_filter(mode: str | None) -> Filter | None:
@@ -288,12 +317,13 @@ def parse_filter(mode: str | None) -> Filter | None:
             alone = qs["alone"][0] == "1"
         if kind not in MODES or (dates is None and not q and near is None and days is None and not people):
             return None
-        return Filter(kind, *(dates or (None, None)), q=q, near=near, where=where, days=days, trip=trip,
-                      people=people, who=who, match=match, alone=alone, matches=matches)
+        return Filter(kind, *(dates[:2] if dates else (None, None)), q=q, near=near, where=where, days=days, trip=trip,
+                      people=people, who=who, match=match, alone=alone, matches=matches,
+                      d1=dates[2] if dates else 0, d2=dates[3] if dates else 0)
     m = re.fullmatch(DATE + r":([0-9.\-]+)(?::(photos|mixed|videos))?", mode)
     if m:
         dates = _parse_dates(m.group(1))
-        return Filter(m.group(2) or "mixed", *dates) if dates else None
+        return Filter(m.group(2) or "mixed", *dates[:2], d1=dates[2], d2=dates[3]) if dates else None
     m = re.fullmatch(SEARCH + r":(photos|mixed|videos):(.+)", mode, re.S)
     if m and m.group(2).strip():
         return Filter(m.group(1), q=" ".join(m.group(2).split())[:200])
@@ -366,8 +396,13 @@ def days_text(a: str, b: str) -> str:
     return f"del {d1} de {months[m1 - 1]} de {y1} al {d2} de {months[m2 - 1]} de {y2}"
 
 
-def date_range_text(start: YM, end: YM) -> str:
-    """«marzo de 2015», «2015», «2015 a 2020», «marzo a junio de 2015», «marzo de 2015 a junio de 2020»."""
+def date_range_text(start: YM, end: YM, d1: int = 0, d2: int = 0) -> str:
+    """«marzo de 2015», «2015», «2015 a 2020», «marzo a junio de 2015», «marzo de 2015 a junio de 2020»; con días,
+    «15 de abril de 2015», «del 15 de abril al 3 de mayo de 2015» (sin el día de una punta: el mes entero)."""
+    if d1 or d2:
+        a = f"{start[0]:04d}{start[1]:02d}{d1 or 1:02d}"
+        b = f"{end[0]:04d}{end[1]:02d}{d2 or _month_len(*end):02d}"
+        return days_text(a, b)
     months = photodates.MONTHS
     whole = start[1] == 1 and end[1] == 12
     if start == end:
@@ -708,13 +743,40 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     def ordered(self, files: list[str], mode: str) -> tuple[str, list[str]]:
         """(el orden, la lista ordenada) como la arma la presentación, sin tocar nada de la que se ve (también para
-        mirar «solo en el celular»). Al azar vuelve sin mezclar: la mezcla la hace quien la usa."""
+        mirar «solo en el celular»). Al azar vuelve sin mezclar: la mezcla la hace quien la usa (mix). Con fechas
+        que eligen un día, las de fecha aproximada (sin ese día) van al final, en el mismo orden."""
         order = self.order or self.default_order(mode, files)
         if order == "relevance" and not parse_search_mode(mode):
             order = self.default_order(mode, files)  # «por parecido» sin una búsqueda: el de siempre de ese modo
         if len(files) < 2:
             order = self.order or "folder"
+        tail = self.approx_tail(files, mode)
+        if tail:
+            head = [f for f in files if f not in tail]
+            return order, self._ordered(head, mode, order) + self._ordered([f for f in files if f in tail], mode, order)
         return order, self._ordered(files, mode, order)
+
+    def approx_tail(self, files: list[str], mode: str) -> set[str]:
+        """Con fechas que eligen un día: las de fecha aproximada (de las que no se sabe el día), que van al final."""
+        flt = parse_filter(mode)
+        if flt is None or not flt.has_days:
+            return set()
+        known = photodates.dates().known(files)
+        out = set()
+        for f in files:
+            parts = photodates.date_parts(f, known.get(f))
+            if parts is None or not parts[2] or parts[3]:
+                out.add(f)
+        return out
+
+    def mix(self, files: list[str], mode: str, rnd: random.Random | None = None) -> list[str]:
+        """Al azar: mezcladas, pero las de fecha aproximada (ver approx_tail) siguen al final."""
+        rnd = rnd or random.Random()
+        tail = self.approx_tail(files, mode)
+        head, rest = [f for f in files if f not in tail], [f for f in files if f in tail]
+        rnd.shuffle(head)
+        rnd.shuffle(rest)
+        return head + rest
 
     def _ordered(self, files: list[str], mode: str, order: str) -> list[str]:
         if order in ("oldest", "newest"):
@@ -821,7 +883,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             await step("viaje", self.day_files, *flt.days)
         if flt.dated:
             assert flt.start and flt.end
-            await step("fechas", self.date_files, flt.start, flt.end)
+            await step("fechas", self.date_files, flt.start, flt.end, flt.d1, flt.d2)
         if flt.near:   # entre las que dejaron los de antes (el lugar recorre una por una: con pocas, al instante)
             among: set[str] | None = None
             for lst in lists:
@@ -1058,11 +1120,12 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         # la lista, no: ~0,7 s en la Pi con ~56.000).
         stamp = (str(folder), mtime, len(files), photodates.dates().count())
         if b is not None and b[0] == stamp:
-            self._buckets = by_folder[str(folder)] = (stamp, b[1], b[2], time.monotonic(), b[4])
+            self._buckets = by_folder[str(folder)] = (stamp, b[1], b[2], time.monotonic(), b[4], b[5])
             return b[1]
         known = photodates.dates().known(files)
         out: dict[tuple[int, int], list[str]] = {}
         ranges: dict[tuple[int, int], list[str]] = {}
+        by_day: dict[tuple[int, int], dict[int, list[str]]] = {}   # de cada mes, por día (0: no se sabe el día)
         for f in files:
             parts = photodates.date_parts(f, known.get(f))
             if parts is None:
@@ -1071,8 +1134,10 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
                 ranges.setdefault((parts[0], parts[3]), []).append(f)
             else:
                 out.setdefault((parts[0], parts[1] or 0), []).append(f)
+                if parts[1]:
+                    by_day.setdefault((parts[0], parts[1]), {}).setdefault(parts[2] or 0, []).append(f)
         videos = {k: sum(1 for f in fs if is_video(f)) for d in (out, ranges) for k, fs in d.items()}
-        self._buckets = by_folder[str(folder)] = (stamp, out, ranges, time.monotonic(), videos)
+        self._buckets = by_folder[str(folder)] = (stamp, out, ranges, time.monotonic(), videos, by_day)
         return out
 
     def date_ranges(self, folder: Path) -> dict[tuple[int, int], list[str]]:
@@ -1081,17 +1146,38 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
             return {}
         return self._buckets[2]
 
-    def date_files(self, folder: Path, start: YM, end: YM) -> list[str]:
-        """Los archivos de `start` a `end` ((año, mes), los dos incluidos), con las de fecha aproximada que podrían
-        ser de esos meses: las que solo tienen el año (2015 entra en marzo de 2015) o un rango de años
-        («entre 1900 y 1980» entra en 1950). Primero las aproximadas."""
+    def _edge_days(self, k: YM, start: YM, end: YM, d1: int, d2: int) -> tuple[list[str], list[str]] | None:
+        """En un mes de la punta de unas fechas con día (abril, en «del 15 de abril al 3 de mayo»): (las de esos días,
+        las de ese mes sin día: podrían ser de cualquiera). None si ese mes entra entero."""
+        lo = d1 if k == start and d1 else 1
+        hi = d2 if k == end and d2 else 31
+        if lo == 1 and hi == 31:
+            return None
+        days = (self._buckets[5] if self._buckets is not None else {}).get(k, {})
+        return [f for d, fs in sorted(days.items()) if d and lo <= d <= hi for f in fs], list(days.get(0, []))
+
+    def date_files(self, folder: Path, start: YM, end: YM, d1: int = 0, d2: int = 0) -> list[str]:
+        """Los archivos de `start` a `end` ((año, mes), los dos incluidos; d1 y d2: desde y hasta qué día de esos
+        meses, 0 = el mes entero), con las de fecha aproximada que podrían ser de esas fechas: las que solo tienen el
+        año (2015 entra en marzo de 2015), un rango de años («entre 1900 y 1980» entra en 1950) o, con días, el mes
+        (abril de 2015 entra en el 15 de abril). Primero las aproximadas."""
         buckets = self.date_buckets(folder) or {}
         approx = [f for (r0, r1), fs in sorted(self.date_ranges(folder).items()) if r0 <= end[0] and r1 >= start[0]
                   for f in fs]
         approx += [f for (y, m), fs in sorted(buckets.items()) if not m and start[0] <= y <= end[0] for f in fs]
-        return approx + [f for (y, m), fs in sorted(buckets.items()) if m and start <= (y, m) <= end for f in fs]
+        exact: list[str] = []
+        for k, fs in sorted(buckets.items()):
+            if not k[1] or not start <= k <= end:
+                continue
+            edge = self._edge_days(k, start, end, d1, d2) if (d1 or d2) else None
+            if edge is None:
+                exact += fs
+            else:
+                exact += edge[0]
+                approx += edge[1]
+        return approx + exact
 
-    def date_count(self, folder: Path, start: YM, end: YM) -> tuple[int, int, int]:
+    def date_count(self, folder: Path, start: YM, end: YM, d1: int = 0, d2: int = 0) -> tuple[int, int, int]:
         """(fotos, videos, cuántas de esas con fecha aproximada) de `start` a `end` (como date_files, sin armar
         la lista: con cada tecla del selector)."""
         buckets = self.date_buckets(folder)
@@ -1100,9 +1186,19 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         ranges, videos = self._buckets[2], self._buckets[4]
         keys = [k for k in buckets if (start <= k <= end if k[1] else start[0] <= k[0] <= end[0])]
         rkeys = [r for r in ranges if r[0] <= end[0] and r[1] >= start[0]]
-        total = sum(len(buckets[k]) for k in keys) + sum(len(ranges[r]) for r in rkeys)
-        vids = sum(videos.get(k, 0) for k in keys) + sum(videos.get(r, 0) for r in rkeys)
-        exact = sum(len(buckets[k]) for k in keys if k[1])
+        total = vids = exact = 0
+        for k in keys:
+            edge = self._edge_days(k, start, end, d1, d2) if (k[1] and (d1 or d2)) else None
+            if edge is None:
+                total += len(buckets[k])
+                vids += videos.get(k, 0)
+                exact += len(buckets[k]) if k[1] else 0
+            else:
+                total += len(edge[0]) + len(edge[1])
+                vids += sum(1 for f in edge[0] + edge[1] if is_video(f))
+                exact += len(edge[0])
+        total += sum(len(ranges[r]) for r in rkeys)
+        vids += sum(videos.get(r, 0) for r in rkeys)
         return total - vids, vids, total - exact
 
     def date_years(self, folder: Path) -> tuple[int, int] | None:
@@ -1380,7 +1476,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self._filter_sent = None
         self._paused_sent = None
         if self.random_order:
-            files, start = self.shuffle_from(files, start)
+            files, start = self.shuffle_from(files, start, mode)
         ok = await (self._open_mpv(files, start) if self.use_mpv(mode) else self._open_feh(folder, files, start))
         if ok:
             self.current_folder, self.mode = folder, mode
@@ -1425,11 +1521,11 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         first = os.path.dirname(files[0]) if files else ""
         return any(os.path.dirname(f) != first for f in files)
 
-    def shuffle_from(self, files: list[str], start: str | None) -> tuple[list[str], str | None]:
-        """La lista mezclada; si se viene de otro modo (start), primero la foto que se veía (o la más cercana)."""
+    def shuffle_from(self, files: list[str], start: str | None, mode: str = "") -> tuple[list[str], str | None]:
+        """La lista mezclada; si se viene de otro modo (start), primero la foto que se veía (o la más cercana). Con
+        fechas que eligen un día, las de fecha aproximada quedan al final (ver mix)."""
         first = files[self._start_at(files, start)] if start else None
-        out = [f for f in files if f != first]
-        random.shuffle(out)
+        out = self.mix([f for f in files if f != first], mode)
         return ([first, *out], first) if first else (out, None)
 
     @staticmethod

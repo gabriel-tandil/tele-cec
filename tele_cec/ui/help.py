@@ -142,7 +142,7 @@ SUB_ACTIONS = {
               "show_filter": "El filtro y el orden arriba (mostrar / ocultar)",
               "favorite": "Guardar la foto en Favoritas (otra vez: sacarla)",
               "order": "Orden: al azar → más vieja → más nueva → por carpeta",
-              "dates": "Elegir por fecha: desde y hasta qué mes y año",
+              "dates": "Elegir por fecha: desde y hasta qué día, mes o año",
               "search": "Buscar y filtrar: texto, personas, fechas y lugar, todo junto",
               "place": "Fotos de este lugar (otra vez: sin el lugar)",
               "photomap": "El mapa de las fotos: elegir una zona o un lugar",

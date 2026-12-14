@@ -3,6 +3,7 @@ sonido y la ayuda."""
 
 from __future__ import annotations
 
+import calendar
 import asyncio
 import datetime
 import logging
@@ -267,7 +268,7 @@ def _favorites_item(act: activities_mod.PhotosActivity, path: Path, everywhere: 
 def _dates_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
     """«Por fecha» en la carpeta configurada: abre el selector de fechas (desde y hasta)."""
     return {"kind": "dates", "path": str(root), "name": activities_mod.photos.DATES_DIR, "icon": "calendario.svg",
-            "enabled": True, "current": False, "sub": "Elegí desde qué mes y año (y hasta cuál, si querés)"}
+            "enabled": True, "current": False, "sub": "Elegí desde qué día, mes o año (y hasta cuál, si querés)"}
 
 
 def _search_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
@@ -354,14 +355,22 @@ def _count_text(photos_n: int, videos_n: int, unit: tuple[str, str]) -> str:
     return " y ".join(parts)
 
 
+# «Por fecha» en la TV: los casilleros, de izquierda a derecha (desde día, mes y año; hasta día, mes y año; «▶ Ver»)
+DATE_DAY1, DATE_MONTH1, DATE_YEAR1, DATE_DAY2, DATE_MONTH2, DATE_YEAR2, DATE_GO = range(7)
+
+
+def _month_days(y: int, m: int) -> int:
+    return calendar.monthrange(y, m)[1]
+
+
 def dates_summary(act: activities_mod.PhotosActivity, root: Path, start: tuple[int, int],
-                  end: tuple[int, int], kind: str = "mixed") -> tuple[str, str, int]:
+                  end: tuple[int, int], kind: str = "mixed", d1: int = 0, d2: int = 0) -> tuple[str, str, int]:
     """(«De marzo de 2015 a junio de 2020», «1.234 fotos y 20 videos · 98 con fecha aproximada», cuántos).
-    kind «photos» o «videos»: solo esos (lo que se estaba mirando)."""
-    photos_n, videos_n, approx = act.date_count(root, start, end)
+    kind «photos» o «videos»: solo esos (lo que se estaba mirando). d1, d2: los días (0 = el mes entero)."""
+    photos_n, videos_n, approx = act.date_count(root, start, end, d1, d2)
     if kind != "mixed":
         photos_n, videos_n, approx = (photos_n, 0, 0) if kind == "photos" else (0, videos_n, 0)
-    what = activities_mod.photos.date_range_text(start, end)
+    what = activities_mod.photos.date_range_text(start, end, d1, d2)
     if kind != "mixed":
         what += f", {activities_mod.photos.MODE_NAMES[kind]}"
     total = photos_n + videos_n
@@ -369,7 +378,7 @@ def dates_summary(act: activities_mod.PhotosActivity, root: Path, start: tuple[i
         return what[:1].upper() + what[1:], "No hay fotos de esas fechas", 0
     count = _count_text(photos_n, videos_n, act.unit)
     if approx:
-        count += f" · {approx} con fecha aproximada"
+        count += f" · {approx} con fecha aproximada" + (", al final" if d1 or d2 else "")
     return what[:1].upper() + what[1:], count, total
 
 
@@ -2080,7 +2089,7 @@ class MenuMixin:
     # ---------------------------------------------------------------- «Por fecha» (Fotos): desde y hasta
     async def dates_open(self, root: Path, fotos: activities_mod.PhotosActivity | None = None,
                          base: activities_mod.photos.Filter | None = None) -> None:
-        """El selector de fechas: desde (mes y año) y, si se quiere, hasta. Desde Carpetas ▸ «Por fecha» o, con
+        """El selector de fechas: desde (día, mes y año) y, si se quiere, hasta. Desde Carpetas ▸ «Por fecha» o, con
         `fotos` (3 mientras se mira), sobre la presentación (que se pausa; Atrás la sigue)."""
         act = self.activities["fotos"]
         assert isinstance(act, activities_mod.PhotosActivity)
@@ -2093,24 +2102,30 @@ class MenuMixin:
             return
         old = self._dates if self._dates.get("root") == root else {}
         start, end = old.get("start"), old.get("end")
+        d1, d2 = old.get("d1r", 0), old.get("d2r", 0)
         if fotos is not None:
-            dm = activities_mod.photos.parse_date_mode(fotos.mode)
-            if dm:
-                start, end = dm  # lo que se está mirando
+            dm = activities_mod.photos.parse_filter(fotos.mode)
+            if dm and dm.dated:
+                start, end, d1, d2 = dm.start, dm.end, dm.d1, dm.d2  # lo que se está mirando
             else:  # la fecha de la foto que se ve
                 info = await fotos.photo_info()
                 full = await asyncio.to_thread(photodates.dates().date_of, info["path"]) if info else None
                 parts = photodates.date_parts(info["path"], full) if info else None
                 if parts and not parts[3]:
                     start, end = (parts[0], parts[1] or 1), (parts[0], parts[1] or 12)
+                    d1 = d2 = 0
         if base is not None and base.dated:   # desde la pantalla de filtros: las fechas que ya tiene
-            start, end = base.start, base.end
+            start, end, d1, d2 = base.start, base.end, base.d1, base.d2
         if start is None:
-            start, end = (years[1], 1), (years[1], 12)
-        st = {"root": root, "years": years, "field": 0, "typed": "", "resume": False, "over_show": fotos is not None,
-              "y1": start[0], "m1": 0 if start[1] == 1 and end[1] == 12 else start[1], "y2": None, "m2": 0}
-        if end != (st["y1"], st["m1"] or 12):  # no es solo ese mes (o ese año): con «hasta»
-            st["y2"], st["m2"] = end[0], 0 if end[1] == 12 else end[1]
+            start, end, d1, d2 = (years[1], 1), (years[1], 12), 0, 0
+        m1 = start[1] if d1 or not (start[1] == 1 and end[1] == 12) else 0
+        st = {"root": root, "years": years, "field": DATE_MONTH1, "typed": "", "resume": False,
+              "over_show": fotos is not None, "y1": start[0], "m1": m1, "d1": d1 if m1 else 0, "y2": None, "m2": 0,
+              "d2": 0}
+        if end != (st["y1"], st["m1"] or 12) or d2 != st["d1"]:  # no es solo ese día, mes o año: con «hasta»
+            st["y2"] = end[0]
+            st["m2"] = end[1] if d2 or end[1] != 12 else 0
+            st["d2"] = d2 if st["m2"] else 0
         if fotos is not None:  # lo que se estaba mirando (lo buscado, solo videos…) sigue igual con otras fechas
             flt = activities_mod.photos.parse_filter(fotos.mode)
             st["base"] = fotos.base_filter()  # lo demás del filtro (texto, lugar…) queda
@@ -2129,12 +2144,13 @@ class MenuMixin:
         log.info("Menú: Fotos · Por fecha")
 
     @staticmethod
-    def _dates_range(st: dict) -> tuple[tuple[int, int], tuple[int, int]]:
-        """((año, mes), (año, mes)) de lo elegido: sin «hasta», solo ese mes (o ese año, si es «todo el año»)."""
-        start = (st["y1"], st["m1"] or 1)
+    def _dates_range(st: dict) -> tuple[tuple[int, int], tuple[int, int], int, int]:
+        """((año, mes), (año, mes), día, día) de lo elegido: sin «hasta», solo ese día, mes o año (día 0: el mes
+        entero; «todo el año»: sin día)."""
+        start, d1 = (st["y1"], st["m1"] or 1), st["d1"] if st["m1"] else 0
         if st["y2"] is None:
-            return start, (st["y1"], st["m1"] or 12)
-        return start, (st["y2"], st["m2"] or 12)
+            return start, (st["y1"], st["m1"] or 12), d1, d1
+        return start, (st["y2"], st["m2"] or 12), d1, st["d2"] if st["m2"] else 0
 
     async def _dates_render(self, note: str = "") -> None:
         st = self._dates
@@ -2147,45 +2163,62 @@ class MenuMixin:
         def cell(value: str, prev: str = "", nxt: str = "", off: bool = False) -> dict:
             return {"value": value, "prev": prev, "next": nxt, "off": off}
 
-        typed = st["typed"]
-        y1 = (typed + "_" * (4 - len(typed))) if typed and st["field"] in (0, 1) else str(st["y1"])
-        y2 = ((typed + "_" * (4 - len(typed))) if typed and st["field"] in (2, 3)
-              else str(st["y2"]) if st["y2"] is not None else "—")
+        typed, f = st["typed"], st["field"]
+
+        def typing(field: int, n: int) -> str:
+            return (typed + "_" * (n - len(typed))) if typed and f == field else ""
+        y1 = typing(DATE_YEAR1, 4) or str(st["y1"])
+        y2 = typing(DATE_YEAR2, 4) or (str(st["y2"]) if st["y2"] is not None else "—")
         m_prev = lambda m: month((m - 1) % 13, True)   # noqa: E731
         m_next = lambda m: month((m + 1) % 13, True)   # noqa: E731
+
+        def day_cell(field: int, d: int, y: int | None, m: int) -> dict:
+            if y is None or not m:   # sin «hasta», o «todo el año»: no hay día que elegir
+                return cell("—", off=True)
+            n = _month_days(y, m)
+            name = lambda x: str(x) if x else "todo el mes"   # noqa: E731
+            return cell(typing(field, 2) or name(d), name((d - 1) % (n + 1)), name((d + 1) % (n + 1)))
         fields = [
+            day_cell(DATE_DAY1, st["d1"], st["y1"], st["m1"]),
             cell(month(st["m1"], True), m_prev(st["m1"]), m_next(st["m1"])),
             cell(y1, str(st["y1"] - 1) if st["y1"] > lo else "", str(st["y1"] + 1) if st["y1"] < hi else ""),
+            day_cell(DATE_DAY2, st["d2"], st["y2"], st["m2"]),
             cell(month(st["m2"], False) if st["y2"] is not None else "—", "", "", off=st["y2"] is None),
             cell(y2, str(st["y2"] - 1) if st["y2"] is not None and st["y2"] > st["y1"] else
                  ("—" if st["y2"] is not None else ""),
                  str((st["y2"] or st["y1"] - 1) + 1) if (st["y2"] or 0) < hi else "", off=st["y2"] is None),
         ]
         if st["y2"] is not None:
-            fields[2]["prev"], fields[2]["next"] = m_prev(st["m2"]), m_next(st["m2"])
+            fields[DATE_MONTH2]["prev"], fields[DATE_MONTH2]["next"] = m_prev(st["m2"]), m_next(st["m2"])
+        for c, cap in zip(fields, ("día", "mes", "año") * 2):
+            c["cap"] = cap
         act = self.activities["fotos"]
-        st["start"], st["end"] = self._dates_range(st)  # lo elegido: queda para la próxima vez
+        st["start"], st["end"], st["d1r"], st["d2r"] = self._dates_range(st)  # lo elegido: queda para la próxima vez
         what, count, total = await asyncio.to_thread(dates_summary, act, st["root"], st["start"], st["end"],
-                                                     st.get("kind", "mixed"))
+                                                     st.get("kind", "mixed"), st["d1r"], st["d2r"])
         st["total"] = total
         base = st.get("base")
         others = base.replace(start=None, end=None, days=None, trip="").parts_text(kind=False) if base else []
         if others and total:
             count = f"{count} · y además: {' · '.join(others)}"
-        hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el año · OK ver"
+        hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el día o el año · OK ver"
         hint += " · Rojo sacar las fechas" if self._dates_can_clear() else " · Atrás volver"
         title = f"Fotos · {activities_mod.photos.DATES_DIR}" + (f" · con {' · '.join(others)}" if others else "")
         await self.overlay.dates(title, fields, st["field"], what, count, note or hint, bool(total), bool(note))
         self._menu_restart_timer()
 
     def _dates_fix(self) -> None:
-        """Que «hasta» no quede antes de «desde»."""
+        """Que «hasta» no quede antes de «desde», y que los días existan en su mes (sin mes, sin día)."""
         st = self._dates
         if st["y2"] is not None:
             if st["y2"] < st["y1"]:
                 st["y2"] = st["y1"]
             if st["y2"] == st["y1"] and st["m1"] and st["m2"] and st["m2"] < st["m1"]:
                 st["m2"] = st["m1"]
+            if (st["y2"], st["m2"]) == (st["y1"], st["m1"]) and st["m1"] and st["d1"] and st["d2"] and st["d2"] < st["d1"]:
+                st["d2"] = st["d1"]
+        for d, y, m in (("d1", "y1", "m1"), ("d2", "y2", "m2")):
+            st[d] = min(st[d], _month_days(st[y], st[m])) if st[y] is not None and st[m] else 0
 
     def _dates_can_clear(self) -> bool:
         """Rojo saca las fechas: sobre una presentación con fechas o con una búsqueda (queda la búsqueda sola)."""
@@ -2205,17 +2238,34 @@ class MenuMixin:
         f = st["field"]
         note = ""
         if sub == "pick" and rest.isdigit():
-            st["typed"] = (st["typed"] + rest)[-4:] if st["field"] < 4 else ""
-            if st["field"] == 4:
-                st["field"] = 1
-                st["typed"] = rest
+            if f == DATE_GO:   # sobre «▶ Ver»: el año de «desde»
+                st["field"], st["typed"] = DATE_YEAR1, ""
+            f = st["field"]
+            if f in (DATE_DAY1, DATE_DAY2):   # el día: dos cifras (o una que ya no puede seguir: 4 a 9)
+                y, m = (st["y1"], st["m1"]) if f == DATE_DAY1 else (st["y2"], st["m2"])
+                if y is None or not m:
+                    await self._dates_render("Para elegir el día, primero elegí el mes")
+                    return
+                st["typed"] = (st["typed"] + rest)[-2:]
+                if len(st["typed"]) == 2 or int(st["typed"]) > 3:
+                    d = int(st["typed"])
+                    st["typed"] = ""
+                    n = _month_days(y, m)
+                    if not 1 <= d <= n:
+                        note = f"{photodates.MONTHS[m - 1].capitalize()} tiene {n} días"
+                        d = max(1, min(n, d))
+                    st["d1" if f == DATE_DAY1 else "d2"] = d
+                    self._dates_fix()
+                await self._dates_render(note)
+                return
+            st["typed"] = (st["typed"] + rest)[-4:]   # en el mes o el año: el año de ese lado
             if len(st["typed"]) == 4:
                 y = int(st["typed"])
                 st["typed"] = ""
                 if not lo <= y <= hi:
                     note = f"Hay fotos de {lo} a {hi}"
                     y = max(lo, min(hi, y))
-                if st["field"] in (0, 1):
+                if f < DATE_DAY2:
                     st["y1"] = y
                 else:
                     st["y2"] = max(y, st["y1"])
@@ -2225,17 +2275,25 @@ class MenuMixin:
         if st["typed"] and sub not in ("ok",):
             st["typed"] = ""  # a medio escribir: otra tecla lo descarta
         if sub in ("left", "right"):
-            st["field"] = max(0, min(4, f + (1 if sub == "right" else -1)))
+            st["field"] = max(0, min(DATE_GO, f + (1 if sub == "right" else -1)))
             if sub == "left" and f == 0:
                 await self._dates_back()
                 return
-        elif sub in ("up", "down") and f < 4:
+        elif sub in ("up", "down") and f < DATE_GO:
             d = 1 if sub == "up" else -1
-            if f == 0:
+            if f in (DATE_DAY1, DATE_DAY2):
+                if f == DATE_DAY2 and st["y2"] is None:   # «hasta» empieza en el mismo mes que «desde»
+                    st["y2"], st["m2"], st["d2"] = st["y1"], st["m1"], st["d1"]
+                y, m, key = (st["y1"], st["m1"], "d1") if f == DATE_DAY1 else (st["y2"], st["m2"], "d2")
+                if not m:
+                    note = "Para elegir el día, primero elegí el mes"
+                else:
+                    st[key] = (st[key] + d) % (_month_days(y, m) + 1)   # 0 = todo el mes
+            elif f == DATE_MONTH1:
                 st["m1"] = (st["m1"] + d) % 13
-            elif f == 1:
+            elif f == DATE_YEAR1:
                 st["y1"] = max(lo, min(hi, st["y1"] + d))
-            elif f == 2:
+            elif f == DATE_MONTH2:
                 if st["y2"] is None:
                     st["y2"], st["m2"] = st["y1"], 0
                 st["m2"] = (st["m2"] + d) % 13
@@ -2243,7 +2301,7 @@ class MenuMixin:
                 if st["y2"] is None:
                     st["y2"] = st["y1"] if d > 0 else None
                 elif st["y2"] + d < st["y1"]:
-                    st["y2"], st["m2"] = None, 0  # más atrás que «desde»: sin «hasta»
+                    st["y2"], st["m2"], st["d2"] = None, 0, 0  # más atrás que «desde»: sin «hasta»
                 else:
                     st["y2"] = min(hi, st["y2"] + d)
             self._dates_fix()
@@ -2273,9 +2331,9 @@ class MenuMixin:
         if not st.get("total"):
             await self._dates_render("No hay fotos de esas fechas: cambialas con ▲ ▼")
             return
-        start, end = self._dates_range(st)
+        start, end, d1, d2 = self._dates_range(st)
         base = st.get("base") or activities_mod.photos.Filter(st.get("kind", "mixed"))
-        mode = base.replace(start=start, end=end, days=None, trip="").mode()  # las fechas nuevas, lo demás igual
+        mode = base.replace(start=start, end=end, d1=d1, d2=d2, days=None, trip="").mode()  # fechas nuevas, lo demás igual
         log.info("Menú: Fotos de %s", activities_mod.photos.mode_name(mode))
         await self._fotos_reopen(str(st["root"]), mode, f"Buscando «{st['q']}»…" if st.get("q") else "Abriendo Fotos…")
 
