@@ -447,6 +447,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self.show_filter = self._load_show_filter()   # mostrarlo o no (8 en el control)
         self._trips: tuple | None = None  # los viajes (ver trip_list)
         self._filter_sent: str | None = None
+        self._paused_sent: bool | None = None   # el «En pausa» de arriba a la derecha (ver _send_paused)
         self.search_found: dict[str, tuple[str, int]] = {}   # {lo buscado: (en inglés, cuántas)} para los avisos
         self.random_order = False   # la presentación abierta va al azar (la lista ya se mezcló)
         self._show_year = False     # «Un día como hoy»: el año de cada foto en una esquina
@@ -1376,6 +1377,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         # Arriba a la izquierda, mientras se mira: qué filtra y en qué orden (8 lo muestra u oculta).
         self._filter_label = self.filter_text(mode)
         self._filter_sent = None
+        self._paused_sent = None
         if self.random_order:
             files, start = self.shuffle_from(files, start)
         ok = await (self._open_mpv(files, start) if self.use_mpv(mode) else self._open_feh(folder, files, start))
@@ -1491,6 +1493,7 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         self._zoom_paused = False
         await self._set_video(is_video(path))
         await self._send_filter()  # (el script ya cargó: recién ahora se le puede pedir)
+        await self._send_paused()
         await self._update_corner(path)
         await self._update_names(path)
 
@@ -1661,7 +1664,15 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         if ok:
             self.paused = not self.paused
             self._zoom_paused = False
+            await self._send_paused()
         return ok
+
+    async def _send_paused(self) -> None:
+        """«En pausa» arriba a la derecha mientras la presentación está en pausa (no la que pausó el zoom). Con mpv."""
+        want = self.paused and not self._zoom_paused and self.backend == "mpv"
+        if self._paused_sent != want:
+            self._paused_sent = want
+            await self.mpv.command("script-message-to", CORNER, "paused", "1" if want else "")
 
     async def rotate(self) -> bool:
         """Gira la foto (rojo)."""

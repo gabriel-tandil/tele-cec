@@ -515,14 +515,16 @@ AN_RETURN = "close:radio"
 [keys.fotos]                  # Fotos (mpv; o feh con viewer = "feh")
 LEFT = "fotos:previous"
 RIGHT = "fotos:next"
-BACKWARD = "fotos:previous"    # ⏮ ⏭ · Canal ±: foto anterior / siguiente (con zoom acercan y alejan, como Canal ±)
-FORWARD = "fotos:next"
-CHANNEL_DOWN = "fotos:previous"
-CHANNEL_UP = "fotos:next"
+REWIND = "fotos:previous"      # ⏪ ⏩: foto anterior / siguiente (también con zoom)
+FAST_FORWARD = "fotos:next"
+BACKWARD = "fotos:zoom_out"    # Canal ±: zoom directo (Canal + acerca, Canal − aleja); el Philips los manda como ⏭ ⏮
+FORWARD = "fotos:zoom_in"
+CHANNEL_DOWN = "fotos:zoom_out"
+CHANNEL_UP = "fotos:zoom_in"
 SELECT = "fotos:pause"        # pausar o seguir la presentación
 ENTER = "fotos:pause"
 # Con Tidal de fondo (abrir Fotos no la cierra), ⏯ pausa la música; sin música, la presentación.
-PLAY = "fotos:media_play_pause"
+PLAY = "fotos:media_play"     # ▶ y ⏸: la música de fondo; sin música, ▶ sigue la presentación y ⏸ la pausa o sigue
 PAUSE = "fotos:media_play_pause"
 PAUSE_PLAY_FUNCTION = "fotos:media_play_pause"
 STOP = "close:fotos"          # ■ = cerrar y volver al menú (la música de fondo sigue)
@@ -533,7 +535,7 @@ F2_RED = "fotos:rotate"       # rojo = girar la foto
 F4_YELLOW = "fotos:random"    # amarillo = una foto al azar
 F3_GREEN = ""                  # verde: libre (muchas TVs lo usan para sus propias funciones)
 UP = "fotos:zoom_in"          # ▲ = zoom (pausa la presentación; ver [keys.fotos_zoom])
-DOWN = "fotos:mode"           # ▼ = solo fotos → fotos y videos → solo videos (sigue desde la foto que se veía)
+DOWN = ""                     # ▼: nada (qué se ve se elige antes de empezar, en «¿Qué ver?»)
 SUB_PICTURE = "fotos:date"    # CC = la fecha (el día, el mes o el año) y quién está: nada → fecha → fecha y nombres → nombres
 NUMBER1 = "fotos:favorite"    # 1 = ★ guardar la foto en Favoritas (otra vez: sacarla); se ven desde Carpetas ▸
 NUMBER2 = "fotos:order"       # 2 = el orden: al azar → de la más vieja → de la más nueva → carpeta por carpeta (queda elegido)
@@ -559,6 +561,8 @@ AN_RETURN = "fotos:zoom_out"
 CHANNEL_DOWN = "fotos:zoom_out"
 FORWARD = "fotos:zoom_in"     # (el control Philips manda Canal ± como ⏭ ⏮: lo mismo que Canal ±)
 BACKWARD = "fotos:zoom_out"
+REWIND = "fotos:previous"     # ⏪ ⏩: otra foto (sale del zoom)
+FAST_FORWARD = "fotos:next"
 PLAY = "fotos:fit"            # ⏯ = foto entera de una y sigue la presentación
 PAUSE = "fotos:fit"
 PAUSE_PLAY_FUNCTION = "fotos:fit"

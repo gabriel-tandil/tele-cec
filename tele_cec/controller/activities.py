@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .. import apps as activities_mod
 from ..apps import photodates
-from ..apps.photos import MODE_NAMES, MODES, ORDER_NAMES, TODAY, is_favorites, parse_filter
+from ..apps.photos import MODE_NAMES, ORDER_NAMES, TODAY, is_favorites, parse_filter
 from ..system import audio as audio_mod
 
 log = logging.getLogger("tele")
@@ -233,25 +233,23 @@ class ActivitiesMixin:
         fotos = self.activities.get("fotos")
         await self.overlay.hide()  # el panel no muestra avisos encima de «Abriendo…»
         flt = parse_filter(mode)
-        kind = flt.kind if flt else mode if mode in MODES else "mixed"
-        nxt = MODES[(MODES.index(kind) + 1) % len(MODES)]
         if mode == TODAY:
             what = f"Un día como hoy: las fotos del {photodates.month_day_text(datetime.date.today())} de otros años"
-            down = "Ver toda la carpeta"
         elif is_favorites(mode):
-            what, down = "★ Favoritas: las guardadas con 1", "Ver toda la carpeta"
+            what = "★ Favoritas: las guardadas con 1"
         elif flt:
             _en, n = getattr(fotos, "search_found", {}).get(flt.q, ("", 0)) if flt.q else ("", 0)
             found = f" ({n} {'resultado' if n == 1 else 'resultados'})" if n else ""
-            what, down = f"Filtro: {flt.name()}{found}", f"Cambiar a {MODE_NAMES[nxt]} (sigue el filtro)"
+            what = f"Filtro: {flt.name()}{found}"
         else:
-            what, down = f"Toda la carpeta, {MODE_NAMES.get(mode, mode)}", f"Cambiar a {MODE_NAMES[nxt]}"
+            what = f"Toda la carpeta, {MODE_NAMES.get(mode, mode)}"
         order = fotos.planned_order(mode) if isinstance(fotos, activities_mod.PhotosActivity) else ""
         order_text = ORDER_NAMES.get(order, "") or "carpeta por carpeta (al azar si hay subcarpetas)"
         rows = [("Se ve", what),
                 ("Orden", order_text),
-                ("OK", "Pausar o seguir la presentación (◀ ▶ anterior y siguiente)"),
-                ("▼", down),
+                ("OK", "Pausar o seguir la presentación"),
+                ("◀ ▶  ⏪ ⏩", "Foto anterior y siguiente"),
+                ("Canal ±", "Zoom: acercar y alejar (con zoom, las flechas mueven la foto)"),
                 ("2", "Cambiar el orden"),
                 ("4  3", "Buscar y filtrar (todo junto) · por fecha"),
                 ("5  6  7", "Fotos de este lugar · mapa · viajes"),

@@ -116,3 +116,20 @@ mp.register_script_message("names", function(...)
         .. table.concat(lines, "\\N")
     nm:update()
 end)
+
+-- Arriba a la derecha: la presentación en pausa (dos barritas y «En pausa»). tele-cec lo pide con
+-- script-message-to tele_cec_corner paused 1  (vacío lo saca). Las barritas son un dibujo: ⏸ no está en todas las
+-- fuentes.
+local pz = mp.create_osd_overlay("ass-events")
+pz.res_x, pz.res_y = 1920, 1080
+mp.register_script_message("paused", function(on)
+    if not on or on == "" then
+        pz:remove()
+        return
+    end
+    local style = "\\shad1\\bord2.5\\1c&HFFFFFF&\\3c&H000000&\\1a&H20&"
+    local bars = "{\\an7\\pos(1700,34)" .. style .. "\\p1}m 0 0 l 11 0 l 11 34 l 0 34 m 20 0 l 31 0 l 31 34 l 20 34{\\p0}"
+    local text = "{\\an9\\pos(1880,30)\\fs34\\b1" .. style .. "}En pausa"
+    pz.data = bars .. "\n" .. text
+    pz:update()
+end)

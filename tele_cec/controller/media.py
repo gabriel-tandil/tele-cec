@@ -237,9 +237,12 @@ class MediaMixin:
             # Antes pasaban los temas de Tidal de fondo; ahora siempre las fotos (con zoom son las cómodas).
             await (f.next() if cmd == "media_next" else f.previous())
             await f.photo_changed()
-        elif cmd == "media_play_pause":
+        elif cmd in ("media_play_pause", "media_play"):
+            # ▶ (media_play) solo sigue: sin música de fondo, retoma la presentación o el video si estaba en pausa
+            only_play = cmd == "media_play"
             if f._video_now:  # suena un video (la música ya está en pausa): ⏯ es del video
-                await f.toggle_pause()
+                if f.paused or not only_play:
+                    await f.toggle_pause()
             elif not self.music.running() and self._local_background() is not None:
                 await self._local_background().play_pause()  # la música local o la Radio de fondo: ⏯ es de ella
             elif self.music.running():  # Tidal de fondo: ⏯ es de la música
@@ -249,7 +252,7 @@ class MediaMixin:
                 what = {"Playing": "♪", "Paused": "♪ en pausa"}.get(st.get("status", ""), "♪")
                 title = " — ".join(x for x in (st.get("title"), st.get("artist")) if x)
                 await self.toast(f"{what} {title}".strip(), 2500)
-            else:
+            elif f.paused or not only_play:
                 await f.toggle_pause()
         elif cmd == "info":
             info = await f.photo_info()
@@ -340,7 +343,7 @@ class MediaMixin:
             entering = not f.zoom
             if await f.zoom_in() and entering:
                 log.info("Fotos: zoom (flechas mueven la foto)")
-                await self.toast("Zoom: flechas mueven · OK acerca · Atrás aleja", 2500)
+                await self.toast("Zoom: flechas mueven · OK acerca · Atrás aleja · ⏪ ⏩ otra foto", 2500)
         elif cmd == "zoom_out":
             await f.zoom_out()
         elif cmd in ("fit", "zoom_fit"):

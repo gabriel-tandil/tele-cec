@@ -898,19 +898,14 @@ async def main() -> int:
     from tele_cec.ui import help as help_t
     check(any(k == "CC" and d == "Subtítulos" for k, d in help_t.rows(ctl.cfg, "player")), "la Ayuda la muestra como CC")
 
-    print("Fotos: modos (▼)")
+    print("Fotos: ▼ no cambia qué se ve")
     fotos.current_folder = fotos.current_folder or Path("/mnt/fotos-red")
+    mode_before = fotos.mode
     out = await press("DOWN")
-    opened_now = [x for x in out if x.startswith("fotos:")]
-    check(opened_now == ["fotos:close", f"fotos:open:{fotos.current_folder.name}:mixed:desde:IMG_0001.jpg"]
-          and fotos.mode == "mixed" and any(x.startswith("ov:toast:Fotos: fotos y videos") for x in out)
-          and ctl.current_app() == "fotos" and not ctl._switching,
-          f"▼ pasa a «fotos y videos» en la misma carpeta, desde la foto que se veía, y avisa: {out}")
-    out = await press("DOWN")
-    check(fotos.mode == "videos" and any(":videos:" in x for x in out), f"▼ otra vez: «solo videos»: {out}")
-    out = await press("DOWN")
-    check(fotos.mode == "photos" and any(x.startswith("ov:toast:Fotos: solo fotos") for x in out),
-          f"y otra vez: vuelve a «solo fotos»: {out}")
+    check(not any(x.startswith("fotos:") for x in out) and fotos.mode == mode_before and ctl.current_app() == "fotos",
+          f"▼ no hace nada (qué se ve se elige antes, en «¿Qué ver?»): {out}")
+    out = await press("FAST_FORWARD", "REWIND")
+    check(out == ["feh:next", "feh:previous"], f"⏩ ⏪ pasan las fotos, como ◀ ▶: {out}")
 
     print("Fotos: zoom")
     fotos.RENDER_DELAY = 0.05
@@ -1722,11 +1717,15 @@ async def main() -> int:
     out = await press("PAUSE_PLAY_FUNCTION")
     check(out[:1] == ["mpris:play-pause"] and any(x.startswith("ov:toast:♪") for x in out),
           f"⏯ maneja la música (y avisa qué suena): {out}")
-    out = await press("FORWARD", "BACKWARD")
-    check(out == ["feh:next", "feh:previous"], f"⏭ ⏮ pasan las fotos aunque suene música: {out}")
-    out = await press("UP", "FORWARD")
+    out = await press("FAST_FORWARD", "REWIND")
+    check(out == ["feh:next", "feh:previous"], f"⏩ ⏪ pasan las fotos aunque suene música: {out}")
+    out = await press("FORWARD", "FORWARD")
     check([x for x in out if x.startswith("feh:")] == ["feh:h", "feh:Up", "feh:Up"]
-          and await ctl.context() == "fotos_zoom", f"con zoom, ⏭ acerca (como Canal +), aunque suene música: {out}")
+          and await ctl.context() == "fotos_zoom", f"Canal + (⏭ en el Philips) empieza el zoom directo y acerca: {out}")
+    out = await press("FAST_FORWARD")
+    check([x for x in out if x.startswith("feh:")][:1] == ["feh:next"] and fotos.zoom == 0
+          and await ctl.context() == "fotos", f"con zoom, ⏩ pasa a la foto siguiente (y sale del zoom): {out}")
+    out = await press("UP", "FORWARD")
     out = await press("PLAY")
     check(await ctl.context() == "fotos", f"⏯ con zoom: foto entera y sigue: {out}")
     out = await press("SELECT", "RIGHT")
@@ -1782,8 +1781,13 @@ async def main() -> int:
           f"ir a Netflix cierra las fotos y la música: {opened(out)}")
     fotos.on = False
     out = await press("ROOT_MENU", "NUMBER4")
-    out = await press("PAUSE_PLAY_FUNCTION", "FORWARD")
-    check(out == ["feh:h", "feh:next"], f"sin música, ⏯ pausa las fotos y ⏭ pasa de foto: {out}")
+    out = await press("PAUSE_PLAY_FUNCTION", "FAST_FORWARD")
+    check(out == ["feh:h", "feh:next"], f"sin música, ⏯ pausa las fotos y ⏩ pasa de foto: {out}")
+    out = await press("PLAY", "PLAY")
+    check(out == ["feh:h"] and not fotos.paused, f"sin música, ▶ sigue la presentación si estaba en pausa (y nada más): {out}")
+    out = await press("PAUSE")
+    check(out == ["feh:h"] and fotos.paused, f"sin música, ⏸ la pausa: {out}")
+    await press("PAUSE")
 
     print("Ayuda")
     out = await press("ROOT_MENU")

@@ -1243,7 +1243,7 @@ class MenuMixin:
                           "sub": (_contents_text(len(files), len(subfolders), act.unit) or "con sus subcarpetas")
                           if has else act.empty_in_folder, "enabled": has, "current": False})
         if isinstance(act, activities_mod.PhotosActivity) and not act.command and shutil.which("mpv"):
-            # Los otros modos (▼ también los cambia mientras se mira). Cuántos hay se sabe si ya se recorrió.
+            # Los otros modos. Cuántos hay se sabe si ya se recorrió.
             counts = act.counts(path)
             photos, videos = counts if counts else (None, None)
             if videos is None and activities_mod.count_media(path, activities_mod.VIDEO_EXT) == 0:
@@ -1257,7 +1257,7 @@ class MenuMixin:
             order = (activities_mod.photos.ORDER_NAMES[act.order] if act.order  # el elegido con 2
                      else "al azar" if spread else "")
             # Una sola fila; OK pregunta qué ver: solo fotos, fotos y videos o solo videos (resaltado lo último que
-            # se eligió; ▼ también lo cambia mientras se mira).
+            # se eligió).
             names = activities_mod.photos.MODE_NAMES
             first = items[-1]
             first.update(name="▶ Ver esta carpeta", enabled=not nothing,
@@ -1580,7 +1580,7 @@ class MenuMixin:
                    next((i for i, c in enumerate(item["choices"]) if c["enabled"]), 0))
         self._menu_items, self._menu_sel = items, sel
         title = f"{self._picker_title_text} · ¿Qué ver?"
-        hint = "▲ ▼ elegir · OK empezar · Atrás volver · ▼ también lo cambia mientras mirás"
+        hint = "▲ ▼ elegir · OK empezar · Atrás volver"
         self._order_view = (title, hint)
         await self.overlay.show(items, sel, title=title, numbers=False, hint=hint)
         log.info("Menú: %s · ¿qué ver?", self._picker_title_text)
