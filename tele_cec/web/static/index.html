@@ -119,10 +119,11 @@
   .mapbox .zb { position: absolute; right: 8px; display: grid; gap: 6px; top: 8px; z-index: 1; }
   .mapbox .zb button { width: 44px; height: 44px; border-radius: 10px; background: rgba(0,0,0,0.62); color: #fff;
     font-size: 26px; font-weight: 700; }
-  .dsel { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; padding: 0 2px; }
+  .dsel { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr) minmax(0, 1fr); gap: 8px; padding: 0 2px; }
   .dsel select { font: inherit; font-weight: 700; color: var(--text); background: rgba(255,255,255,0.08);
-    border: 2px solid transparent; border-radius: 12px; padding: 11px 10px; width: 100%; min-width: 0; outline: none; }
+    border: 2px solid transparent; border-radius: 12px; padding: 11px 8px; width: 100%; min-width: 0; outline: none; }
   .dsel select:disabled { opacity: .45; }
+  .dsel select.empty { color: var(--faint); }   /* «Día», «Mes», «Año»: sin elegir (todo) */
   .dsel option { color: #111; }
   .dsum { text-align: center; margin: 18px 6px 4px; }
   .dsum .what { font-weight: 700; font-size: 18px; }
@@ -1662,14 +1663,16 @@ function filterPage(app, root, focus) {
       if (years) {
         const ys = [];
         for (let y = years[1]; y >= years[0]; y--) ys.push([y, String(y)]);
-        const months = [[0, "Todo el año"]].concat(r0.months.map((m, i) => [i + 1, m]));
+        const months = [[0, "Mes"]].concat(r0.months.map((m, i) => [i + 1, m]));
         m1 = sel(months, st.m1, (v) => { st.m1 = v; });
-        y1 = sel([[0, "Sin fechas"]].concat(ys), st.y1, (v) => { st.y1 = v; });
+        y1 = sel([[0, "Año"]].concat(ys), st.y1, (v) => { st.y1 = v; });
         m2 = sel(months, st.m2, (v) => { st.m2 = v; });
-        y2 = sel([[0, "Sin «hasta»"]].concat(ys), st.y2, (v) => { st.y2 = v; });
-        // El día (si querés): «Todo el mes» no lo filtra; las de fecha aproximada (sin día) entran igual, al final
-        d1 = sel([[0, "Todo el mes"]], 0, (v) => { st.d1 = v; });
-        d2 = sel([[0, "Todo el mes"]], 0, (v) => { st.d2 = v; });
+        y2 = sel([[0, "Año"]].concat(ys), st.y2, (v) => { st.y2 = v; });
+        // Sin elegir, cada casilla dice qué es («Día», «Mes», «Año»), en gris, y abarca todo (el mes entero, el año
+        // entero; sin año, sin fechas o sin «hasta»): lo que queda se lee abajo, en el resumen. Con un día elegido,
+        // las de fecha aproximada (sin día) entran igual, al final
+        d1 = sel([[0, "Día"]], 0, (v) => { st.d1 = v; });
+        d2 = sel([[0, "Día"]], 0, (v) => { st.d2 = v; });
         const box = (a, b, c) => { const d = el("div", "dsel"); d.append(a, b, c); return d; };
         parts.push(el("div", "sect", "Desde"), box(d1, m1, y1), el("div", "sect", "Hasta (si querés)"), box(d2, m2, y2));
       }
@@ -1761,7 +1764,7 @@ function filterPage(app, root, focus) {
             if (st[key] > n) st[key] = n;
             if (+e.dataset.n !== n) {
               e.replaceChildren();
-              [[0, "Todo el mes"]].concat(Array.from({length: n}, (_, i) => [i + 1, String(i + 1)])).forEach(([v, t]) => {
+              [[0, "Día"]].concat(Array.from({length: n}, (_, i) => [i + 1, String(i + 1)])).forEach(([v, t]) => {
                 const o = el("option", "", t); o.value = v; e.appendChild(o);
               });
               e.dataset.n = n;
@@ -1773,6 +1776,7 @@ function filterPage(app, root, focus) {
           fillDays(d1, st.y1, st.m1, "d1");
           fillDays(d2, st.y2, st.m2, "d2");
           m1.disabled = !st.y1; y2.disabled = !st.y1; m2.disabled = !st.y1 || !st.y2;
+          [d1, m1, y1, d2, m2, y2].forEach((e) => e.classList.toggle("empty", e.value === "0"));
         }
         if (first) return;   // (al abrir la pantalla: ver abajo)
         if (st.q.trim()) stale();
