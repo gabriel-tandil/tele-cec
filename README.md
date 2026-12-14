@@ -34,8 +34,8 @@ No convierte el control en un teclado, como hace [cec-mini-kb](https://github.co
 - **Juegos**: elegir un juego de MAME por su nombre y jugarlo con el joystick (ver [Juegos (MAME)](#juegos-mame)).
 - **Botón inteligente** (🟡 amarillo en el reproductor): salta la intro o el resumen, o pasa al siguiente episodio, según lo que muestre Netflix.
 - **Perfiles y "Seguir viendo"**: elegís el perfil con los números y retomás lo último visto con el rojo (en el inicio).
-- **Tidal** con [High Tide](#tidal): play/pausa, temas, volumen, "me gusta" y "Mis canciones" con el control.
-- **Reproducción**: play / pausa, ±10 s, volumen, y ciclar subtítulos y audio, con avisos en pantalla.
+- **Tidal** con [High Tide](#tidal): play/pausa, temas, "me gusta" y "Mis canciones" con el control.
+- **Reproducción**: play / pausa, ±10 s y ciclar subtítulos y audio, con avisos en pantalla.
 - **Sonido y reposo**: elegir por dónde sale el sonido (TV o parlantes y auriculares Bluetooth), un temporizador para apagar y reposo automático cuando nadie la usa (ver [Reposo automático](#reposo-automático)).
 - **Modo aprendizaje**: muestra en consola el código y el nombre de cada tecla CEC que llega.
 - **Servicio de usuario de systemd** con logs en journald. Se recupera solo si se cierra el navegador o se cae el adaptador CEC.
