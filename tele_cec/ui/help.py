@@ -131,7 +131,7 @@ SUB_ACTIONS = {
     "fotos": {"next": "Foto siguiente", "previous": "Foto anterior", "pause": "Pausar o seguir la presentación",
               "rotate": "Girar la foto", "random": "Una foto al azar", "info": "Qué foto es (otra vez: dónde se sacó, en un mapa)",
               "filename": "Nombre del archivo (chico)", "zoom_in": "Zoom: acercar", "zoom_out": "Zoom: alejar", "zoom_back": "Hacia la foto entera (y sigue la presentación)",
-              "fit": "Foto entera (y sigue la presentación)", "scroll": "Mover la foto",
+              "fit": "Foto entera (y sigue la presentación)", "scroll": "Mover la foto (alejada, más chica que la pantalla: ◀ ▶ otra foto)",
               "media_play_pause": "Con música: play / pausa · sin música: pausar o seguir la presentación",
               "media_next": "Foto siguiente",
               "media_previous": "Foto anterior",

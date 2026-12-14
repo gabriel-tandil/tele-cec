@@ -1727,6 +1727,10 @@ async def main() -> int:
           and fotos.zoom == -1
           and await ctl.context() == "fotos_zoom",
           f"Canal − aleja; desde la foto entera sigue: más chica que la pantalla: {out}")
+    out = await press("RIGHT")
+    check([x for x in out if x.startswith("feh:")][:1] == ["feh:next"] and fotos.zoom == 0,
+          f"alejada (más chica que la pantalla), ▶ pasa a la foto siguiente: {out}")
+    await press("BACKWARD")
     out = await press("EXIT")
     check(fotos.zoom == 0 and "feh:KP_Divide" in out and await ctl.context() == "fotos",
           f"alejada, Atrás vuelve directo a la foto entera: {out}")
