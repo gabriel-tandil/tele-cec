@@ -548,13 +548,13 @@ NUMBER8 = "fotos:show_filter" # 8 = mostrar u ocultar arriba el filtro y el orde
 NUMBER9 = "fotos:faces"       # 9 = las caras de esta foto: quién es cada una y ponerles nombre
 NUMBER0 = "fotos:people"      # 0 = elegir por personas (las fotos donde están juntas), si está la base de caras
 
-[keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, OK acerca y Atrás aleja
+[keys.fotos_zoom]             # Fotos con zoom: las flechas mueven la foto, Canal ± acercan y alejan, OK la foto entera
 UP = "fotos:scroll:up"
 DOWN = "fotos:scroll:down"
 LEFT = "fotos:scroll:left"
 RIGHT = "fotos:scroll:right"
-SELECT = "fotos:zoom_in"
-ENTER = "fotos:zoom_in"
+SELECT = "fotos:fit"          # OK = la foto entera de una (y sigue la presentación si el zoom la pausó)
+ENTER = "fotos:fit"
 CHANNEL_UP = "fotos:zoom_in"
 EXIT = "fotos:zoom_back"      # un paso hacia la foto entera (alejada: directo); después sigue la presentación
 AN_RETURN = "fotos:zoom_back"

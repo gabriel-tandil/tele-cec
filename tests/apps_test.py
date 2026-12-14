@@ -913,9 +913,9 @@ async def main() -> int:
     check(out[:2] == ["feh:h", "feh:Up"] and any(x.startswith("ov:toast:Zoom") for x in out),
           f"▲ pausa la presentación, acerca y avisa: {out}")
     check(await ctl.context() == "fotos_zoom" and fotos.zoom == 1, "contexto 'fotos_zoom'")
-    out = await press("SELECT", "CHANNEL_UP", "LEFT", "UP", "RIGHT", "DOWN")
+    out = await press("CHANNEL_UP", "CHANNEL_UP", "LEFT", "UP", "RIGHT", "DOWN")
     check(out == ["feh:Up", "feh:Up", "feh:KP_Left", "feh:KP_Up", "feh:KP_Right", "feh:KP_Down"],
-          f"OK y Canal+ acercan, flechas mueven la foto: {out}")
+          f"Canal+ acerca, flechas mueven la foto: {out}")
     await asyncio.sleep(0.15)
     check(log[-1] == "feh:R", f"al dejar de moverla se redibuja suavizada: {log[-1]}")
     out = await press("EXIT", "EXIT")

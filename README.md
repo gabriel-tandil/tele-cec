@@ -184,7 +184,8 @@ En Música, la barra dice abajo a la derecha si está en **aleatorio** y si **re
 | Tecla | Fotos con zoom |
 |---|---|
 | ◀ ▶ ▲ ▼ | Mover la foto (ver otra parte) |
-| OK · Canal + | Acercar (alejada, hasta la foto entera); el control Philips manda Canal ± como ⏭ ⏮: hacen lo mismo |
+| OK | La foto entera de una (y sigue la presentación, salvo que la hubieras pausado vos) |
+| Canal + | Acercar (alejada, hasta la foto entera); el control Philips manda Canal ± como ⏭ ⏮: hacen lo mismo |
 | Canal − | Alejar; sigue más allá de la foto entera (más chica: ahí ◀ ▶ pasan de foto) |
 | Atrás | Un paso hacia la foto entera (alejada: directo a la foto entera) |
 | ▶ · ⏸ | Foto entera de una |
