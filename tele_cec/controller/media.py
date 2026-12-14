@@ -95,6 +95,8 @@ class MediaMixin:
             if await r.play_station(index):
                 await self.toast(f"Radio: {r.stations[index]['name']}", 1800)
         elif cmd == "volume":
+            if await self.output_volume(rest or "+", float(r.cfg.get("volume_step", 0.05))):
+                return
             vol = await r.volume(rest or "+")
             if vol is not None:
                 await self.toast(f"Volumen {vol} %", 1200)
@@ -131,6 +133,8 @@ class MediaMixin:
             await self.toast({"playlist": "Repetir toda la lista", "track": "Repetir este tema"}.get(loop, "Sin repetir"),
                              1500)
         elif cmd == "volume":
+            if await self.output_volume(rest or "+", float(v.cfg.get("volume_step", 0.05))):
+                return
             vol = await v.volume(rest or "+")
             if vol is not None:
                 await self.toast(f"Volumen {vol} %", 1200)
@@ -576,7 +580,10 @@ class MediaMixin:
         if cmd in mpris:
             await m.ctl(mpris[cmd])
         elif cmd == "volume":
-            await m.volume(rest or "+")
+            if await self.output_volume(rest or "+", float(getattr(m, "volume_step", 0.05))):
+                await m.ctl("volume", "1.0")   # el de High Tide, al máximo: manda el de la salida
+            else:
+                await m.volume(rest or "+")
         elif cmd == "info":
             d = await m.details()
             if not d.get("title"):

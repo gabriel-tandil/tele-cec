@@ -219,7 +219,7 @@ Otros contextos:
 - **Campo de texto** (`text`, por ejemplo un PIN): los números escriben dígitos.
 - **Nada abierto** (`offline`): **OK** o **Menú** abren el menú de actividades.
 
-> Las teclas de **volumen de la TV** casi nunca viajan por CEC: controlan la TV directamente, como siempre. El "volumen" de la tabla es el del reproductor de Netflix.
+> Las teclas de **volumen de la TV** casi nunca viajan por CEC: controlan la TV directamente, como siempre. El "volumen" de la tabla (▲ ▼, y en Videos, Música, Radio y Tidal también) es el de la **salida de sonido** (la TV por HDMI o el parlante Bluetooth), el mismo de «Sonido»: cada salida se acuerda del suyo, así que bajarlo en el Bluetooth no cambia el de la TV, y al revés. El aviso dice cuál («Volumen 40 % · Bluetooth»). El volumen propio del programa (Netflix, High Tide) queda al máximo; sin PipeWire se usa el del programa, como antes.
 
 ### Botón inteligente
 
@@ -808,7 +808,7 @@ Las teclas se nombran como en libcec (`UP`, `SELECT`, `EXIT`, `F2_RED`, `NUMBER1
 | `home` | Ir al inicio |
 | `play_pause` `play` `pause` | Reproducción. En `browse`, `play` y `play_pause` reproducen el título resaltado (abren su ficha y aprietan «Reproducir») o el de la ficha abierta |
 | `seek:+10` `seek:-30` | Saltar segundos |
-| `volume:+` `volume:-` `mute` | Volumen del reproductor |
+| `volume:+` `volume:-` `mute` | Volumen de la salida de sonido (sin PipeWire, el del reproductor) · silencio del reproductor |
 | `subtitles` · `audio` | Ciclar subtítulos (incluye "desactivados") · ciclar idioma de audio |
 | `next_episode` | Siguiente episodio |
 | `fullscreen` | Pantalla completa de Netflix (tecla F) |

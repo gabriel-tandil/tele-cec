@@ -10,6 +10,7 @@ from typing import Any
 from ..apps.netflix.cdp import CDPClosed, CDPError
 from ..system.cec import OP_STANDBY, CecFrame
 from ..keys import key_label
+from ..system import audio
 
 log = logging.getLogger("tele")
 
@@ -323,6 +324,22 @@ class CoreMixin:
             await self.a_macro(arg, depth)
         else:
             await handler(arg)
+
+    async def output_volume(self, sign: str, step: float = 0.05) -> bool:
+        """▲ ▼ (o Vol ±) en Videos, Música, Radio, Tidal y Netflix: el volumen de la salida de sonido (la TV o el
+        parlante Bluetooth), no el del programa. PipeWire lo guarda por salida: cambiarlo en una no toca la otra.
+        False si no hay PipeWire (entonces se usa el del programa, como antes)."""
+        if not audio.available():
+            return False
+        if not await audio.change_volume("-" if sign == "-" else "+", max(1, round(step * 100))):
+            return False
+        level, _muted = await audio.get_volume()
+        kind = await asyncio.to_thread(audio.default_kind)
+        where = {"hdmi": "TV", "bluetooth": "Bluetooth"}.get(kind, "")
+        if level is not None:
+            log.info("Volumen de la salida%s: %d %%", f" ({where})" if where else "", level)
+            await self.toast(f"Volumen {level} %" + (f" · {where}" if where else ""), 1200)
+        return True
 
     async def toast(self, text: str, ms: int = 1800) -> None:
         """Aviso breve: en la página de Netflix o, sin navegador (o con el menú abierto), en el panel."""

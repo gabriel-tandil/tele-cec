@@ -7,6 +7,9 @@ import logging
 import time
 from urllib.parse import urlparse
 
+from ..apps.netflix.cdp import CDPError
+from ..system import audio
+
 log = logging.getLogger("tele")
 
 # Tope de la espera automática a que una fila termine de pasar de página (netflix.page_delay_ms = 0).
@@ -175,6 +178,14 @@ class NetflixMixin:
 
     async def a_volume(self, arg: str) -> None:
         step = float(self.cfg.netflix.get("volume_step", 0.1))
+        if arg in ("+", "-", "") and audio.available():
+            # el de Netflix, al máximo (primero: su aviso queda tapado por el nuevo); manda el de la salida
+            try:
+                await self.js("volume", 1.0)
+            except CDPError:
+                pass
+            if await self.output_volume(arg or "+", step):
+                return
         delta = step if arg in ("+", "") else -step if arg == "-" else float(arg)
         await self._fallback(await self.js("volume", delta))
 

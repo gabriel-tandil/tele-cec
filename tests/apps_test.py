@@ -27,6 +27,10 @@ from tele_cec import config as config_mod  # noqa: E402
 from tele_cec.system import keyboard as keyboard_mod  # noqa: E402
 from tele_cec.controller import Controller  # noqa: E402
 from tele_cec.keys import key_name, parse_key  # noqa: E402
+from tele_cec.system import audio as _audio_guard  # noqa: E402
+
+# Las pruebas no tocan el sonido de la máquina donde corren: sin PipeWire, salvo donde una prueba lo simula.
+_audio_guard.available = lambda: False  # type: ignore[assignment]
 
 results: list[tuple[bool, str]] = []
 
@@ -752,6 +756,26 @@ async def main() -> int:
                   "ov:toast:Audio: Inglés", "mpv:aspect", "ov:toast:Proporción: 4:3", "mpv:osd:cancel", "mpv:info",
                   "ov:toast:Obsession\n1:02 de 1:40:00\nVideo 1 de 3"],
           f"OK, ▶ ◀ (buscar), ⏩ (1 min), ▲, ⏭, Canal−, CC, rojo, amarillo, Atrás (deja de buscar), azul (qué es): {out}")
+    # Con PipeWire, ▲ ▼ son el volumen de la salida (la TV o el Bluetooth), no el del programa: se guarda por salida.
+    out_vol: list = []
+
+    async def fake_out_change(what, step=5):
+        out_vol.append((what, step))
+        return True
+
+    async def fake_out_get():
+        return 40, False
+    saved_av = (_audio_guard.available, _audio_guard.change_volume, _audio_guard.get_volume, _audio_guard.default_kind)
+    _audio_guard.available, _audio_guard.change_volume, _audio_guard.get_volume = (lambda: True), fake_out_change, fake_out_get
+    _audio_guard.default_kind = lambda: "bluetooth"
+    try:
+        out = await press("UP", "DOWN")
+    finally:
+        (_audio_guard.available, _audio_guard.change_volume, _audio_guard.get_volume,
+         _audio_guard.default_kind) = saved_av
+    check(out_vol == [("+", 5), ("-", 5)] and "mpv:volume+" not in out
+          and out.count("ov:toast:Volumen 40 % · Bluetooth") == 2,
+          f"con PipeWire, ▲ ▼ cambian el volumen de la salida (el del Bluetooth no toca el de la TV): {out_vol} {out}")
     closed.clear()
     ctl.a_close = fake_close  # type: ignore[method-assign]
     ctl.activities["videos"].scrub = False
