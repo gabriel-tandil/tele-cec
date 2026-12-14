@@ -327,6 +327,9 @@ class WebRemote:
                 return _json(await self.photo_data(query))
             if path == "/api/fotos/buscador":  # si el buscador por texto ya cargó (el cartel de Buscar y filtrar)
                 return _json(self.menu.photo_search_status())
+            if path == "/api/fotos/orden":  # la fila «Orden» de ¿Qué ver?: el que va a usar
+                return _json(await asyncio.to_thread(self.menu.photo_order, query.get("mode", ""),
+                                                     query.get("fallback", "")))
             if path == "/api/fotos/lista":  # toda la lista de un filtro, de a páginas: «solo en el celular»
                 return _json(await self.menu.photo_list(query))
             if path == "/api/music/art":
@@ -382,6 +385,9 @@ class WebRemote:
             return _json(await self.menu.photo_hide_place(str(data.get("place") or ""), bool(data.get("hidden", True))))
         if path == "/api/fotos/favorite":  # la foto que se ve en la TV (o la de `path`): a Favoritas (o sacarla)
             return _json(await self.photo_favorite(str(data.get("path") or "")))
+        if path == "/api/fotos/orden":  # tocar «Orden» en ¿Qué ver?: el que sigue
+            return _json(await asyncio.to_thread(self.menu.photo_order, str(data.get("mode") or ""),
+                                                 str(data.get("fallback") or ""), True))
         if path == "/api/fotos/buscador":  # se abrió Buscar y filtrar: cargar el buscador de fondo
             return _json(self.menu.photo_search_warm())
         if path == "/api/espejo/control":  # el espejo: anterior, siguiente o pausa de lo que se ve en la TV

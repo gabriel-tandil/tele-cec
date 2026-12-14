@@ -200,8 +200,9 @@ class MenuWeb:
                            "resume": round(it.get("resume") or 0), "direct": bool(it.get("direct")),
                            "fav": bool(it.get("fav")),
                            # Fotos «▶ Ver esta carpeta»: solo fotos, fotos y videos o solo videos (se elige al tocarla)
-                           "choices": [{"name": c["name"], "sub": c["sub"], "mode": c["mode"] or "",
-                                        "enabled": c["enabled"]} for c in it.get("choices") or []]}
+                           "choices": [{"name": c["name"], "sub": c.get("count", c["sub"]), "mode": c["mode"] or "",
+                                        "enabled": c["enabled"]} for c in it.get("choices") or []],
+                           "order_fallback": it.get("order_fallback", "")}   # (la fila «Orden» de ¿Qué ver?)
                           for it in items]}
 
     async def photo_filter(self, query: dict[str, str]) -> dict[str, Any]:
@@ -267,6 +268,19 @@ class MenuWeb:
         return {"what": flt.name(), "mode": flt.mode(), "total": len(files), "photos": len(files) - videos, "videos": videos,
                 "count": _count_text(len(files) - videos, videos, act.unit) or act.filter_fail_text(flt),
                 "items": [{"path": f, "name": Path(f).name, "video": photos.is_video(f)} for f in files[:PHOTO_PREVIEW]]}
+
+    def photo_order(self, mode: str, fallback: str = "", step: bool = False) -> dict[str, Any]:
+        """El orden con que van a arrancar unas fotos (la fila «Orden» de ¿Qué ver?); step: pasar al siguiente
+        (queda elegido, como 2 en el control o OK sobre esa fila en la TV)."""
+        from ..controller.menu import _order_item, _order_next  # noqa: PLC0415
+        act = self.ctl.activities.get("fotos")
+        if not isinstance(act, activities_mod.PhotosActivity) or act.command:
+            return {"ok": False, "error": "Fotos no está"}
+        fallback = fallback if fallback in activities_mod.photos.ORDERS else ""
+        item = _order_item(act, mode or "mixed", fallback)
+        if step:
+            item = _order_next(act, item)
+        return {"ok": True, "name": item["name"]}
 
     def photo_search_status(self) -> dict[str, Any]:
         """El buscador por texto de Fotos: «listo», «preparando» o «apagado» (con el error, si no arrancó)."""

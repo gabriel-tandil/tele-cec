@@ -707,6 +707,19 @@ window.addEventListener("popstate", () => {
   if (sheets.length) { sheets[sheets.length - 1].remove(); return; }
   if (stack.length > 1) { stack.pop(); render(); }
 });
+// Fotos «¿Qué ver?»: las opciones y, al final, «Orden: …» (tocarlo pasa al siguiente y vuelve a mostrar las opciones),
+// como en la TV. mode: el de las fotos que se van a ver; fallback: el que usaría la carpeta sin elegir ninguno.
+async function kindSheet(title, sub, options, mode, fallback) {
+  const q = `mode=${encodeURIComponent(mode || "mixed")}&fallback=${encodeURIComponent(fallback || "")}`;
+  const o = await get("/api/fotos/orden?" + q);
+  const opts = options.slice();
+  if (o && o.ok) opts.push(["⇅ " + o.name, async () => {
+    await post("/api/fotos/orden", {mode: mode || "mixed", fallback: fallback || ""});
+    kindSheet(title, sub, options, mode, fallback);
+  }]);
+  optionsSheet(title, sub, opts);
+}
+
 function optionsSheet(title, sub, options) {
   sheet((sh, close) => {
     sh.appendChild(el("div", "np-title", title));
@@ -1451,7 +1464,7 @@ async function playKindAsk(app, root, mode, r, done, where) {
     opts.push([`Solo videos (${n(r.videos, "video", "videos")})`, play("videos")]);
   }
   if (!opts.length) { buzz(); await open(mode); return; }
-  optionsSheet(where === "phone" ? "¿Qué ver en el celular?" : "¿Qué ver en la TV?", r.what, opts);
+  kindSheet(where === "phone" ? "¿Qué ver en el celular?" : "¿Qué ver en la TV?", r.what, opts, mode);
 }
 
 // Fotos «Buscar» y «Por fecha»: una sola página para filtrar, todo junto: el texto (si está el buscador), entre qué
@@ -2199,8 +2212,8 @@ function folderPage(app, path, atDefault) {
           else if (app.id === "fotos") {   // dónde (TV o celular) y, en «▶ Ver esta carpeta», qué ver
             const phone = (mode) => show(viewerPage(app, {list: true, root: f.path, mode: mode || ""}));
             const tv = (mode) => openApp(app, mode ? {folder: f.path, mode} : {folder: f.path});
-            const kinds = (go, where) => optionsSheet(where, f.sub, f.choices.filter((c) => c.enabled).map((c) =>
-              ["▶ " + c.name, () => go(c.mode)]));
+            const kinds = (go, where) => kindSheet(where, f.sub, f.choices.filter((c) => c.enabled).map((c) =>
+              ["▶ " + c.name, () => go(c.mode)]), "mixed", f.order_fallback);
             if (f.choices && f.choices.length) askWhere(f.name, () => kinds(tv, "¿Qué ver en la TV?"), () => kinds(phone, "¿Qué ver en el celular?"));
             else askWhere(f.name, () => tv(f.mode), () => phone(f.mode));
           }

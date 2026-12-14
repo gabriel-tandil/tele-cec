@@ -218,6 +218,30 @@ def _today_item(act: activities_mod.PhotosActivity, path: Path) -> dict | None:
     return item
 
 
+ORDER_ROW_SUB = "OK lo cambia · 2 también, mientras mirás"
+
+
+def _order_item(act: activities_mod.PhotosActivity, mode: str, fallback: str = "") -> dict:
+    """«Orden: al azar»: la fila de Fotos para elegir el orden antes de empezar (OK pasa al siguiente, como 2
+    mientras se mira). fallback: el que va a usar si no se eligió ninguno y depende de la carpeta."""
+    P = activities_mod.photos
+    cur = act.planned_order(mode) or fallback
+    name = P.ORDER_NAMES.get(cur) or "carpeta por carpeta (al azar si hay subcarpetas)"
+    return {"kind": "order", "path": "", "icon": "view-refresh", "name": "Orden: " + name, "sub": ORDER_ROW_SUB,
+            "enabled": True, "current": False, "ordermode": mode, "orderfallback": fallback}
+
+
+def _order_next(act: activities_mod.PhotosActivity, item: dict) -> dict:
+    """OK en la fila «Orden»: el que sigue (queda elegido, como con 2) y la fila nueva."""
+    P = activities_mod.photos
+    mode, fallback = item["ordermode"], item.get("orderfallback", "")
+    flt = P.parse_filter(mode)
+    orders = P.SEARCH_ORDERS if flt and flt.q else P.ORDERS
+    cur = act.planned_order(mode) or fallback
+    act.set_order(orders[(orders.index(cur) + 1) % len(orders)] if cur in orders else orders[0])
+    return _order_item(act, mode, fallback)
+
+
 def _favorites_item(act: activities_mod.PhotosActivity, path: Path, everywhere: bool = False,
                     files: list[str] | None = None) -> dict:
     """«★ Favoritas»: las fotos guardadas con 1 en esta carpeta (con sus subcarpetas) o, `everywhere` (afuera de las
@@ -453,6 +477,7 @@ class MenuMixin:
         self._people: dict = {}  # la lista de personas (ver people_open)
         self._filters: dict = {}  # la pantalla de filtros (ver controller/filters.py)
         self._playask: dict = {}  # «¿Qué ver?» antes de abrir Fotos (ver _play_kind_ask)
+        self._order_view: tuple[str, str] = ("", "")  # título y ayuda de la lista con la fila «Orden» (ver _order_row_ok)
         self._places: dict = {}   # sus lugares (buscar un lugar por nombre)
         self._faces: dict = {}   # las caras de la foto que se ve (ver controller/faces.py)
         self._return_to: tuple[str, dict] | None = None  # (actividad, la pantalla del menú desde la que se abrió)
@@ -1235,7 +1260,8 @@ class MenuMixin:
             # se eligió; ▼ también lo cambia mientras se mira).
             names = activities_mod.photos.MODE_NAMES
             first = items[-1]
-            first.update(name="▶ Ver esta carpeta", enabled=not nothing)
+            first.update(name="▶ Ver esta carpeta", enabled=not nothing,
+                         order_fallback="random" if spread else "folder")
             if nothing:
                 first["sub"] = "No hay fotos ni videos en esta carpeta"
             else:
@@ -1258,7 +1284,8 @@ class MenuMixin:
                             "No hay videos en esta carpeta")]
                 first["choices"] = [{"mode": None if m == "photos" else m, "name": names[m].capitalize(),
                                      "enabled": ok, "current": m == kind,
-                                     "sub": " · ".join(x for x in (what_m, order) if x) if ok else why}
+                                     "sub": " · ".join(x for x in (what_m, order) if x) if ok else why,
+                                     "count": what_m if ok else why}
                                     for m, ok, what_m, why in choices]
         if isinstance(act, activities_mod.PhotosActivity) and path in act.roots():
             today_item = _today_item(act, path)
@@ -1520,6 +1547,9 @@ class MenuMixin:
         if item.get("kind") == "file" and item.get("resume") and not item.get("direct"):
             await self._resume_ask(index, item)  # quedó a la mitad: ¿seguir o desde el principio?
             return
+        if item.get("kind") == "order" and isinstance(act, activities_mod.PhotosActivity):
+            await self._order_row_ok(act)  # «Orden: …» de ¿Qué ver?: el que sigue
+            return
         if item.get("choices"):
             await self._kind_ask(index, item)  # Fotos: ¿solo fotos, fotos y videos o solo videos?
             return
@@ -1541,15 +1571,29 @@ class MenuMixin:
         """«▶ Ver esta carpeta» de Fotos: elegir solo fotos, fotos y videos o solo videos (◀ o Atrás vuelve)."""
         self._picker_stack.append((self._picker_path, index))
         items = [{"kind": "play", "kindask": True, "path": item["path"], "mode": c["mode"],
-                  "name": "▶ " + c["name"], "icon": "media-playback-start", "sub": c["sub"],
+                  "name": "▶ " + c["name"], "icon": "media-playback-start", "sub": c.get("count", c["sub"]),
                   "enabled": c["enabled"], "current": False} for c in item["choices"]]
+        act = self.activities[self._picker_act]
+        if isinstance(act, activities_mod.PhotosActivity):
+            items.append(_order_item(act, "mixed", item.get("order_fallback", "")))   # elegir el orden antes
         sel = next((i for i, c in enumerate(item["choices"]) if c["current"] and c["enabled"]),
                    next((i for i, c in enumerate(item["choices"]) if c["enabled"]), 0))
         self._menu_items, self._menu_sel = items, sel
         title = f"{self._picker_title_text} · ¿Qué ver?"
-        await self.overlay.show(items, sel, title=title, numbers=False,
-                                hint="▲ ▼ elegir · OK empezar · Atrás volver · ▼ también lo cambia mientras mirás")
+        hint = "▲ ▼ elegir · OK empezar · Atrás volver · ▼ también lo cambia mientras mirás"
+        self._order_view = (title, hint)
+        await self.overlay.show(items, sel, title=title, numbers=False, hint=hint)
         log.info("Menú: %s · ¿qué ver?", self._picker_title_text)
+        self._menu_restart_timer()
+
+    async def _order_row_ok(self, act: activities_mod.PhotosActivity) -> None:
+        """OK sobre «Orden: …» (en ¿Qué ver? o en Buscar y filtrar): pasa al siguiente y se queda en la fila."""
+        i = self._menu_sel
+        new = await asyncio.to_thread(_order_next, act, self._menu_items[i])
+        self._menu_items[i] = new
+        log.info("Menú: Fotos · %s", new["name"])
+        title, hint = self._order_view
+        await self.overlay.show(self._menu_items, i, title=title, numbers=False, hint=hint)
         self._menu_restart_timer()
 
     async def _resume_ask(self, index: int, item: dict) -> None:
@@ -2290,14 +2334,15 @@ class MenuMixin:
         items = [{"kind": "play", "path": folder, "icon": "media-playback-start", "enabled": True,
                   "name": "▶ " + P.MODE_NAMES[m][:1].upper() + P.MODE_NAMES[m][1:], "sub": subs[m],
                   "playkind": m} for m in P.MODES]
+        items.append(_order_item(act, mode))   # elegir el orden antes de empezar
         self._playask = {"folder": folder, "mode": mode, "busy": busy, "prev": self._menu_mode}
         self._menu_mode = "playkind"
         last = await asyncio.to_thread(act.last_kind)   # la de la última vez, marcada
         sel = P.MODES.index(last) if last in P.MODES else 1
         self._menu_items, self._menu_sel = items, sel
         what = flt.replace(kind="mixed").name() if not flt.empty else "toda la carpeta"
-        await self.overlay.show(items, sel, title=f"Fotos · {what} · ¿Qué ver?", numbers=False,
-                                hint="▲ ▼ elegir · OK empezar · Atrás volver")
+        self._order_view = (f"Fotos · {what} · ¿Qué ver?", "▲ ▼ elegir · OK empezar · Atrás volver")
+        await self.overlay.show(items, sel, title=self._order_view[0], numbers=False, hint=self._order_view[1])
         log.info("Menú: Fotos · ¿qué ver? (%s)", what)
         self._menu_restart_timer()
         return True
@@ -2310,6 +2355,8 @@ class MenuMixin:
             self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
             await self.overlay.select(self._menu_sel)
             self._menu_restart_timer()
+        elif sub == "ok" and item.get("kind") == "order":
+            await self._order_row_ok(self.activities["fotos"])
         elif sub == "ok" and item.get("playkind"):
             P = activities_mod.photos
             kind = item["playkind"]

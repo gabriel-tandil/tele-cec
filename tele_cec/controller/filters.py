@@ -27,7 +27,7 @@ from typing import Any
 
 from .. import apps as activities_mod
 from ..apps import mapview
-from .menu import T9_KEYS, _count_text, _plural, t9_digits
+from .menu import ORDER_ROW_SUB, T9_KEYS, _count_text, _order_item, _order_next, _plural, t9_digits
 
 log = logging.getLogger("tele")
 
@@ -129,6 +129,8 @@ class FiltersMenuMixin:
         items.append(row("kind", f"Fotos o videos: {P.MODE_NAMES[flt.kind]}",
                          "Con fotos y videos, ▶ Ver pregunta qué ver" if flt.kind == "mixed"
                          else "Solo fotos, fotos y videos o solo videos", "fotos.svg"))
+        order = _order_item(act, self._filter_mode(flt))
+        items.append(row("order", order["name"], ORDER_ROW_SUB, order["icon"]))
         if not flt.empty:
             items.append(row("clear", "✕ Sacar todos los filtros", "Queda toda la carpeta", "fotos.svg"))
         return items
@@ -189,6 +191,10 @@ class FiltersMenuMixin:
                     await self._filters_go()   # ya se eligió qué se ve
             elif field == "kind":
                 await self.kinds_open(ask=False)
+            elif field == "order":
+                await asyncio.to_thread(_order_next, self.activities["fotos"],
+                                        _order_item(self.activities["fotos"], self._filter_mode(flt)))
+                await self._filters_render()
             elif field == "clear":
                 st["base"] = P.Filter(flt.kind)
                 await self._filters_render()
@@ -286,11 +292,14 @@ class FiltersMenuMixin:
                   "name": ("▶ " if ask else "✓ " if m == flt.kind else "") + P.MODE_NAMES[m][:1].upper()
                   + P.MODE_NAMES[m][1:],
                   "sub": subs[m], "current": not ask and m == flt.kind, "kindpick": m} for m in P.MODES]
+        if ask:
+            items.append(_order_item(act, self._filter_mode(flt)))   # elegir el orden antes de empezar
         mark = await asyncio.to_thread(act.last_kind) if ask else flt.kind
         sel = P.MODES.index(mark) if mark in P.MODES else 1
         self._menu_items, self._menu_sel = items, sel
-        await self.overlay.show(items, sel, title="Fotos · ¿Qué ver?" if ask else "Fotos · Fotos o videos", numbers=False,
-                                hint="▲ ▼ elegir · OK " + ("empezar" if ask else "ese") + " · Atrás volver")
+        self._order_view = ("Fotos · ¿Qué ver?" if ask else "Fotos · Fotos o videos",
+                            "▲ ▼ elegir · OK " + ("empezar" if ask else "ese") + " · Atrás volver")
+        await self.overlay.show(items, sel, title=self._order_view[0], numbers=False, hint=self._order_view[1])
         self._menu_restart_timer()
 
     async def _kinds_key(self, sub: str, rest: str = "") -> None:
@@ -302,6 +311,8 @@ class FiltersMenuMixin:
                 self._menu_sel = max(0, min(len(items) - 1, self._menu_sel + (1 if sub == "down" else -1)))
                 await self.overlay.select(self._menu_sel)
             self._menu_restart_timer()
+        elif sub == "ok" and item.get("kind") == "order":
+            await self._order_row_ok(self.activities["fotos"])
         elif sub == "ok" and item.get("kindpick"):
             log.info("Menú: Fotos · qué ver: %s", item["kindpick"])
             st["base"] = st["base"].replace(kind=item["kindpick"])

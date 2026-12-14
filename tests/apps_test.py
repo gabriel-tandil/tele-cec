@@ -1630,10 +1630,23 @@ async def main() -> int:
             ctl._menu_open, ctl._menu_mode, ctl._picker_act, ctl._picker_stack = True, "folders", "fotos", []
             await ctl._picker_show("fotos", fdirs["solo-video"])
             await ctl._picker_choose(0)
-            check(ctl.overlay.title.endswith("¿Qué ver?") and [it["name"] for it in ctl._menu_items]
+            check(ctl.overlay.title.endswith("¿Qué ver?") and [it["name"] for it in ctl._menu_items][:3]
                   == ["▶ Solo fotos", "▶ Fotos y videos", "▶ Solo videos"] and ctl._menu_sel == 2
-                  and ctl._t9_asking(),
+                  and ctl._menu_items[3]["name"].startswith("Orden: ") and ctl._t9_asking(),
                   f"OK pregunta qué ver, resaltado lo último elegido: {ctl.overlay.title} · {ctl._menu_sel}")
+            old_order = fphoto.order
+            fphoto.set_order("")
+            first_order = ctl._menu_items[3]["name"]
+            ctl._menu_sel = 3
+            await ctl._picker_choose(3)
+            now = ctl._menu_items[3]["name"]
+            await ctl._picker_choose(3)
+            check(ctl.overlay.title.endswith("¿Qué ver?") and len(ctl._menu_items) == 4 and ctl._menu_sel == 3
+                  and first_order != now != ctl._menu_items[3]["name"] and fphoto.order in activities_mod.photos.ORDERS
+                  and ctl._menu_items[3]["name"] == "Orden: " + activities_mod.photos.ORDER_NAMES[fphoto.order],
+                  f"y al final «Orden»: OK pasa al siguiente (queda elegido, como con 2) sin salir: "
+                  f"{first_order} → {now} → {ctl._menu_items[3]['name']}")
+            fphoto.set_order(old_order or "")
             await ctl._picker_back()
             check(ctl._picker_path == fdirs["solo-video"] and ctl._menu_items[0]["name"] == "▶ Ver esta carpeta",
                   "Atrás vuelve a la carpeta")
@@ -5576,13 +5589,22 @@ echo '</mame>'
         await go_row("go")
         await ctl.a_menu("ok")
         kn = [it["name"] for it in ov.items]
-        check(ctl._menu_mode == "kinds" and kn == ["▶ Solo fotos", "▶ Fotos y videos", "▶ Solo videos"]
+        check(ctl._menu_mode == "kinds" and kn[:3] == ["▶ Solo fotos", "▶ Fotos y videos", "▶ Solo videos"]
+              and kn[3].startswith("Orden: ")
               and ctl._menu_sel == 1 and "¿Qué ver?" in ov.title,
               f"con «fotos y videos», ▶ Ver pregunta qué ver (la de la última vez, marcada): {kn}")
         await ctl.a_menu("down")
         await ctl.a_menu("back")
         check(ctl._menu_mode == "filters" and ctl._filters["base"].kind == "mixed" and len(switched_p) == n_sw,
               "Atrás ahí: vuelve a la lista sin abrir nada")
+        await go_row("order")
+        before = next(it["name"] for it in ov.items if it.get("field") == "order")
+        await ctl.a_menu("ok")
+        after = next(it["name"] for it in ov.items if it.get("field") == "order")
+        check(ctl._menu_mode == "filters" and before.startswith("Orden: ") and after.startswith("Orden: ")
+              and before != after and len(switched_p) == n_sw,
+              f"la fila «Orden»: OK pasa al siguiente, sin abrir nada: {before} → {after}")
+        ctl.activities["fotos"].set_order("")
         await go_row("place")
         await ctl.a_menu("ok")
         check(ctl._menu_mode == "places" and ov.items[0].get("map"), f"OK en Lugar: el mapa y los lugares: {ov.items[:2]}")
@@ -5759,8 +5781,8 @@ echo '</mame>'
             await ctl.people_open(root)
             await ctl._fotos_reopen(str(root), "filter:people=1&who=Persona+A", "Abriendo…")
             pk = [(it["name"], it["sub"]) for it in ov.items]
-            check(ctl._menu_mode == "playkind" and pk == [("▶ Solo fotos", "2 fotos"), ("▶ Fotos y videos", "2 fotos y 1 video"),
-                                                          ("▶ Solo videos", "1 video")]
+            check(ctl._menu_mode == "playkind" and pk[:3] == [("▶ Solo fotos", "2 fotos"), ("▶ Fotos y videos", "2 fotos y 1 video"),
+                                                              ("▶ Solo videos", "1 video")] and pk[3][0].startswith("Orden: ")
                   and ctl._menu_sel == 1 and "Persona A" in ov.title and len(switched_p) == n_pk,
                   f"cualquier ▶ de Fotos pregunta qué ver, con cuántas hay: {pk} · {ov.title}")
             await ctl.a_menu("back")
