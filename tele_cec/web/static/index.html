@@ -1659,9 +1659,9 @@ function filterPage(app, root, focus) {
         e.addEventListener("change", () => { onChange(+e.value); sync(); });
         return e;
       };
-      let m1 = null, y1 = null, m2 = null, y2 = null, d1 = null, d2 = null;
+      let m1 = null, y1 = null, m2 = null, y2 = null, d1 = null, d2 = null, lab1 = null, lab2 = null;
+      const ys = [];
       if (years) {
-        const ys = [];
         const now = new Date(), thisYear = now.getFullYear();   // nada después de hoy
         for (let y = Math.min(years[1], thisYear); y >= Math.min(years[0], thisYear); y--) ys.push([y, String(y)]);
         const months = [[0, "Mes"]].concat(r0.months.map((m, i) => [i + 1, m]));
@@ -1675,7 +1675,10 @@ function filterPage(app, root, focus) {
         d1 = sel([[0, "Día"]], 0, (v) => { st.d1 = v; });
         d2 = sel([[0, "Día"]], 0, (v) => { st.d2 = v; });
         const box = (a, b, c) => { const d = el("div", "dsel"); d.append(a, b, c); return d; };
-        parts.push(el("div", "sect", "Desde"), box(d1, m1, y1), el("div", "sect", "Hasta (si querés)"), box(d2, m2, y2));
+        // Sin «hasta» es una sola fecha («Fecha»: ese día, mes o año); con «hasta», un período («Desde» y «Hasta»)
+        lab1 = el("div", "sect", "Fecha");
+        lab2 = el("div", "sect", "Hasta (si querés un período)");
+        parts.push(lab1, box(d1, m1, y1), lab2, box(d2, m2, y2));
       }
       // Fotos o videos (con solo fotos o solo videos, «▶ Ver en la TV» ya no pregunta)
       const kinds = el("div", "seg");
@@ -1731,9 +1734,15 @@ function filterPage(app, root, focus) {
         }
         return "filter:" + p.toString();
       };
+      // Qué se puede elegir en esta carpeta (fuera de la colección, solo fechas: ni texto, ni personas, ni lugar)
+      const pickHint = () => {
+        const w = [r0.people.length && "personas", years && "una fecha", r0.places.length && "un lugar"].filter(Boolean);
+        const t = w.length > 1 ? w.slice(0, -1).join(", ") + " o " + w[w.length - 1] : w.join("");
+        return r0.search ? (t ? `Escribí qué buscar o elegí ${t}` : "Escribí qué buscar") : `Elegí ${t || "una fecha"}`;
+      };
       let asked = 0;
       async function run() {
-        if (!st.y1 && !st.q.trim() && !st.people.length && !st.near) { say(info, "Elegí personas, fechas, un lugar o escribí qué buscar"); out.replaceChildren(); return; }
+        if (!st.y1 && !st.q.trim() && !st.people.length && !st.near) { say(info, pickHint()); out.replaceChildren(); return; }
         buzz();
         const n = ++asked;
         info.style.display = "";
@@ -1762,36 +1771,50 @@ function filterPage(app, root, focus) {
           // Los días: los de ese mes (sin mes, o sin «hasta», no hay día); «hasta» no antes de «desde»
           const today = new Date(), ty = today.getFullYear(), tm = today.getMonth() + 1;
           // Los meses de ese año: hasta el de hoy, no después
-          const fillMonths = (e, y, key) => {
-            const n = y === ty ? tm : 12;
+          // (en «hasta», solo desde lo de «desde»: lo anterior ni se ofrece; lo = el primero que se ofrece)
+          const fillMonths = (e, y, key, lo) => {
+            const n = y === ty ? tm : 12, sig = `${lo}-${n}`;
             if (st[key] > n) st[key] = n;
-            if (+e.dataset.n !== n) {
+            if (e.dataset.n !== sig) {
               e.replaceChildren();
-              [[0, "Mes"]].concat(r0.months.slice(0, n).map((m, i) => [i + 1, m])).forEach(([v, t]) => {
+              [[0, "Mes"]].concat(r0.months.slice(lo - 1, n).map((m, i) => [lo + i, m])).forEach(([v, t]) => {
                 const o = el("option", "", t); o.value = v; e.appendChild(o);
               });
-              e.dataset.n = n;
+              e.dataset.n = sig;
             }
             e.value = String(st[key]);
           };
-          fillMonths(m1, st.y1, "m1");
-          fillMonths(m2, st.y2, "m2");
-          const fillDays = (e, y, m, key) => {
+          fillMonths(m1, st.y1, "m1", 1);
+          fillMonths(m2, st.y2, "m2", st.y2 && st.y2 === st.y1 && st.m1 ? st.m1 : 1);
+          const fillDays = (e, y, m, key, lo) => {
             const n = y && m ? (y === ty && m === tm ? today.getDate() : new Date(y, m, 0).getDate()) : 0;
+            const sig = `${lo}-${n}`;
             if (st[key] > n) st[key] = n;
-            if (+e.dataset.n !== n) {
+            if (e.dataset.n !== sig) {
               e.replaceChildren();
-              [[0, "Día"]].concat(Array.from({length: n}, (_, i) => [i + 1, String(i + 1)])).forEach(([v, t]) => {
-                const o = el("option", "", t); o.value = v; e.appendChild(o);
-              });
-              e.dataset.n = n;
+              [[0, "Día"]].concat(Array.from({length: Math.max(0, n - lo + 1)}, (_, i) => [lo + i, String(lo + i)]))
+                .forEach(([v, t]) => { const o = el("option", "", t); o.value = v; e.appendChild(o); });
+              e.dataset.n = sig;
             }
             e.value = String(st[key]);
             e.disabled = !n;
           };
-          if (st.y2 === st.y1 && st.m2 === st.m1 && st.m1 && st.d1 && st.d2 && st.d2 < st.d1) st.d2 = st.d1;
-          fillDays(d1, st.y1, st.m1, "d1");
-          fillDays(d2, st.y2, st.m2, "d2");
+          const sameMonth = st.y2 === st.y1 && st.m2 === st.m1 && st.m1 && st.d1;
+          if (sameMonth && st.d2 && st.d2 < st.d1) st.d2 = st.d1;
+          fillDays(d1, st.y1, st.m1, "d1", 1);
+          fillDays(d2, st.y2, st.m2, "d2", sameMonth ? st.d1 : 1);
+          // Los años de «hasta»: desde el de «desde»
+          const ylo = st.y1 || 0;
+          if (y2.dataset.n !== String(ylo)) {
+            y2.replaceChildren();
+            [[0, "Año"]].concat(ys.filter(([y]) => y >= ylo)).forEach(([v, t]) => {
+              const o = el("option", "", t); o.value = v; y2.appendChild(o);
+            });
+            y2.dataset.n = String(ylo);
+          }
+          y2.value = String(st.y2);
+          lab1.textContent = st.y2 ? "Desde" : "Fecha";
+          lab2.textContent = st.y2 ? "Hasta" : "Hasta (si querés un período)";
           m1.disabled = !st.y1; y2.disabled = !st.y1; m2.disabled = !st.y1 || !st.y2;
           [d1, m1, y1, d2, m2, y2].forEach((e) => e.classList.toggle("empty", e.value === "0"));
         }
@@ -1802,7 +1825,7 @@ function filterPage(app, root, focus) {
           st.res = null;
           out.replaceChildren();
           info.style.display = "";
-          say(info, r0.search ? "Escribí qué buscar y/o elegí fechas" : "Elegí desde qué fecha");
+          say(info, pickHint());
         }
       }
       function showResults(r) {
@@ -1846,7 +1869,7 @@ function filterPage(app, root, focus) {
       if (st.res) showResults(st.res);   // al volver: lo de antes, sin buscar de nuevo
       else if (st.q.trim()) say(info, GO_HINT);
       else if (st.y1 || st.people.length || st.near) run();
-      else say(info, r0.search ? "Escribí qué buscar y/o elegí fechas" : "Elegí desde qué fecha");
+      else say(info, pickHint());
       warmSearch();
       // El buscador por texto se empieza a cargar apenas se abre la pantalla (tarda hasta un minuto: así está listo
       // cuando se termina de escribir). Mientras, el cartel lo dice y se pregunta cada 3 s si ya cargó. Si no arrancó,

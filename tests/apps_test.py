@@ -935,8 +935,8 @@ async def main() -> int:
     print("Fotos: zoom")
     fotos.RENDER_DELAY = 0.05
     out = await press("UP")
-    check(out[:2] == ["feh:h", "feh:Up"] and any(x.startswith("ov:toast:Zoom") for x in out),
-          f"▲ pausa la presentación, acerca y avisa: {out}")
+    check(out[:2] == ["feh:h", "feh:Up"] and not any(x.startswith("ov:toast:Zoom") for x in out),
+          f"▲ pausa la presentación y acerca (sin cartel: está en la ayuda): {out}")
     check(await ctl.context() == "fotos_zoom" and fotos.zoom == 1, "contexto 'fotos_zoom'")
     out = await press("CHANNEL_UP", "CHANNEL_UP", "LEFT", "UP", "RIGHT", "DOWN")
     check(out == ["feh:Up", "feh:Up", "feh:KP_Left", "feh:KP_Up", "feh:KP_Right", "feh:KP_Down"],
@@ -4478,6 +4478,14 @@ echo '</mame>'
         check((ctl._dates["m1"], ctl._dates["d1"]) == (today_.month, min(31, today_.day))
               if today_.month == 12 else ctl._dates["m1"] == today_.month,
               f"una fecha después de hoy queda en hoy: {ctl._dates}")
+        # «hasta» no ofrece lo anterior a «desde»: ▲ ▼ no bajan del mes ni del día de «desde» (0 = todo el año o mes)
+        st_ = {"y1": 2020, "m1": 6, "d1": 15, "y2": 2020, "m2": 6, "d2": 0}
+        check(menu_mod._m2_values(st_) == [0, 6, 7, 8, 9, 10, 11, 12]
+              and menu_mod._d2_values(st_) == [0] + list(range(15, 31))
+              and menu_mod._step(menu_mod._d2_values(st_), 0, 1) == 15
+              and menu_mod._step(menu_mod._m2_values(st_), 6, -1) == 0
+              and menu_mod._m2_values(dict(st_, y2=2021))[:3] == [0, 1, 2],
+              "«hasta»: solo desde el mes y el día de «desde» (otro año: todos)")
         ctl._dates = st_save
         # El día: un casillero más, a la izquierda del mes («todo el mes» no filtra)
         ctl._menu_open, ctl._menu_mode = True, "folders"
@@ -6347,8 +6355,9 @@ echo '</mame>'
           "Texto, personas y lugar: solo en la colección (o en una carpeta que la contiene)")
     from tele_cec.controller.menu import _filter_item as fi0, _trips_item as ti0
     check(ti0(pa0, Path("/media/u/p")) is None and ti0(pa0, Path("/col")) is not None
-          and fi0(pa0, Path("/media/u/p"))["sub"] == "Fechas y fotos o videos",
-          f"en el pendrive no hay Viajes y «Buscar y filtrar» es solo de fechas: {fi0(pa0, Path('/media/u/p'))['sub']}")
+          and fi0(pa0, Path("/media/u/p"))["sub"] == "Fechas, fotos o videos y el orden"
+          and fi0(pa0, Path("/media/u/p"))["name"] == "Filtrar" and fi0(pa0, Path("/col"))["name"] == "Buscar y filtrar",
+          f"en el pendrive no hay Viajes y es solo «Filtrar» (fechas): {fi0(pa0, Path('/media/u/p'))}")
     from tele_cec.apps.photoplaces import PhotoPlaces as PP0
     pp0 = PP0(tmp / "lugares-prueba.json")
     pp0._load().update({"/col/a.jpg": [1.0, 2.0], "/media/u/p/c.jpg": [3.0, 4.0], "/colx/d.jpg": 0})

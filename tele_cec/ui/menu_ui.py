@@ -764,7 +764,10 @@ class Panel:
             lbl = Gtk.Label(label=text)
             lbl.get_style_context().add_class(cls)
             return lbl
-        for side, (label, col) in enumerate((("Desde", 0), ("Hasta (si querés)", half))):
+        # Sin «hasta» (su año apagado) es una sola fecha: «Fecha»; con «hasta», un período: «Desde» y «Hasta»
+        single = bool(fields) and bool(fields[min(len(fields), 2 * half) - 1].get("off"))
+        sides = (("Fecha", 0), ("Hasta (si querés un período)", half)) if single else (("Desde", 0), ("Hasta", half))
+        for side, (label, col) in enumerate(sides):
             cap = small(label, "date-side")
             cap.set_halign(Gtk.Align.START)
             self.date_grid.attach(cap, col + side, 0, half, 1)

@@ -190,7 +190,7 @@ class ActivitiesMixin:
                 if act.faces_on():  # para que 9 (las caras) no tarde la primera vez
                     asyncio.get_running_loop().run_in_executor(None, act.faces.warm)
                 await self._fotos_search_first(act, folder, mode)
-                await self._fotos_reminder(mode or "photos")
+                await self._fotos_reminder(mode or "photos", folder)
                 ok = await act.open(Path(folder) if folder is not None else None, mode=mode)
             elif folder is not None and isinstance(act, activities_mod.MediaActivity):
                 log.info("%s en %s", act.name, folder)
@@ -227,7 +227,7 @@ class ActivitiesMixin:
         except Exception:  # noqa: BLE001  (si falla, la presentación lo intenta de nuevo y dice qué pasó)
             log.exception("Fotos: no pude buscar antes «%s»", flt.q)
 
-    async def _fotos_reminder(self, mode: str) -> None:
+    async def _fotos_reminder(self, mode: str, folder: str | Path | None = None) -> None:
         """Antes de la presentación, unos segundos: qué se va a ver, en qué orden y las teclas principales (una
         tabla, como la ayuda; se va sola mientras arranca la presentación)."""
         fotos = self.activities.get("fotos")
@@ -245,16 +245,23 @@ class ActivitiesMixin:
             what = f"Toda la carpeta, {MODE_NAMES.get(mode, mode)}"
         order = fotos.planned_order(mode) if isinstance(fotos, activities_mod.PhotosActivity) else ""
         order_text = ORDER_NAMES.get(order, "") or "carpeta por carpeta (al azar si hay subcarpetas)"
+        # Lo que se puede en esa carpeta: fuera de la colección no hay texto, personas ni lugar (ver can_search_in)
+        root = None
+        if isinstance(fotos, activities_mod.PhotosActivity):
+            root = folder if folder is not None else await asyncio.to_thread(fotos.folder)
+        heavy = root is None or fotos.can_search_in(root)
+        places = root is None or fotos.places_in(root)
+        faces = isinstance(fotos, activities_mod.PhotosActivity) and fotos.faces_on() and (root is None
+                                                                                            or fotos.faces_in(root))
         rows = [("Se ve", what),
                 ("Orden", order_text),
                 ("OK", "Pausar o seguir la presentación"),
                 ("◀ ▶  ⏪ ⏩", "Foto anterior y siguiente"),
                 ("Canal ±", "Zoom: Canal + acerca (pausa), Canal − achica (sigue) · OK foto entera"),
                 ("2", "Cambiar el orden"),
-                ("4  3", "Buscar y filtrar (todo junto) · por fecha"),
-                ("5  6  7", "Fotos de este lugar · mapa · viajes"),
-                *([("9  0", "Caras de esta foto (ponerles nombre) · elegir por personas")]
-                  if isinstance(fotos, activities_mod.PhotosActivity) and fotos.faces_on() else []),
+                ("4  3", "Buscar y filtrar (todo junto) · por fecha" if heavy else "Filtrar · por fecha"),
+                *([("5  6  7", "Fotos de este lugar · mapa · viajes")] if places else []),
+                *([("9  0", "Caras de esta foto (ponerles nombre) · elegir por personas")] if faces else []),
                 ("1", "★ Guardar la foto en Favoritas"),
                 ("Azul", "Qué foto es (otra vez: dónde se sacó)"),
                 ("8", "Mostrar u ocultar arriba el filtro y el orden")]

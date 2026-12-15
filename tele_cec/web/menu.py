@@ -243,7 +243,7 @@ class MenuWeb:
                 buckets = await asyncio.to_thread(act.date_buckets, root)
                 return {"error": "Todavía no se recorrió esta carpeta: abrí la presentación una vez"
                         if buckets is None else "No se encontraron fechas en estas fotos"}
-            return {"title": f"{act.name} · Buscar y filtrar", "path": str(root),
+            return {"title": f"{act.name} · {act.filter_title(root)}", "path": str(root),
                     "years": list(years) if years else None, "months": list(photodates.MONTHS),
                     "search": searching, "status": act.searcher.status() if searching else "", "people": people,
                     "places": places, "map": bool(places) and photomap.available(),

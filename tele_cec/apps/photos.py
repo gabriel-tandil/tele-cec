@@ -1050,6 +1050,15 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
         """Elegir por personas en esa carpeta: está la base de caras y la carpeta es (o tiene parte de) la colección."""
         return self.faces_on() and self._overlaps(folder, self.faces_root())
 
+    def can_search_in(self, folder: Path | str) -> bool:
+        """Si en esa carpeta hay algo que buscar (texto, personas o lugar) además de filtrar por fechas y por fotos o
+        videos: en las de afuera de la colección (pendrives, carpetas de red sueltas) no."""
+        return self.search_in(folder) or self.faces_in(folder) or self.places_in(folder)
+
+    def filter_title(self, folder: Path | str) -> str:
+        """«Buscar y filtrar», o solo «Filtrar» donde no hay nada que buscar (ver can_search_in)."""
+        return "Buscar y filtrar" if self.can_search_in(folder) else "Filtrar"
+
     def faces_on(self) -> bool:
         """Si se puede filtrar por personas (está la base de caras y no se apagó con [apps.fotos] faces = false)."""
         return bool(self.cfg.get("faces", True)) and self.faces.available()

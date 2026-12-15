@@ -32,6 +32,7 @@ from .menu import ORDER_ROW_SUB, T9_KEYS, _count_text, _order_item, _order_next,
 log = logging.getLogger("tele")
 
 FILTERS_HINT = "▲ ▼ elegir · OK cambiar · Rojo sacar ese · Números escribir qué buscar · Atrás volver"
+FILTERS_HINT_NO_TEXT = "▲ ▼ elegir · OK cambiar · Rojo sacar ese · Atrás volver"   # (sin buscador en esa carpeta)
 PLACES_MAX = 400
 
 
@@ -63,7 +64,7 @@ class FiltersMenuMixin:
         self._filters = st
         self._menu_mode, self._menu_open = "filters", True
         await self._filters_render()
-        log.info("Menú: Fotos · Buscar y filtrar (%s)", st["base"].name())
+        log.info("Menú: Fotos · %s (%s)", act.filter_title(root), st["base"].name())
 
     def _filters_played(self) -> activities_mod.photos.Filter | None:
         """El filtro con que se abrieron las fotos desde la pantalla de filtros (para volver a ella con ■)."""
@@ -118,7 +119,7 @@ class FiltersMenuMixin:
             items.append(row("people", "Personas: " + (flt.who or f"{len(flt.people)}") if flt.people else "Personas: —",
                              "Varias: donde están juntas", "personas.svg"))
         items.append(row("dates", "Fechas: " + P.date_range_text(flt.start, flt.end, flt.d1, flt.d2) if flt.dated else "Fechas: —",
-                         "Desde qué día, mes o año (y hasta cuál)", "calendario.svg"))
+                         "Un día, un mes o un año (o desde y hasta)", "calendario.svg"))
         if act.places_in(root) or flt.near or flt.days:
             items.append(row("place", f"Lugar: cerca de {flt.where}" if flt.near and flt.where
                              else "Lugar: este lugar" if flt.near else "Lugar: —",
@@ -147,8 +148,10 @@ class FiltersMenuMixin:
         items = self._filters_items(flt, counts)
         st["sel"] = max(0, min(st["sel"], len(items) - 1))
         self._menu_items, self._menu_sel = items, st["sel"]
-        title = "Fotos · Buscar y filtrar"
-        await self.overlay.show(items, st["sel"], title=title, numbers=False, hint=note or FILTERS_HINT)
+        act = self.activities["fotos"]
+        title = f"Fotos · {act.filter_title(st['root'])}"   # («Filtrar» solo, donde no hay qué buscar)
+        hint = FILTERS_HINT if act.search_in(st["root"]) else FILTERS_HINT_NO_TEXT
+        await self.overlay.show(items, st["sel"], title=title, numbers=False, hint=note or hint)
         self._menu_restart_timer()
 
     # ------------------------------------------------------------ teclas

@@ -300,9 +300,9 @@ def _filter_item(act: activities_mod.PhotosActivity, root: Path) -> dict:
     qué se ve, todo junto; ver controller/filters.py)."""
     what = [x for x, on in (("texto", act.search_in(root)), ("personas", act.faces_in(root)), ("fechas", True),
                             ("lugar", act.places_in(root))) if on]
-    return {"kind": "filter", "path": str(root), "name": "Buscar y filtrar", "icon": "buscar.svg", "enabled": True,
+    return {"kind": "filter", "path": str(root), "name": act.filter_title(root), "icon": "buscar.svg", "enabled": True,
             "current": False, "sub": ((", ".join(what[:-1]) + " y " + what[-1]).capitalize() + ", todo junto"
-                                      if len(what) > 1 else "Fechas y fotos o videos")}
+                                      if len(what) > 1 else "Fechas, fotos o videos y el orden")}
 
 
 def _people_item(act: activities_mod.PhotosActivity, root: Path) -> dict | None:
@@ -373,6 +373,23 @@ def _max_day(y: int, m: int) -> int:
     """El último día que se puede elegir de ese mes: hasta hoy, no después."""
     today = datetime.date.today()
     return today.day if (y, m) >= (today.year, today.month) else _month_days(y, m)
+
+
+def _m2_values(st: dict) -> list[int]:
+    """Los meses que se pueden elegir en «hasta»: 0 (todo el año) y, en el mismo año que «desde», desde su mes."""
+    lo = st["m1"] if st["y2"] == st["y1"] and st["m1"] else 1
+    return [0] + list(range(lo, _max_month(st["y2"]) + 1))
+
+
+def _d2_values(st: dict) -> list[int]:
+    """Los días que se pueden elegir en «hasta»: 0 (todo el mes) y, en el mismo mes que «desde», desde su día."""
+    lo = st["d1"] if (st["y2"], st["m2"]) == (st["y1"], st["m1"]) and st["m1"] and st["d1"] else 1
+    return [0] + list(range(lo, _max_day(st["y2"], st["m2"]) + 1))
+
+
+def _step(values: list[int], cur: int, d: int) -> int:
+    """El valor de al lado (d = 1 o -1, dando la vuelta); si cur no está, el primero."""
+    return values[(values.index(cur) + d) % len(values)] if cur in values else values[0]
 
 
 def dates_summary(act: activities_mod.PhotosActivity, root: Path, start: tuple[int, int],
@@ -2190,9 +2207,10 @@ class MenuMixin:
         def day_cell(field: int, d: int, y: int | None, m: int) -> dict:
             if y is None or not m:   # sin «hasta», o «todo el año»: no hay día que elegir
                 return cell("—", off=True)
-            n = _max_day(y, m)
+            # (en «hasta», solo desde el día de «desde»)
+            vals = _d2_values(st) if field == DATE_DAY2 else [0] + list(range(1, _max_day(y, m) + 1))
             name = lambda x: str(x) if x else "todo el mes"   # noqa: E731
-            return cell(typing(field, 2) or name(d), name((d - 1) % (n + 1)), name((d + 1) % (n + 1)))
+            return cell(typing(field, 2) or name(d), name(_step(vals, d, -1)), name(_step(vals, d, 1)))
         fields = [
             day_cell(DATE_DAY1, st["d1"], st["y1"], st["m1"]),
             cell(month(st["m1"], True), m_prev(st["m1"], st["y1"]), m_next(st["m1"], st["y1"])),
@@ -2204,8 +2222,9 @@ class MenuMixin:
                  str((st["y2"] or st["y1"] - 1) + 1) if (st["y2"] or 0) < hi else "", off=st["y2"] is None),
         ]
         if st["y2"] is not None:
-            fields[DATE_MONTH2]["prev"], fields[DATE_MONTH2]["next"] = (m_prev(st["m2"], st["y2"]),
-                                                                          m_next(st["m2"], st["y2"]))
+            vals = _m2_values(st)   # (solo desde el mes de «desde»)
+            fields[DATE_MONTH2]["prev"], fields[DATE_MONTH2]["next"] = (month(_step(vals, st["m2"], -1), False),
+                                                                          month(_step(vals, st["m2"], 1), False))
         for c, cap in zip(fields, ("día", "mes", "año") * 2):
             c["cap"] = cap
         act = self.activities["fotos"]
@@ -2306,6 +2325,8 @@ class MenuMixin:
                 y, m, key = (st["y1"], st["m1"], "d1") if f == DATE_DAY1 else (st["y2"], st["m2"], "d2")
                 if not m:
                     note = "Para elegir el día, primero elegí el mes"
+                elif f == DATE_DAY2:   # «hasta»: no antes del día de «desde»
+                    st[key] = _step(_d2_values(st), st[key], d)
                 else:
                     st[key] = (st[key] + d) % (_max_day(y, m) + 1)   # 0 = todo el mes (y hasta hoy)
             elif f == DATE_MONTH1:
@@ -2315,7 +2336,7 @@ class MenuMixin:
             elif f == DATE_MONTH2:
                 if st["y2"] is None:
                     st["y2"], st["m2"] = st["y1"], 0
-                st["m2"] = (st["m2"] + d) % (_max_month(st["y2"]) + 1)
+                st["m2"] = _step(_m2_values(st), st["m2"], d)   # no antes del mes de «desde»
             else:
                 if st["y2"] is None:
                     st["y2"] = st["y1"] if d > 0 else None
