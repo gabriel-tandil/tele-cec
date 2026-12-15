@@ -86,11 +86,23 @@ MODE_NAMES = {"photos": "solo fotos", "mixed": "fotos y videos", "videos": "solo
 _DATE_RE = re.compile(r"((?:19|20)\d{6})[_-]?(\d{6})?")  # IMG_20201130_185306 · VID-20201108-WA0001
 
 
-def _date_key(path: str) -> tuple[str, str]:
-    """Para ordenar por la fecha que traen los nombres (IMG_… y VID_… mezclados); sin fecha, por nombre."""
+_BURST_RE = re.compile(r"[ _-]?\((\d{1,4})\)|[_-](\d{1,4})")   # 20261213_142950(0) · IMG_…_1 · 20261214_172925_001
+
+
+def _date_key(path: str) -> tuple[str, int, str]:
+    """Para ordenar por la fecha que traen los nombres (IMG_… y VID_… mezclados); sin fecha, por nombre. Las del
+    mismo segundo (una ráfaga), por su número: primero la que no tiene (20261213_142950.jpg) y después (0), (1)…
+    o _1, _2… (por nombre solo, «(» y «_» van antes o después de «.» y la primera quedaba última)."""
     name = os.path.basename(path)
     m = _DATE_RE.search(name)
-    return ((m.group(1) + (m.group(2) or "")) if m else "~", name.lower())
+    if not m:
+        return "~", -1, name.lower()
+    burst = -1
+    if m.group(2):
+        b = _BURST_RE.fullmatch(os.path.splitext(name)[0][m.end():])
+        if b:
+            burst = int(b.group(1) or b.group(2))
+    return m.group(1) + (m.group(2) or ""), burst, name.lower()
 
 
 def is_video(path: str) -> bool:

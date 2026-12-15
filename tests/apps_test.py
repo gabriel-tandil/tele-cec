@@ -4353,6 +4353,12 @@ echo '</mame>'
           f"del 8 al 20: los de esos días y, al final, las de fecha aproximada (solo el mes o el año): {names(arranged)}")
     mixed_d = pd.mix(got, tail_m)
     check(names(mixed_d)[-1] == "sin_fecha.png" and len(mixed_d) == 3, f"al azar también, al final: {names(mixed_d)}")
+    burst = ["20261213_142950(1).jpg", "20261213_142951.jpg", "20261213_142950.jpg", "20261213_142950(0).jpg",
+             "IMG_20170221_164639_1.jpg", "IMG_20170221_164639.jpg"]
+    check(sorted(burst, key=photos_mod._date_key) == ["IMG_20170221_164639.jpg", "IMG_20170221_164639_1.jpg",
+                                                       "20261213_142950.jpg", "20261213_142950(0).jpg",
+                                                       "20261213_142950(1).jpg", "20261213_142951.jpg"],
+          "las del mismo segundo (una ráfaga): primero la sin número, después (0), (1)… o _1, _2…")
     allm = [f for f in pd.mode_files(pf_root, "mixed") if "/2020/" in f]
     check(names(pd.date_sort(allm)) == ["sin_fecha.png", "IMG_20201101_090000.jpg", "VID_20201108_154412.3gp",
                                         "VID-20201120-WA0001.mp4", "IMG_20201130_185306.jpg"],
