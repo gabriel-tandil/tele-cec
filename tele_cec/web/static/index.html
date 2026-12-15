@@ -1662,7 +1662,8 @@ function filterPage(app, root, focus) {
       let m1 = null, y1 = null, m2 = null, y2 = null, d1 = null, d2 = null;
       if (years) {
         const ys = [];
-        for (let y = years[1]; y >= years[0]; y--) ys.push([y, String(y)]);
+        const now = new Date(), thisYear = now.getFullYear();   // nada después de hoy
+        for (let y = Math.min(years[1], thisYear); y >= Math.min(years[0], thisYear); y--) ys.push([y, String(y)]);
         const months = [[0, "Mes"]].concat(r0.months.map((m, i) => [i + 1, m]));
         m1 = sel(months, st.m1, (v) => { st.m1 = v; });
         y1 = sel([[0, "Año"]].concat(ys), st.y1, (v) => { st.y1 = v; });
@@ -1759,8 +1760,24 @@ function filterPage(app, root, focus) {
           if (st.y2 && st.y2 < st.y1) { st.y2 = st.y1; y2.value = String(st.y2); }
           if (st.y2 === st.y1 && st.m1 && st.m2 && st.m2 < st.m1) { st.m2 = st.m1; m2.value = String(st.m2); }
           // Los días: los de ese mes (sin mes, o sin «hasta», no hay día); «hasta» no antes de «desde»
+          const today = new Date(), ty = today.getFullYear(), tm = today.getMonth() + 1;
+          // Los meses de ese año: hasta el de hoy, no después
+          const fillMonths = (e, y, key) => {
+            const n = y === ty ? tm : 12;
+            if (st[key] > n) st[key] = n;
+            if (+e.dataset.n !== n) {
+              e.replaceChildren();
+              [[0, "Mes"]].concat(r0.months.slice(0, n).map((m, i) => [i + 1, m])).forEach(([v, t]) => {
+                const o = el("option", "", t); o.value = v; e.appendChild(o);
+              });
+              e.dataset.n = n;
+            }
+            e.value = String(st[key]);
+          };
+          fillMonths(m1, st.y1, "m1");
+          fillMonths(m2, st.y2, "m2");
           const fillDays = (e, y, m, key) => {
-            const n = y && m ? new Date(y, m, 0).getDate() : 0;
+            const n = y && m ? (y === ty && m === tm ? today.getDate() : new Date(y, m, 0).getDate()) : 0;
             if (st[key] > n) st[key] = n;
             if (+e.dataset.n !== n) {
               e.replaceChildren();

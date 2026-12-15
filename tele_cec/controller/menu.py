@@ -363,6 +363,18 @@ def _month_days(y: int, m: int) -> int:
     return calendar.monthrange(y, m)[1]
 
 
+def _max_month(y: int) -> int:
+    """El último mes que se puede elegir de ese año: hasta hoy, no después."""
+    today = datetime.date.today()
+    return today.month if y >= today.year else 12
+
+
+def _max_day(y: int, m: int) -> int:
+    """El último día que se puede elegir de ese mes: hasta hoy, no después."""
+    today = datetime.date.today()
+    return today.day if (y, m) >= (today.year, today.month) else _month_days(y, m)
+
+
 def dates_summary(act: activities_mod.PhotosActivity, root: Path, start: tuple[int, int],
                   end: tuple[int, int], kind: str = "mixed", d1: int = 0, d2: int = 0) -> tuple[str, str, int]:
     """(«De marzo de 2015 a junio de 2020», «1.234 fotos y 20 videos · 98 con fecha aproximada», cuántos).
@@ -2094,6 +2106,9 @@ class MenuMixin:
         act = self.activities["fotos"]
         assert isinstance(act, activities_mod.PhotosActivity)
         years = await asyncio.to_thread(act.date_years, root)
+        if years is not None:   # hasta hoy, como mucho (una foto con la fecha mal puesta no lleva al futuro)
+            this_year = datetime.date.today().year
+            years = (min(years[0], this_year), min(years[1], this_year))
         if years is None:
             buckets = await asyncio.to_thread(act.date_buckets, root)
             await self.overlay.toast("Todavía no se recorrió esta carpeta: abrí la presentación una vez"
@@ -2169,18 +2184,18 @@ class MenuMixin:
             return (typed + "_" * (n - len(typed))) if typed and f == field else ""
         y1 = typing(DATE_YEAR1, 4) or str(st["y1"])
         y2 = typing(DATE_YEAR2, 4) or (str(st["y2"]) if st["y2"] is not None else "—")
-        m_prev = lambda m: month((m - 1) % 13, True)   # noqa: E731
-        m_next = lambda m: month((m + 1) % 13, True)   # noqa: E731
+        m_prev = lambda m, y: month((m - 1) % (_max_month(y) + 1), True)   # noqa: E731
+        m_next = lambda m, y: month((m + 1) % (_max_month(y) + 1), True)   # noqa: E731
 
         def day_cell(field: int, d: int, y: int | None, m: int) -> dict:
             if y is None or not m:   # sin «hasta», o «todo el año»: no hay día que elegir
                 return cell("—", off=True)
-            n = _month_days(y, m)
+            n = _max_day(y, m)
             name = lambda x: str(x) if x else "todo el mes"   # noqa: E731
             return cell(typing(field, 2) or name(d), name((d - 1) % (n + 1)), name((d + 1) % (n + 1)))
         fields = [
             day_cell(DATE_DAY1, st["d1"], st["y1"], st["m1"]),
-            cell(month(st["m1"], True), m_prev(st["m1"]), m_next(st["m1"])),
+            cell(month(st["m1"], True), m_prev(st["m1"], st["y1"]), m_next(st["m1"], st["y1"])),
             cell(y1, str(st["y1"] - 1) if st["y1"] > lo else "", str(st["y1"] + 1) if st["y1"] < hi else ""),
             day_cell(DATE_DAY2, st["d2"], st["y2"], st["m2"]),
             cell(month(st["m2"], False) if st["y2"] is not None else "—", "", "", off=st["y2"] is None),
@@ -2189,7 +2204,8 @@ class MenuMixin:
                  str((st["y2"] or st["y1"] - 1) + 1) if (st["y2"] or 0) < hi else "", off=st["y2"] is None),
         ]
         if st["y2"] is not None:
-            fields[DATE_MONTH2]["prev"], fields[DATE_MONTH2]["next"] = m_prev(st["m2"]), m_next(st["m2"])
+            fields[DATE_MONTH2]["prev"], fields[DATE_MONTH2]["next"] = (m_prev(st["m2"], st["y2"]),
+                                                                          m_next(st["m2"], st["y2"]))
         for c, cap in zip(fields, ("día", "mes", "año") * 2):
             c["cap"] = cap
         act = self.activities["fotos"]
@@ -2217,8 +2233,10 @@ class MenuMixin:
                 st["m2"] = st["m1"]
             if (st["y2"], st["m2"]) == (st["y1"], st["m1"]) and st["m1"] and st["d1"] and st["d2"] and st["d2"] < st["d1"]:
                 st["d2"] = st["d1"]
-        for d, y, m in (("d1", "y1", "m1"), ("d2", "y2", "m2")):
-            st[d] = min(st[d], _month_days(st[y], st[m])) if st[y] is not None and st[m] else 0
+        for d, y, m in (("d1", "y1", "m1"), ("d2", "y2", "m2")):   # y nada después de hoy
+            if st[y] is not None:
+                st[m] = min(st[m], _max_month(st[y]))
+            st[d] = min(st[d], _max_day(st[y], st[m])) if st[y] is not None and st[m] else 0
 
     def _dates_can_clear(self) -> bool:
         """Rojo saca las fechas: sobre una presentación con fechas o con una búsqueda (queda la búsqueda sola)."""
@@ -2250,9 +2268,10 @@ class MenuMixin:
                 if len(st["typed"]) == 2 or int(st["typed"]) > 3:
                     d = int(st["typed"])
                     st["typed"] = ""
-                    n = _month_days(y, m)
+                    n = _max_day(y, m)
                     if not 1 <= d <= n:
-                        note = f"{photodates.MONTHS[m - 1].capitalize()} tiene {n} días"
+                        note = (f"{photodates.MONTHS[m - 1].capitalize()} tiene {n} días" if n == _month_days(y, m)
+                                else "Como mucho, hoy")
                         d = max(1, min(n, d))
                     st["d1" if f == DATE_DAY1 else "d2"] = d
                     self._dates_fix()
@@ -2288,15 +2307,15 @@ class MenuMixin:
                 if not m:
                     note = "Para elegir el día, primero elegí el mes"
                 else:
-                    st[key] = (st[key] + d) % (_month_days(y, m) + 1)   # 0 = todo el mes
+                    st[key] = (st[key] + d) % (_max_day(y, m) + 1)   # 0 = todo el mes (y hasta hoy)
             elif f == DATE_MONTH1:
-                st["m1"] = (st["m1"] + d) % 13
+                st["m1"] = (st["m1"] + d) % (_max_month(st["y1"]) + 1)
             elif f == DATE_YEAR1:
                 st["y1"] = max(lo, min(hi, st["y1"] + d))
             elif f == DATE_MONTH2:
                 if st["y2"] is None:
                     st["y2"], st["m2"] = st["y1"], 0
-                st["m2"] = (st["m2"] + d) % 13
+                st["m2"] = (st["m2"] + d) % (_max_month(st["y2"]) + 1)
             else:
                 if st["y2"] is None:
                     st["y2"] = st["y1"] if d > 0 else None

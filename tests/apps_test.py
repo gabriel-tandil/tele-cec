@@ -10,6 +10,7 @@ No abre nada: verifica qué hace cada tecla según qué actividad está abierta 
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import os
 import re
@@ -4467,6 +4468,17 @@ echo '</mame>'
             ctl._menu_switch = real_sw  # type: ignore[method-assign]
         check(switched and switched[0]["mode"] == "filter:date=2018-11..2020" and switched[0]["folder"] == str(root),
               f"OK: abre la presentación de esas fechas: {switched}")
+        today_ = datetime.date.today()
+        check(menu_mod._max_month(today_.year) == today_.month and menu_mod._max_month(today_.year - 1) == 12
+              and menu_mod._max_day(today_.year, today_.month) == today_.day
+              and menu_mod._max_day(2020, 2) == 29, "nada después de hoy: este año hasta este mes, y este mes hasta hoy")
+        st_save = ctl._dates
+        ctl._dates = {"y1": today_.year, "m1": 12, "d1": 31, "y2": None, "m2": 0, "d2": 0}
+        ctl._dates_fix()
+        check((ctl._dates["m1"], ctl._dates["d1"]) == (today_.month, min(31, today_.day))
+              if today_.month == 12 else ctl._dates["m1"] == today_.month,
+              f"una fecha después de hoy queda en hoy: {ctl._dates}")
+        ctl._dates = st_save
         # El día: un casillero más, a la izquierda del mes («todo el mes» no filtra)
         ctl._menu_open, ctl._menu_mode = True, "folders"
         ctl._menu_items, ctl._menu_sel = rows, rows.index(row)
