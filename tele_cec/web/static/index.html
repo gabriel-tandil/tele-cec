@@ -748,8 +748,12 @@ function show(page) {
 function back() {  // como el «atrás» del celular: el popstate saca la página
   if (stack.length > 1) history.back();
 }
+let lastTop = null;
 function render() {
   const page = stack[stack.length - 1];
+  // Se salió de la presentación del celular («atrás»): ya no se ofrece seguirla (cerrar el navegador sí la guarda)
+  if (lastTop && lastTop.phoneShow && !stack.includes(lastTop) && !stack.some((x) => x.phoneShow)) phoneSave(null);
+  lastTop = page;
   $("back").hidden = stack.length <= 1;
   $("ptitle").textContent = page.title || "";
   document.body.classList.toggle("viewing", !!page.viewer);   // fotos a pantalla completa (viewerPage)
@@ -1227,7 +1231,7 @@ function viewerPage(app, opts) {
       }
 
       // ---- fuente «phone»: la lista del filtro
-      const L = {items: [], total: 0, seed: 0, delay: 8, ix: 0, loading: false};
+      const L = {items: [], total: 0, seed: +opts.seed || 0, delay: 8, ix: 0, loading: false, what: ""};
       let timer = 0;
       function schedule(ms) {
         clearTimeout(timer);
@@ -1242,7 +1246,7 @@ function viewerPage(app, opts) {
         L.loading = false;
         if (!alive()) return;
         if (r.error) { msg.classList.remove("spin"); msg.textContent = r.error; box.replaceChildren(msg); return false; }
-        L.total = r.total; L.seed = r.seed; L.delay = r.delay_s || 8;
+        L.total = r.total; L.seed = r.seed; L.delay = r.delay_s || 8; L.what = r.what || "";
         if (r.path) opts.root = r.path;   // (sin carpeta: la predeterminada; «Mandarla a la TV» abre esa)
         if (r.mode) opts.mode = r.mode;
         L.items.push(...r.items);
@@ -1256,6 +1260,8 @@ function viewerPage(app, opts) {
         const url = "/api/fotos/archivo?" + new URLSearchParams({p: it.path, view: "1"}).toString();
         cur = {id: it.path, name: it.name, video: it.video, url, dl: url.replace("view=1", "dl=1"), dl_ok: true,
                pos: `${(L.ix + 1).toLocaleString("es-AR")} de ${L.total.toLocaleString("es-AR")}`};
+        phoneSave({root: opts.root, mode: opts.mode, seed: L.seed, ix: L.ix, path: it.path, total: L.total,
+                   what: L.what, title: app.name, id: app.id});
         paint();
         if (!it.video) schedule(L.delay * 1000);
         else clearTimeout(timer);
@@ -1354,8 +1360,24 @@ function viewerPage(app, opts) {
       setMuted(muted);
       setPlayIcon();
       if (tvMode) pollTv();
+      else if (opts.at) resumeAt(opts.at);
       else loadMore().then((ok) => { if (ok) showAt(0); });
+      // Retomar: se traen las páginas hasta la que tiene esa foto (en su lugar, o donde haya quedado si la lista
+      // cambió; si ya no está, la del mismo número)
+      async function resumeAt(at) {
+        if (!await loadMore()) return;
+        const found = () => L.items[at.ix] && L.items[at.ix].path === at.path ? at.ix
+          : L.items.findIndex((x) => x.path === at.path);
+        let ix = found();
+        while (ix < 0 && L.items.length < L.total && alive()) {
+          if (!await loadMore()) return;
+          ix = found();
+        }
+        if (!alive()) return;
+        showAt(ix >= 0 ? ix : Math.min(at.ix, L.total - 1));
+      }
     },
+    phoneShow: !tvMode,
   };
 }
 // Viendo fotos (viewerPage): los controles se van solos al segundo sin tocar nada y vuelven con un toque.
@@ -3425,6 +3447,7 @@ function remoteAuto() {
   const app = (state.app && state.app.id) || "";
   $("rGet").hidden = app !== "fotos";
   $("rMirror").hidden = app !== "fotos" && app !== "videos";
+  if (phoneResume()) mirrorResume.done = true;   // (una pregunta por vez: la del celular primero)
   mirrorResume(app);
   // ★: «Me gusta» del tema en Tidal, o la foto a Favoritas (como el 1 del control, que en otras apps es otra cosa).
   const n = state.now, liked = app === "tidal" ? !!(n && n.tidal && n.liked) : app === "videos" && !!(n && n.fav);
@@ -3619,6 +3642,30 @@ function remoteText(open) {
 $("rGet").addEventListener("click", () => { buzz(); photoSheet(); });
 $("rMirror").addEventListener("click", () => { buzz(); if (!(stack[stack.length - 1] || {}).mirror) openMirror(); });
 // Si el espejo quedó abierto la última vez y la TV sigue en Fotos o Videos, ofrece retomarlo (una vez por carga).
+// La presentación «solo en el celular»: por dónde iba (en el celular, no en la Pi), para seguir al volver a abrir la
+// página. Se olvida al salir de ella con «atrás» o pasados PHONE_KEEP_MS.
+const PHONE_KEEP_MS = 7 * 24 * 3600 * 1000;
+function phoneSave(x) {
+  try {
+    if (x) localStorage.setItem("vw.phone", JSON.stringify(Object.assign(x, {t: Date.now()})));
+    else localStorage.removeItem("vw.phone");
+  } catch (e) {}
+}
+function phoneResume() {
+  if (phoneResume.done) return false;
+  phoneResume.done = true;
+  let x = null;
+  try { x = JSON.parse(localStorage.getItem("vw.phone") || "null"); } catch (e) {}
+  if (!x || !x.path || !(Date.now() - (x.t || 0) < PHONE_KEEP_MS)) { if (x) phoneSave(null); return false; }
+  const app = ((ACTIVITIES.data || {}).items || []).find((a) => a.id === (x.id || "fotos")) || {id: "fotos", name: x.title || "Fotos"};
+  const n = (v) => (+v || 0).toLocaleString("es-AR");
+  optionsSheet("¿Seguir la presentación en el celular?",
+               `Ibas por la ${n(x.ix + 1)} de ${n(x.total)}${x.what ? " · " + x.what : ""}`,
+               [["▶ Sí, seguir donde iba", () => show(viewerPage(app, {list: true, root: x.root || "", mode: x.mode || "",
+                                                                         seed: x.seed, at: {ix: +x.ix || 0, path: x.path}}))],
+                ["No, ya no", () => phoneSave(null)]]);
+  return true;
+}
 function mirrorResume(app) {
   if (mirrorResume.done || !(app === "fotos" || app === "videos")) return;
   mirrorResume.done = true;
