@@ -835,7 +835,7 @@ Las teclas se nombran como en libcec (`UP`, `SELECT`, `EXIT`, `F2_RED`, `NUMBER1
 | `video:subtitles` · `video:audio` | Videos: ciclar subtítulos · pista de audio |
 | `fotos:next` · `fotos:previous` · `fotos:pause` | Fotos: siguiente, anterior, pausar o seguir la presentación |
 | `fotos:rotate` · `fotos:random` · `fotos:info` · `video:aspect` | Fotos: girar, una al azar, mostrar el nombre · Videos: proporción de la imagen |
-| `fotos:zoom_in` · `fotos:zoom_out` · `fotos:fit` · `fotos:scroll:left` (`right`, `up`, `down`) | Fotos: acercar (el primero pausa la presentación) · alejar · foto entera · mover la foto con zoom |
+| `fotos:zoom_in` · `fotos:zoom_out` · `fotos:fit` · `fotos:scroll:left` (`right`, `up`, `down`) | Fotos: acercar (el primero pausa la presentación, salvo en un video) · alejar · foto entera · mover la foto con zoom |
 | `reload` | Recargar la página |
 | `macro:nombre` | Ejecutar una macro de `[macros]` |
 | `none` o `""` | Nada (desactiva la tecla) |

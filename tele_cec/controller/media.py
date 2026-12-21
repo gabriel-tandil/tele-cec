@@ -352,6 +352,12 @@ class MediaMixin:
             await f.zoom_out(smaller=False)
         elif cmd in ("fit", "zoom_fit"):
             await f.fit()
+        elif cmd == "zoom_play":
+            # ⏯ con zoom: en un video, pausarlo o seguirlo sin perder el zoom; en una foto, la foto entera y sigue
+            if f._video_now:
+                await f.toggle_pause()
+            else:
+                await f.fit()
         elif cmd == "scroll" and f.zoom < 0 and rest in ("left", "right"):
             # alejada (más chica que la pantalla) no hay nada que mover: ◀ ▶ pasan de foto, como sin zoom
             await (f.next() if rest == "right" else f.previous())

@@ -119,7 +119,7 @@ trusted_click = true            # clic con mouse real vía DevTools (más compat
 #    web:save (guardar la página que se ve en los sitios)  web:fav (guardarla, o sacarla si ya estaba)
 #  Fotos: fotos:next  fotos:previous  fotos:pause  fotos:rotate  fotos:random  fotos:info  fotos:filename  fotos:mode
 #    fotos:date (la fecha en una esquina)  fotos:show_filter (el filtro y el orden arriba)  fotos:favorite (guardar en Favoritas, o sacarla)
-#    fotos:zoom_in  fotos:zoom_out  fotos:zoom_back (hacia la foto entera)  fotos:fit (sin zoom)  fotos:scroll:left|right|up|down
+#    fotos:zoom_in  fotos:zoom_out  fotos:zoom_back (hacia la foto entera)  fotos:fit (sin zoom)  fotos:zoom_play (⏯ con zoom: en un video pausa o sigue; en una foto, como fit)  fotos:scroll:left|right|up|down
 #  Netflix: my_list (Mi lista)  my_list_toggle (★ agregar o quitar)   Tidal: music:lyrics (letras)   Videos: video:aspect (proporción)
 #  YouTube: yt:key:<Tecla> (Up, Down, Left, Right, Return, Escape)  yt:play_pause|play|pause  yt:seek:+10|-10  yt:like
 #  Android: android:key:<Tecla> (a la ventana de scrcpy: Up, Down, Left, Right, Return, 0-9, BackSpace)
@@ -563,9 +563,9 @@ FORWARD = "fotos:zoom_in"     # (el control Philips manda Canal ± como ⏭ ⏮:
 BACKWARD = "fotos:zoom_out"
 REWIND = "fotos:previous"     # ⏪ ⏩: otra foto (sale del zoom)
 FAST_FORWARD = "fotos:next"
-PLAY = "fotos:fit"            # ⏯ = foto entera de una y sigue la presentación
-PAUSE = "fotos:fit"
-PAUSE_PLAY_FUNCTION = "fotos:fit"
+PLAY = "fotos:zoom_play"      # ⏯ = foto entera de una y sigue la presentación; en un video: pausa o sigue (con el zoom)
+PAUSE = "fotos:zoom_play"
+PAUSE_PLAY_FUNCTION = "fotos:zoom_play"
 
 [keys.app]                    # programas de [activities.<id>]: las teclas no se usan (salvo Menú)
 EXIT = ""

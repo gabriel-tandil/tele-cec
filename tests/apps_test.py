@@ -961,6 +961,20 @@ async def main() -> int:
     check([x for x in out if x.startswith("feh:")][-1:] == ["feh:h"],
           f"⏯ con zoom: la foto entera y sigue la presentación: {out}")
     check(await ctl.context() == "fotos" and not fotos.paused, "vuelve a 'fotos'")
+    fotos._video_now = True   # suena un video de la colección
+    out = await press("UP")
+    check([x for x in out if x.startswith("feh:")] == ["feh:Up"] and not fotos.paused and fotos.zoom == 1,
+          f"un video: ▲ acerca sin pausarlo (antes se congelaba y se cortaba el sonido): {out}")
+    out = await press("PLAY")
+    check([x for x in out if x.startswith("feh:")] == ["feh:h"] and fotos.paused and fotos.zoom == 1
+          and await ctl.context() == "fotos_zoom", f"un video con zoom: ⏯ lo pausa y el zoom queda: {out}")
+    out = await press("PAUSE_PLAY_FUNCTION")
+    check([x for x in out if x.startswith("feh:")] == ["feh:h"] and not fotos.paused and fotos.zoom == 1,
+          f"y ⏯ otra vez lo sigue, con el zoom: {out}")
+    out = await press("SELECT")
+    check([x for x in out if x.startswith("feh:")] == ["feh:KP_Divide"] and not fotos.paused
+          and await ctl.context() == "fotos", f"OK: el video entero, y sigue sonando: {out}")
+    fotos._video_now = False
     await press("UP")
 
     print("Fotos → Netflix")
@@ -4660,6 +4674,15 @@ echo '</mame>'
     await pm._mpv_file(mixed[4])
     check("video-zoom=0" in fm.sent and pm.zoom == 0 and not pm.paused,
           f"y la foto siguiente vuelve entera (ocupa la pantalla): {fm.sent}")
+    pm._video_now = True
+    fm.sent.clear()
+    await pm.zoom_in()
+    check(fm.sent == ["video-zoom=0.32"] and pm.zoom == 1 and not pm.paused,
+          f"con mpv, un video: acercar no lo pausa (la presentación espera a que termine): {fm.sent}")
+    pm._mpv_dirty = True
+    await pm._mpv_file(mixed[4])
+    check(pm.zoom == 0 and "video-zoom=0" in fm.sent and not pm.paused and events[-1] is False,
+          f"y cuando termina, lo siguiente vuelve entero: {fm.sent}")
     info = await pm.photo_info()
     check(info == {"path": mixed[1], "index": 2, "total": 5}, f"qué foto es, preguntado a mpv: {info}")
 

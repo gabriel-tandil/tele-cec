@@ -1815,8 +1815,9 @@ class PhotosActivity(FavoritesMixin, MediaActivity):
 
     # ------------------------------------------------------------ zoom
     async def _zoom_start(self) -> bool:
-        """El primer paso de zoom acercando pausa la presentación (si andaba), para que no cambie de foto."""
-        if not self.zoom and not self.paused:
+        """El primer paso de zoom acercando pausa la presentación (si andaba), para que no cambie de foto. Un video no:
+        la presentación no pasa al siguiente hasta que termina, y pausarlo lo congelaba (y cortaba el sonido)."""
+        if not self.zoom and not self.paused and not self._video_now:
             if not await self._pause(True):
                 return False
             self.paused = self._zoom_paused = True
