@@ -319,7 +319,7 @@ key_echo = true
         await press("LEFT", pause=0.2)
         check((await last_log("seek:"))[-1] == "seek:70000", "izquierda = -10 s")
         await press("UP", "UP", pause=0.2)
-        check((await last_log("vol:"))[-1] == "vol:0.7", "arriba x2 = volumen 70 %")
+        check(not await last_log("vol:"), "▲ ▼ no tocan el volumen de Netflix (se maneja con el de la TV)")
         if new:
             # Sin pista "none": "Desactivados" es la pista forced narrative y tiene que estar en el ciclo.
             await press("SUB_PICTURE", "SUB_PICTURE", "SUB_PICTURE", "SUB_PICTURE", pause=0.2)
@@ -411,6 +411,21 @@ key_echo = true
             await press("EXIT", pause=1.5)
             s = await st()
             check(s["path"] == "/browse", f"Atrás en la pantalla final vuelve a la lista: {s['path']}")
+            # Al terminar la serie y recomendar otra: tráiler de fondo a pantalla completa (2026-12-20).
+            await ctl.navigate(f"{HOST}/watch/80007?fin=2")
+            await asyncio.sleep(2.5)
+            check(await ctl.context() == "player_menu", "pantalla final con tráiler de fondo: las flechas navegan")
+            await press("STOP", pause=2.5)
+            s = await st()
+            check(s["path"] == "/browse", f"■ en la pantalla final con tráiler vuelve a la lista: {s['path']}")
+            await ctl.navigate(f"{HOST}/watch/80007?fin=2")
+            await asyncio.sleep(2.5)
+            await press("EXIT", pause=2.5)
+            s = await st()
+            check(s["path"] == "/browse", f"Atrás en la pantalla final con tráiler vuelve a la lista: {s['path']}")
+            await ctl.navigate(f"{HOST}/watch/80007")
+            await asyncio.sleep(2.5)
+            check(await ctl.context() == "player", "reproducción común (con la flecha «Back to Browse»): sigue siendo player")
     finally:
         await ctl.disconnect()
         chrome.terminate()

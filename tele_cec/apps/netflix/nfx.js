@@ -583,11 +583,18 @@
     const { modal } = current();
     if (inPlayer()) {
       if (S.navMode) { S.navMode = false; setCur(null); toast('Modo reproducción'); return { done: 'navmode_off' }; }
+      // Pantalla final: a la lista, sin Escape (ahí no hace nada) ni history.back() (puede volver a abrir lo
+      // que se terminó de ver).
+      if (postplay()) {
+        const b = postplayBack() || $$(C.player_back).find((e) => e.isConnected && usable(e));
+        if (b) { try { b.click(); } catch (e) { /* nada */ } }
+        const desde = location.href;
+        setTimeout(() => { if (location.href === desde && inPlayer()) location.href = '/browse'; }, 1500);
+        return { done: 'browse' };
+      }
       if (anyShown(C.player_menu)) return { key: 'Escape' };
       const b = $$(C.player_back).find((e) => e.isConnected);
       if (b) { try { b.click(); } catch (e) { /* nada */ } return { done: 'player_back' }; }
-      // En la pantalla final, history.back() puede volver a abrir lo que se terminó de ver: mejor al inicio.
-      if (postplay()) { location.href = '/browse'; return { done: 'browse' }; }
       if (history.length > 1) { history.back(); return { done: 'history' }; }
       location.href = '/browse';
       return { done: 'browse' };
@@ -619,14 +626,22 @@
   // Pantalla final (terminó la película o el último episodio): sigue en /watch, pero el video quedó chiquito en
   // un recuadro (o terminó) y hay botones («Regresar a Explorar», «Reproducir T1:E1», otro título). No siempre trae
   // un data-uia «postplay», así que se reconoce por el video.
+  // Al terminar una serie, el fondo puede ser el tráiler de otro título, a pantalla completa y antes en la página
+  // que el video terminado: por eso se miran todos los videos, y también el botón «Regresar a Explorar».
+  const BROWSE_TEXT = /^[←<\s]*(regresar|volver)\s+a\s+explorar\b|^[←<\s]*back\s+to\s+browse\b/i;
+  function postplayBack() {
+    return $$('button, a, [role="button"]').find((e) => e.isConnected && usable(e)
+      && BROWSE_TEXT.test((e.innerText || '').trim())) || null;  // texto a la vista: la flecha del reproductor es solo un ícono
+  }
   function postplay() {
     if (!inPlayer()) return false;
     if (anyShown(C.postplay)) return true;
-    const v = document.querySelector('video');
-    if (!v) return false;
-    if (v.ended) return true;
-    const r = v.getBoundingClientRect();
-    return r.width > 20 && r.height > 20 && r.width < vw() * 0.6 && r.height < vh() * 0.6;
+    for (const v of $$('video')) {
+      if (v.ended) return true;
+      const r = v.getBoundingClientRect();
+      if (r.width > 20 && r.height > 20 && r.width < vw() * 0.6 && r.height < vh() * 0.6) return true;
+    }
+    return !!postplayBack();
   }
 
   function ctx() {
