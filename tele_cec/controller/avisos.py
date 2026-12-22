@@ -1,12 +1,12 @@
 """Avisos, en la TV: el registro por importancia y por tema (ver system/avisos.py).
 
-Es para mantenimiento: se abre con Amarillo desde la Ayuda (no está en el menú principal). Arriba, dos filas para
-elegir con ◀ ▶ (u OK):
+Es para mantenimiento: se abre con Amarillo desde el menú principal o la Ayuda (no es una fila del menú).
+Arriba, dos filas para elegir con ◀ ▶ (u OK):
 
   Importancia: solo los importantes        (importantes · con los normales · con el detalle)
   Tema: todos                              (los que hay con lo elegido, del que más tiene al que menos)
 
-y abajo los avisos, del más nuevo al más viejo (OK en uno lo muestra entero). Atrás vuelve a la Ayuda.
+y abajo los avisos, del más nuevo al más viejo (OK en uno lo muestra entero). Atrás vuelve a donde se abrió.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ class AvisosMenuMixin:
     async def avisos_open(self, level: str = "importante", topic: str = "") -> None:
         first = self._menu_mode != "avisos"
         if first:
+            self._maint_from = self._menu_mode
             self._avisos = {"level": level, "topic": topic, "seen": await asyncio.to_thread(avisos_mod.avisos().seen)}
             await asyncio.to_thread(avisos_mod.avisos().mark_seen)
         st = self._avisos
@@ -86,6 +87,6 @@ class AvisosMenuMixin:
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "", "next", "toggle", "left"):
-            await self.help_open(from_menu=self._help_from_menu)
+            await self._maint_back()
         else:
             self._menu_restart_timer()

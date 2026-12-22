@@ -261,7 +261,7 @@ Las opciones van en **dos columnas**, sin desplazar (`[menu] columns = 2`; con `
 | ◀ ▶ | Pasar a la otra columna |
 | OK | Abrir la actividad resaltada, de una |
 | ▶ (sobre Videos, Fotos, Radio o Android) | Enfoca el botoncito de la fila, **Más…**, **Radios** o **Conectar**: OK lo abre (elegir otra carpeta, otra radio, conectar o vincular el celular). Otro ▶ pasa a la otra columna, ◀ vuelve a la fila |
-| Amarillo | Las opciones de la fila, como el botoncito (también en Juegos y Sonido) |
+| Amarillo · Rojo | [Avisos](#avisos-el-registro-en-la-tv-y-el-celular) · [Configuración](#configuración-desde-la-tv-o-el-celular), como en la Ayuda (en el menú principal; Atrás vuelve al menú) |
 | Menú (otra vez) | Lo mismo que Atrás: vuelve de una lista de adentro (Más…, Radios, Sonido, Ayuda…) o cierra el menú (con nada abierto queda el escritorio: cualquier tecla, salvo los colores, vuelve a abrirlo) |
 | «Sonido» | El volumen (con barra) y por dónde sale el sonido: TV (HDMI), Bluetooth… (ver abajo) |
 | «Ayuda» (última opción) · Ayuda · el punto (•) | Qué hace cada tecla en cada app (ver abajo) |
@@ -270,7 +270,7 @@ Las opciones van en **dos columnas**, sin desplazar (`[menu] columns = 2`; con `
 
 - **Con el teclado** (el de la Pi 400 o uno USB/Bluetooth), mientras el menú está a la vista: flechas, **Enter** (o espacio) para elegir, **Esc** o **Retroceso** para volver, números, **F1** para la ayuda y la tecla Menú para volver o cerrar. En el buscador de Fotos las letras del teclado se escriben y **Retroceso** borra una letra. El panel toma el teclado solo mientras se ve el menú; al cerrarse, las teclas vuelven a la app (`[menu] keyboard = false` lo desactiva).
 - Al abrirse, queda resaltada la actividad **en uso**. OK sobre ella solo cierra el menú.
-- **Ayuda**: la última opción del menú (o, desde cualquier app, la tecla del punto (•), como recuerda abajo el menú, o Ayuda si tu TV la manda: muchas no la pasan por CEC, ni Info) muestra una tabla «tecla → qué hace», empezando por la app que estabas usando. ◀ ▶ pasan a otra app (Netflix en el inicio y viendo un título, Tidal, Videos, Fotos, Fotos con zoom, Android, el propio menú…), ▲ ▼ muestran más filas y Atrás vuelve. Se arma con tu configuración de teclas, así que si cambiás alguna en `config.toml` la ayuda lo refleja.
+- **Ayuda**: la última opción del menú (o, desde cualquier app, la tecla del punto (•), como recuerda abajo el menú, o Ayuda si tu TV la manda: muchas no la pasan por CEC, ni Info) muestra una tabla «tecla → qué hace», empezando por la app que estabas usando o, con el menú abierto (también en sus listas: carpetas, videos…), por la del menú. ◀ ▶ pasan a otra app (Netflix en el inicio y viendo un título, Tidal, Videos, Fotos, Fotos con zoom, Android, el propio menú…), ▲ ▼ muestran más filas y Atrás vuelve. Se arma con tu configuración de teclas, así que si cambiás alguna en `config.toml` la ayuda lo refleja.
 - **Música mientras pasan las fotos**: abrir Fotos no cierra Tidal ni la Música local (con la Música pasa lo mismo que se cuenta acá de Tidal), así que podés poner música y después la presentación. En el menú, Tidal figura «sonando» (o «en pausa», o «abierto» si no tiene nada cargado). Mientras tanto, ▶ y ⏸ ponen play o pausa a la música (con un aviso de qué suena); OK pausa la presentación y ◀ ▶ o Canal ± pasan de foto. Para cambiar de tema, usá la página del celular o elegí Tidal en el menú: cierra las fotos y deja Tidal en pantalla, sin cortar la música. Abrir Netflix, Videos u otra app sí cierra la música. Sin música, ▶ y ⏸ pausan la presentación.
 - **Videos y Música: OK no arranca nada**: abre el selector en la carpeta predeterminada (el pendrive, o `~/Vídeos` / `~/Música`) para elegir qué poner. En **Videos** se elige el archivo: aparecen las subcarpetas y después los videos, y OK sobre uno reproduce solo ese; al terminar vuelve el menú. En **Música** la primera opción es «▶ Escuchar esta carpeta» (dice qué tiene: «12 temas», «12 temas y 3 subcarpetas», «en 3 subcarpetas»); abajo, las subcarpetas (artistas, discos) y los temas de esa carpeta: OK sobre un tema lo pone y sigue con los demás de la carpeta, como un disco.
   - **Lo que dicen los archivos**: cada tema muestra el título de sus etiquetas y, abajo, el artista (el disco, si no es el de la carpeta) y la duración; cada video, su título (si lo trae; si no, el nombre del archivo), la duración, la calidad (1080p, 4K…), el tamaño y si tiene subtítulos (adentro o al lado). Los videos se leen con `ffprobe` (paquete `ffmpeg`, lo instala `install.sh`) y lo leído se guarda en `~/.cache/tele-cec/videos-info.json`: la primera vez, si una carpeta tiene muchos videos, algunos pueden aparecer solo con el tamaño (se terminan de leer de fondo y la próxima vez ya salen completos). ◀ sube a la lista de carpetas configuradas (si hay más de una) y de ahí al menú. Si Videos o Música ya están abiertos, OK vuelve a ellos como siempre.
@@ -861,8 +861,8 @@ Si el servicio está corriendo, `accion`, `diagnostico` y `navegador` se lo pide
 
 ### Avisos (el registro, en la TV y el celular)
 
-Para mantenimiento, el registro se puede leer sin entrar a la Pi (no está en el menú principal): en la TV, desde la
-**Ayuda**, con **Amarillo**; en el celular, el enlace chico **«Avisos y registro»** al final de Actividades (dice
+Para mantenimiento, el registro se puede leer sin entrar a la Pi (no es una fila del menú): en la TV, desde el
+menú principal o la **Ayuda**, con **Amarillo**; en el celular, el enlace chico **«Avisos y registro»** al final de Actividades (dice
 cuántos importantes hay sin ver). Se elige la importancia:
 
 - **Importantes**: errores y advertencias, y lo que conviene saber después: el índice de fotos o las caras al día
@@ -872,13 +872,13 @@ cuántos importantes hay sin ver). Se elige la importancia:
   guardan en la tarjeta: duran hasta que se reinicia el servicio.
 
 y el tema (Fotos, Caras, Reposo, Navegador, Celular, CEC, Teclas…). En la TV, ◀ ▶ en las dos filas de arriba
-cambian la importancia y el tema, y OK en un aviso lo muestra entero. Atrás vuelve a la Ayuda. Se guardan los últimos 4000
+cambian la importancia y el tema, y OK en un aviso lo muestra entero. Atrás vuelve a donde se abrió. Se guardan los últimos 4000
 (30 días como mucho) en `~/.local/share/tele-cec/avisos.jsonl` (ver `system/avisos.py` y `controller/avisos.py`).
 
 ### Configuración desde la TV o el celular
 
 Las opciones más usadas (Fotos, Reposo automático, Menú, Celular y alguna de mantenimiento) se cambian sin editar
-archivos: en la TV, desde la **Ayuda** con **Rojo** (◀ ▶ u OK cambian, Rojo saca el cambio, Atrás vuelve); en el
+archivos: en la TV, desde el menú principal o la **Ayuda** con **Rojo** (◀ ▶ u OK cambian, Rojo saca el cambio, Atrás vuelve); en el
 celular, el enlace chico **«Configuración»** al final de Actividades. Arriba de todo dice dónde está el **archivo de
 configuración completo** (`~/.config/tele-cec/config.toml`, con todas las demás opciones) y dónde están todas
 explicadas (`defaults.toml`).

@@ -1,11 +1,13 @@
-"""Configuración, en la TV: las opciones elegidas de settings.py (para mantenimiento: Rojo desde la Ayuda).
+"""Configuración, en la TV: las opciones elegidas de settings.py.
+
+Para mantenimiento: se abre con Rojo desde el menú principal o la Ayuda.
 
   Archivo completo: ~/.config/tele-cec/config.toml     (OK: dónde está y dónde se guarda lo de acá)
   ↻ Reiniciar para aplicar: Reposo automático          (solo si hay alguna así cambiada)
   Fotos · Segundos por foto                 8 s        (◀ ▶ cambian; OK: la siguiente, o sí/no)
   …
 
-Rojo saca el cambio de la fila (vuelve lo del archivo). Atrás vuelve a la Ayuda.
+Rojo saca el cambio de la fila (vuelve lo del archivo). Atrás vuelve a donde se abrió.
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ SETTINGS_HINT = "▲ ▼ mover · ◀ ▶ cambiar · Rojo sacar el cambio · Atr
 
 class SettingsMenuMixin:
     async def settings_open(self, key: str = "") -> None:
+        if self._menu_mode != "settings":
+            self._maint_from = self._menu_mode
         data = await asyncio.to_thread(settings_mod.listing, self.cfg)
         home = self._short_path(data["file"])
         items: list[dict] = [{
@@ -101,6 +105,6 @@ class SettingsMenuMixin:
         elif sub == "close":
             await self.menu_close()
         elif sub in ("back", "", "next", "toggle", "left"):
-            await self.help_open(from_menu=self._help_from_menu)
+            await self._maint_back()
         else:
             self._menu_restart_timer()

@@ -58,7 +58,6 @@ class FiltersMenuMixin:
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
-            self._menu_from_ctx = self._ctx
         else:
             st["base"] = base or activities_mod.photos.Filter()   # (sin nada elegido: ▶ Ver pregunta qué ver)
         self._filters = st

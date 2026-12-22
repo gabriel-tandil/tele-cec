@@ -27,6 +27,7 @@ log = logging.getLogger("tele")
 
 # Ayuda al pie del menú.
 MENU_HINT = "▲ ▼ elegir · OK abrir · ▶ más opciones (Videos, Fotos, Radio, Juegos, Android) · Atrás cerrar · • ayuda"
+MAIN_HINT = "\nAmarillo avisos · Rojo configuración"   # segundo renglón del pie, solo en el menú principal
 GRID_HINT = "▲ ▼ ◀ ▶ moverse · OK abrir · Atrás cerrar · • (punto) ayuda, en cualquier app"
 FOLDER_HINT = "▲ ▼ elegir · OK abrir · ◀ volver"
 RESUME_HINT = FOLDER_HINT + " · Rojo sacar de «Seguir viendo»"  # si hay alguno a la mitad en la lista
@@ -498,11 +499,11 @@ class MenuMixin:
         self._resume_ask_title = ""
         self._resume_delete: tuple[str, float] | None = None  # rojo una vez sobre un video a la mitad: (ruta, cuándo)
         # Ayuda (desde el menú, con • o con la tecla Ayuda): páginas por app y desde dónde se abrió.
-        self._menu_from_ctx = "offline"
         self._help_pages: list[tuple[str, str]] = []
         self._help_idx = 0
         self._help_top = 0
         self._help_from_menu = False
+        self._maint_from = "help"   # desde dónde se abrieron Avisos o Configuración (ver _maint_back)
         # Salida de sonido (entrada «Sonido» del menú): las salidas que se mostraron.
         self._sound_outputs: list[audio.Output] = []
         self._map: dict = {}  # el mapa de la foto que se está mostrando (azul dos veces en Fotos)
@@ -725,8 +726,6 @@ class MenuMixin:
         if sel is None:
             sel = next((i for i, it in enumerate(items) if it["current"]), 0)
         sel = max(0, min(sel, len(items) - 1))
-        if self._menu_mode == "activities" and not self._menu_open and self._ctx != "menu":
-            self._menu_from_ctx = self._ctx  # para que la ayuda empiece por la app que se estaba usando
         mame = self.activities.get("juegos")
         if not self._menu_open and isinstance(mame, activities_mod.MameActivity) and self.current_app() == "juegos":
             await mame.freeze()  # el menú encima del juego: en pausa
@@ -740,7 +739,7 @@ class MenuMixin:
             except Exception:  # noqa: BLE001  (sin QR el menú igual se abre)
                 log.exception("Menú: no pude armar el QR del celular")
         title = self._menu_groups().get(group or "", {}).get("name") or "Actividades"
-        hint = GROUP_HINT if group else GRID_HINT if self._grid() else MENU_HINT
+        hint = GROUP_HINT if group else (GRID_HINT if self._grid() else MENU_HINT) + MAIN_HINT
         if not await self.overlay.show(items, sel, title=title, hint=hint,
                                        columns=self._menu_columns if self._grid() else 1, qr=qr):
             log.warning("No pude mostrar el menú: %s", self.overlay.error or "?")
@@ -1065,7 +1064,10 @@ class MenuMixin:
             await self._help_key(sub)
             return
         if sub == "help":
-            self._menu_act_sel = self._menu_sel if self._menu_open else 0
+            if not self._menu_open:
+                self._menu_act_sel = 0
+            elif self._menu_mode == "activities":   # (en una lista de adentro ya está guardada la fila del menú)
+                self._menu_act_sel = self._menu_sel
             await self.help_open(from_menu=self._menu_open)
             return
         if self._menu_open and self._menu_mode.startswith("android"):
@@ -1124,6 +1126,11 @@ class MenuMixin:
             log.debug("menu:%s con el menú cerrado: lo abro", arg)
             await self.menu_open()
             return
+        if sub in ("options", "delete") and self._menu_mode == "activities" and not self._menu_group:
+            # En el menú principal, como en la Ayuda: Amarillo = avisos, Rojo = configuración.
+            self._menu_act_sel = self._menu_sel
+            await (self.avisos_open() if sub == "options" else self.settings_open())
+            return
         if sub == "delete":
             if self._menu_mode == "sites":
                 await self._sites_delete_key()
@@ -1153,7 +1160,7 @@ class MenuMixin:
         elif sub == "close":
             await self.menu_close()
         elif sub == "options":
-            # Amarillo: las opciones de la fila resaltada (carpetas, conectar el celular, juegos, salidas).
+            # Amarillo en la lista de un grupo: las opciones de la fila (en el menú principal son los avisos).
             if not (self._menu_mode == "activities" and await self._menu_options(self._menu_sel)):
                 self._menu_restart_timer()
         elif sub in ("left", "right") and self._menu_mode == "sound" and self._menu_sel == 0:
@@ -1785,7 +1792,6 @@ class MenuMixin:
         r = self.activities.get("radio")
         if self._menu_open or self._switching or not isinstance(r, activities_mod.RadioActivity) or not r.stations:
             return
-        self._menu_from_ctx = self._ctx
         self._menu_act_sel = 0
         self._menu_open = True
         await self._radio_open(from_app=True)
@@ -1794,7 +1800,6 @@ class MenuMixin:
         """Amarillo en el Navegador: la lista de sitios encima de la página; Atrás vuelve a la página."""
         if self._menu_open or self._switching:
             return
-        self._menu_from_ctx = self._ctx
         self._menu_act_sel = 0
         self._menu_open = True
         await self._sites_open(from_app=True)
@@ -2022,9 +2027,10 @@ class MenuMixin:
         installed = await asyncio.to_thread(
             lambda: {i for i, a in self.activities.items() if a.installed()})
         self._help_pages = help_mod.pages(self.cfg, installed)
-        if not from_menu:
-            self._menu_from_ctx = self._ctx if self._ctx != "menu" else self._menu_from_ctx
-        start = help_mod.page_for(self._menu_from_ctx or "menu")
+        if from_menu or self._menu_open or self._ctx == "menu":
+            start = "menu"   # desde el menú o una de sus listas: la del menú (la de una app, con • en la app)
+        else:
+            start = help_mod.page_for(self._ctx or "menu")
         self._help_idx = next((i for i, (ctx, _t) in enumerate(self._help_pages) if ctx == start), 0)
         self._help_top = 0
         self._help_from_menu = from_menu
@@ -2040,6 +2046,14 @@ class MenuMixin:
         page = f"{self._help_idx + 1} / {len(self._help_pages)}"
         await self.overlay.help(f"Ayuda · {title}", rows, self._help_top, page, HELP_HINT)
         self._menu_restart_timer()
+
+    async def _maint_back(self) -> None:
+        """Atrás en Avisos o Configuración: a donde se abrieron (la misma página de la Ayuda, o el menú)."""
+        if self._maint_from == "help":
+            self._menu_mode = "help"
+            await self._help_render()
+        else:
+            await self.menu_open(self._menu_act_sel)
 
     async def _help_key(self, sub: str) -> None:
         if sub == "options":   # Amarillo: los avisos (el registro, para mantenimiento)
@@ -2072,7 +2086,6 @@ class MenuMixin:
         self._map = {"path": path, "lat": gps[0], "lon": gps[1], "zoom": photomap.START_ZOOM, "resume": resume,
                      "n": 0, "date": await asyncio.to_thread(photodates.photo_date, path),
                      "where": fotos.describe_photo({"path": path}).split("\n")[0]}
-        self._menu_from_ctx = self._ctx
         self._menu_mode, self._menu_open = "map", True
         await self.overlay.busy("Buscando el mapa…")
         await self._map_render()
@@ -2167,7 +2180,6 @@ class MenuMixin:
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
-            self._menu_from_ctx = self._ctx
         if base is not None:  # desde la pantalla de filtros: con lo demás que tiene elegido
             st.update(kind=base.kind, base=base, q=base.q, had_dates=bool(base.dated or base.days))
         self._dates = st
@@ -2503,7 +2515,6 @@ class MenuMixin:
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
-            self._menu_from_ctx = self._ctx
         if base_flt is not None:  # desde la pantalla de filtros
             base = base_flt
         st["base"] = base
@@ -2680,7 +2691,6 @@ class MenuMixin:
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
-            self._menu_from_ctx = self._ctx
         if base_flt is not None:  # desde la pantalla de filtros
             base = base_flt
         st["base"] = base
@@ -2902,7 +2912,6 @@ class MenuMixin:
             info["resume"] = not fotos.paused
             if info["resume"]:
                 await fotos.toggle_pause()
-            self._menu_from_ctx = self._ctx
         if base_flt is not None:  # desde la pantalla de filtros: con lo demás elegido, y donde está el lugar elegido
             base = base_flt.replace(near=None, where="")
             if base_flt.near:
@@ -3022,7 +3031,6 @@ class MenuMixin:
             st["resume"] = not fotos.paused
             if st["resume"]:
                 await fotos.toggle_pause()
-            self._menu_from_ctx = self._ctx
         if base is not None:  # desde la pantalla de filtros
             st.update(kind=base.kind, base=base, had_q=base.q, text=base.q)
         self._search = st
@@ -3174,7 +3182,8 @@ class MenuMixin:
                                  f"Buscando «{q}»…" if ready else "Preparando el buscador y buscando…")
 
     async def a_help(self, arg: str) -> None:
-        """Ayuda: qué hace cada tecla del control en cada app (empieza por la que se está usando)."""
+        """Ayuda: qué hace cada tecla del control en cada app (empieza por la que se está usando; con el
+        menú abierto, por la del menú)."""
         if self._switching:
             return
         await self.help_open(from_menu=False)

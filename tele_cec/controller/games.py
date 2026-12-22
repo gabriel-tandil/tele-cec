@@ -75,8 +75,6 @@ class GamesMenuMixin:
             return
         self._sound_scan_stop()
         self._android_stop()
-        if self._menu_mode == "activities" and not self._menu_open and self._ctx != "menu":
-            self._menu_from_ctx = self._ctx
         if not self._menu_open:
             await act.freeze()  # encima del juego: en pausa (antes de que el panel tome el teclado)
         self._menu_mode, self._menu_items, self._menu_sel = "games", items, sel

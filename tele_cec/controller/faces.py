@@ -79,7 +79,6 @@ class FacesMenuMixin:
               "base": fotos.base_filter()}
         if st["resume"]:
             await fotos.toggle_pause()
-        self._menu_from_ctx = self._ctx
         self._faces = st
         self._menu_mode, self._menu_open = "faces", True
         st["sel"] = next((i for i, f in enumerate(faces) if not f["name"]), 0)  # la primera sin nombre

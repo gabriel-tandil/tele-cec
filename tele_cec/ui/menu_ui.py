@@ -351,6 +351,7 @@ class Panel:
         self.hint = Gtk.Label(label=DEFAULT_HINT, xalign=0.5)
         self.hint.get_style_context().add_class("hint")
         self.hint.set_line_wrap(True)
+        self.hint.set_justify(Gtk.Justification.CENTER)   # (el menú principal tiene dos renglones)
         self.hint.set_margin_top(round(self.font * 0.45))
         menu.pack_start(self.hint, False, False, 0)
         self.stack.add_named(menu, "menu")

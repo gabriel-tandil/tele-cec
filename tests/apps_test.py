@@ -627,6 +627,14 @@ async def main() -> int:
     check(ctl._menu_mode == "help" and avisos_mod.avisos().unseen() == 0, "Atrás vuelve a la Ayuda, y ya no hay nuevos")
     await press("BACK")
     check(ctl._menu_mode == "activities", "y otra vez Atrás, al menú")
+    await ctl.menu_open(1)
+    check("Amarillo avisos · Rojo configuración" in ctl.overlay.hint, f"el pie del menú lo dice: {ctl.overlay.hint}")
+    for key, mode in (("F4_YELLOW", "avisos"), ("F2_RED", "settings")):
+        await press(key)
+        was = ctl._menu_mode
+        await press("BACK")
+        check(was == mode and ctl._menu_mode == "activities" and ctl._menu_sel == 1,
+              f"{key} en el menú principal abre «{mode}» y Atrás vuelve al menú, a la misma fila: {was} {ctl._menu_sel}")
 
     print("Configuración en la TV")
     await ctl.menu_open(0)
@@ -741,7 +749,7 @@ async def main() -> int:
     print("Menú sobre Tidal")
     out = await press("ROOT_MENU")
     check(out == ["ov:show:1"] and ctl.overlay.items[1]["current"], f"abre con Tidal seleccionada y «en uso»: {out}")
-    out = await press("PLAY", "F4_YELLOW", "NUMBER0", "FORWARD")
+    out = await press("PLAY", "NUMBER0", "FORWARD")
     check(out == [], f"con el menú abierto ninguna tecla llega a Tidal: {out}")
     out = await press("SELECT")
     check(out == ["ov:hide"], f"OK sobre la actual solo cierra el menú: {out}")
@@ -1851,8 +1859,15 @@ async def main() -> int:
             break
         await press("UP")
     out = await press("SELECT")
-    check(out == ["ov:help:Ayuda · Fotos"] and await ctl.context() == "menu",
-          f"«Ayuda» en el menú empieza por la app que se estaba usando: {out}")
+    check(out == ["ov:help:Ayuda · Menú de actividades"] and await ctl.context() == "menu",
+          f"«Ayuda» en el menú empieza por la del menú, aunque haya una app abierta: {out}")
+    await press("EXIT", "EXIT")
+    ctl._ctx = await ctl.context()
+    out = await press("DOT")
+    check(out == ["ov:help:Ayuda · Fotos"], f"• en la app, la de la app: {out}")
+    await press("F4_YELLOW")
+    out = await press("EXIT")
+    check(out == ["ov:help:Ayuda · Fotos"], f"Atrás desde Avisos vuelve a la misma página de la Ayuda: {out}")
     check(any(k.startswith("Rojo") and "Girar" in d for k, d in ctl.overlay.help_rows),
           f"y lista las teclas de esa app: {ctl.overlay.help_rows[:4]}")
     out = await press("RIGHT")
@@ -1860,9 +1875,7 @@ async def main() -> int:
     out = await press("PLAY")
     check(out == [], f"en la ayuda las demás teclas no hacen nada: {out}")
     out = await press("EXIT")
-    check(out and out[-1].startswith("ov:show:") and ctl._menu_mode == "activities",
-          f"Atrás vuelve al menú: {out}")
-    await press("EXIT")
+    check(out == ["ov:hide"] and not ctl._menu_open, f"Atrás la cierra: {out}")
     await ctl.run_action("app:tidal")
     ctl._ctx = await ctl.context()
     out = await press("HELP")
@@ -3421,9 +3434,11 @@ echo '</mame>'
     await press("EXIT")
     check(ctl._menu_mode == "activities" and grid[ctl._menu_sel] == "Videos" and not ctl._menu_chip,
           "Atrás desde la lista vuelve a la misma casilla")
-    await press("F4_YELLOW")
-    check(ctl._menu_mode == "folders", "el amarillo también abre las carpetas de la fila")
+    await press("RIGHT", "SELECT", "DOWN")
+    out = await press("DOT")
+    check(out == ["ov:help:Ayuda · Menú de actividades"], f"• en la lista de Videos: la ayuda del menú: {out}")
     await press("EXIT")
+    check(ctl._menu_mode == "activities" and grid[ctl._menu_sel] == "Videos", "Atrás vuelve al menú, sobre Videos")
     start = len(log)
     await press("SELECT")
     check("videos:open" in log[start:] and ctl.current_app() == "videos" and not ctl._menu_open,

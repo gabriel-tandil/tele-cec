@@ -224,7 +224,7 @@ HELP = "help"
 DOT = "help"
 
 [keys.menu]                   # menú de actividades abierto
-F4_YELLOW = "menu:options"    # amarillo: opciones de la fila (carpetas, conectar el celular, juegos, salidas)
+F4_YELLOW = "menu:options"    # amarillo: en el menú principal y en la ayuda, los avisos; en la lista de un grupo, las opciones de la fila
 UP = "menu:up"
 DOWN = "menu:down"
 LEFT = "menu:left"            # en el selector de carpetas: subir a la carpeta de arriba
@@ -248,7 +248,7 @@ NUMBER8 = "menu:pick:8"
 NUMBER9 = "menu:pick:9"
 HELP = "menu:help"
 DOT = "menu:help"             # el punto (•): la ayuda, como con todo cerrado (muchas TVs no mandan Ayuda)
-F2_RED = "menu:delete"        # rojo dos veces: borrar el resaltado (un sitio del Navegador o un «Seguir viendo» de Videos)
+F2_RED = "menu:delete"        # rojo: en el menú principal y en la ayuda, la configuración; dos veces en una lista: borrar el resaltado (un sitio del Navegador o un «Seguir viendo» de Videos)
 CHANNEL_UP = "menu:zoom_in"   # en un mapa: acercar; en una lista (carpetas, viajes…): una página arriba
 CHANNEL_DOWN = "menu:zoom_out" # en un mapa: alejar; en una lista: una página abajo
 FORWARD = "menu:zoom_in"      # (algunos controles, como el Philips, mandan Canal ± como ⏭ ⏮)
