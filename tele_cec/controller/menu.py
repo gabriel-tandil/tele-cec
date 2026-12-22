@@ -2027,10 +2027,9 @@ class MenuMixin:
         installed = await asyncio.to_thread(
             lambda: {i for i, a in self.activities.items() if a.installed()})
         self._help_pages = help_mod.pages(self.cfg, installed)
-        if from_menu or self._menu_open or self._ctx == "menu":
-            start = "menu"   # desde el menú o una de sus listas: la del menú (la de una app, con • en la app)
-        else:
-            start = help_mod.page_for(self._ctx or "menu")
+        # La de la actividad que está abierta ahora (también con el menú encima); sin ninguna, la del menú.
+        ctx = await self.app_context()
+        start = "menu" if ctx == "offline" else help_mod.page_for(ctx)
         self._help_idx = next((i for i, (ctx, _t) in enumerate(self._help_pages) if ctx == start), 0)
         self._help_top = 0
         self._help_from_menu = from_menu
@@ -3182,8 +3181,8 @@ class MenuMixin:
                                  f"Buscando «{q}»…" if ready else "Preparando el buscador y buscando…")
 
     async def a_help(self, arg: str) -> None:
-        """Ayuda: qué hace cada tecla del control en cada app (empieza por la que se está usando; con el
-        menú abierto, por la del menú)."""
+        """Ayuda: qué hace cada tecla del control en cada app (empieza por la que está abierta; sin
+        ninguna, por la del menú)."""
         if self._switching:
             return
         await self.help_open(from_menu=False)

@@ -188,6 +188,10 @@ class CoreMixin:
     async def context(self) -> str:
         if self._menu_open or self._switching:
             return "menu"
+        return await self.app_context()
+
+    async def app_context(self) -> str:
+        """El contexto de la actividad abierta, aunque tenga el menú encima («offline» si no hay ninguna)."""
         if not self.page:
             cur = self.current_app()
             if cur == "tidal":

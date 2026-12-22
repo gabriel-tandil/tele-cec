@@ -1859,8 +1859,8 @@ async def main() -> int:
             break
         await press("UP")
     out = await press("SELECT")
-    check(out == ["ov:help:Ayuda · Menú de actividades"] and await ctl.context() == "menu",
-          f"«Ayuda» en el menú empieza por la del menú, aunque haya una app abierta: {out}")
+    check(out == ["ov:help:Ayuda · Fotos"] and await ctl.context() == "menu",
+          f"«Ayuda» en el menú empieza por la app que está abierta: {out}")
     await press("EXIT", "EXIT")
     ctl._ctx = await ctl.context()
     out = await press("DOT")
@@ -3436,7 +3436,8 @@ echo '</mame>'
           "Atrás desde la lista vuelve a la misma casilla")
     await press("RIGHT", "SELECT", "DOWN")
     out = await press("DOT")
-    check(out == ["ov:help:Ayuda · Menú de actividades"], f"• en la lista de Videos: la ayuda del menú: {out}")
+    check(ctl.current_app() is None and out == ["ov:help:Ayuda · Menú de actividades"],
+          f"• en la lista de Videos, sin nada abierto: la ayuda del menú: {out}")
     await press("EXIT")
     check(ctl._menu_mode == "activities" and grid[ctl._menu_sel] == "Videos", "Atrás vuelve al menú, sobre Videos")
     start = len(log)
@@ -3445,6 +3446,9 @@ echo '</mame>'
           f"OK sobre la fila abre de una: {[x for x in log[start:] if not x.startswith('ov:')]}")
     await ctl.menu_open()
     check(grid[ctl._menu_sel] == "Videos", "con Videos abierto, el menú lo marca")
+    out = await press("DOT")
+    check(out == ["ov:help:Ayuda · Videos"], f"• en el menú, con Videos abierto: la ayuda de Videos: {out}")
+    await press("EXIT")
     out = await press("SELECT")
     check(not ctl._menu_open and not opened(out), "OK sobre la que está en uso: solo cierra el menú")
     await ctl.menu_close()
