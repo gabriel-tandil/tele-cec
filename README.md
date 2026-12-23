@@ -514,6 +514,12 @@ bookmarks = [                 # hasta que se guarde o se saque uno desde la TV
 
 **Las flechas**, más en detalle: van al enlace o botón cuyo centro queda de ese lado; con ◀ ▶ primero lo que está en la misma fila, y otra fila solo si está del todo a ese lado y cerca (si no, no se mueve: antes, desde el «+» del buscador de Google, ◀ saltaba al pie de la página); con ▲ ▼ se saltea el enlace que va al mismo lugar que el actual (el título y la dirección de un mismo resultado). Si la página pone el foco sola en un campo (Google, al abrir), el marco aparece ahí y los números ya escriben.
 
+**Sitios con clave** (los que la piden con una ventanita del navegador, que con el control no se puede completar: Transmission, algunos routers): se anota en `~/.config/tele-cec/claves-sitios.json`, con `chmod 600` (si otros lo pueden leer, no se usa), y tele-cec la contesta solo. También la usa para bajar el ícono. Va únicamente a ese sitio y puerto. Solo con Firefox.
+
+```json
+{"192.168.0.8:9091": {"user": "gaby", "password": "…"}}
+```
+
 **Páginas tipo aplicación** (paneles web como el de aMule, el router o una NAS):
 - **Lo que no entra en la pantalla**: las pestañas de una barra que no entran a lo ancho y las columnas de la derecha de una tabla ancha también se alcanzan con las flechas, y al llegar se corre esa franja para que se vean.
 - **Las filas que se abren con un clic** (`tr.clickable`, `tr[onclick]`, `tr[data-href]`; se cambia con `rows`): ▶ desde la casilla de la fila va a su primera celda con texto, y **OK** la abre (por ejemplo, el detalle de una descarga).

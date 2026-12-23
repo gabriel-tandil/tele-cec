@@ -104,6 +104,9 @@ class BiDi:
         self._pending: dict[int, asyncio.Future] = {}
         self._reader: asyncio.Task | None = None
         self._reaper: asyncio.Task | None = None
+        self._auth: Any = None                  # dirección -> (usuario, clave) o None (ver setup_auth)
+        self._auth_tried: set[str] = set()      # pedidos ya contestados: si vuelve a preguntar, la clave está mal
+        self._auth_tasks: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------ conexión
     async def open(self) -> None:
@@ -158,6 +161,10 @@ class BiDi:
                             and msg.get("params", {}).get("context") == self.context):
                         log.warning("Firefox: se cerró la pestaña")
                         break
+                    if msg.get("method") == "network.authRequired" and self._auth is not None:
+                        task = asyncio.create_task(self._answer_auth(msg.get("params") or {}))
+                        self._auth_tasks.add(task)
+                        task.add_done_callback(self._auth_tasks.discard)
                     continue
                 fut = self._pending.pop(msg.get("id"), None) if msg.get("id") is not None else None
                 if fut is None or fut.done():
@@ -254,6 +261,36 @@ class BiDi:
     async def setup_page(self, script: str) -> None:
         """Inyecta el script en cada documento nuevo (antes que los scripts de la página)."""
         await self.send("script.addPreloadScript", {"functionDeclaration": "() => {\n" + script + "\n}"})
+
+    async def setup_auth(self, lookup: Any) -> None:
+        """Contesta los pedidos de clave HTTP («basic») con lookup(dirección) -> (usuario, clave). Los de otros sitios
+        (None), y los que rechazan la clave, siguen como siempre: con la ventanita de Firefox."""
+        self._auth = lookup
+        await self.send("session.subscribe", {"events": ["network.authRequired"]})
+        await self.send("network.addIntercept", {"phases": ["authRequired"]})
+
+    async def _answer_auth(self, params: dict) -> None:
+        if not params.get("isBlocked"):
+            return
+        req = params.get("request") or {}
+        rid, url = str(req.get("request") or ""), str(req.get("url") or "")
+        challenges = (params.get("response") or {}).get("authChallenges") or []
+        basic = not challenges or any(str(c.get("scheme", "")).lower() == "basic" for c in challenges)
+        creds = None
+        try:
+            if basic and rid not in self._auth_tried:
+                creds = self._auth(url)
+        except Exception:  # noqa: BLE001
+            log.exception("No pude buscar la clave del sitio")
+        answer: dict[str, Any] = {"request": rid, "action": "default"}
+        if creds:
+            self._auth_tried.add(rid)
+            answer = {"request": rid, "action": "provideCredentials",
+                      "credentials": {"type": "password", "username": creds[0], "password": creds[1]}}
+        try:
+            await self.send("network.continueWithAuth", answer)
+        except (CDPError, asyncio.TimeoutError) as exc:
+            log.debug("Pedido de clave sin contestar: %s", type(exc).__name__)
 
     # ------------------------------------------------------------ navegación
     async def navigate(self, url: str) -> None:

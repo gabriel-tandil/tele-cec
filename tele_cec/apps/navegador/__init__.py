@@ -42,7 +42,7 @@ from ..netflix.browser import Browser
 from ..netflix import bidi
 from ..netflix.cdp import CDPClosed, CDPError, ContextLost, SessionBusy
 from ..webprofile import NAMES
-from . import favicons
+from . import claves, favicons
 from .t9 import T9
 
 log = logging.getLogger("actividades")
@@ -258,6 +258,7 @@ class WebActivity(Activity):
         self.script, self.version = build_nav_script(cfg, self.reduce_effects)
         self.want_url: str | None = None   # la próxima vez que se abra, esta página (un sitio del menú)
         self.fail_text = ""
+        self._after_connect: str | None = None   # se abre recién con la conexión hecha (pide clave)
         self._connecting: asyncio.Task | None = None
         # Modo mouse (CC): prendido, dónde está la flecha (None: donde esté el marco) y el último toque (aceleración).
         self.mouse = False
@@ -499,7 +500,11 @@ a b{{display:flex;align-items:center;justify-content:center;background:#2a2a33;c
         await asyncio.to_thread(self.start_page)
         await asyncio.to_thread(self._copy_extensions)
         await asyncio.to_thread(self._site_zoom)
-        if not await self.browser.launch(url):
+        first, self._after_connect = url, None
+        if self.firefox and claves.for_url(url):
+            # Pide clave: hay que estar conectado para contestarla. Mientras tanto, la página de inicio.
+            first, self._after_connect = self.start_page().as_uri(), url
+        if not await self.browser.launch(first):
             self.fail_text = f"No se pudo abrir {NAMES[self.engine]}"
             return False
         self.browser.notify_connected()
@@ -555,11 +560,26 @@ a b{{display:flex;align-items:center;justify-content:center;background:#2a2a33;c
                     await page.setup_page(self.script)
                 except CDPError as exc:
                     log.warning("Navegador: no pude instalar el script (%s)", exc)
+                await self._setup_auth(page)
                 log.info("Navegador: conectado a %s (puerto %d) en %.0f s", NAMES[self.engine], self.browser.port,
                          time.monotonic() - t0)
                 return True
             await asyncio.sleep(1.0)
         return False
+
+    async def _setup_auth(self, page: Any) -> None:
+        """Las claves de claves-sitios.json (claves.py), y la página que estaba esperando la conexión para abrirse."""
+        url, self._after_connect = self._after_connect, None
+        try:
+            if hasattr(page, "setup_auth") and claves.load():
+                await page.setup_auth(claves.for_url)
+        except (CDPError, asyncio.TimeoutError) as exc:
+            log.warning("Navegador: no voy a poder contestar los pedidos de clave (%s)", exc)
+        if url:
+            try:
+                await page.navigate(url)
+            except (CDPError, asyncio.TimeoutError) as exc:
+                log.warning("Navegador: no pude abrir %s (%s)", url, exc)
 
     async def _ensure_page(self) -> bool:
         """La conexión con la página: si se está conectando, la espera (hasta un rato); si se perdió, la reabre."""

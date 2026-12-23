@@ -1992,6 +1992,19 @@ async def main() -> int:
     ico = io_mod.BytesIO()
     PILImage.new("RGBA", (48, 48), (0, 0, 255, 255)).save(ico, "ICO", sizes=[(16, 16), (48, 48)])
     check(fav_mod.to_png(ico.getvalue())[1] == 48, "de un .ico, el tamaño más grande")
+    # las claves de los sitios que la piden con la ventanita del navegador
+    from tele_cec.apps.navegador import claves as claves_mod
+    claves_mod.FILE = tmp / "claves-sitios.json"
+    check(claves_mod.for_url("http://10.0.0.1:9091/") is None, "sin claves-sitios.json, ninguna clave")
+    claves_mod.FILE.write_text('{"10.0.0.1:9091": {"user": "u", "password": "p"}, "nas.example": {"user": "n", "password": "q"}}')
+    claves_mod.FILE.chmod(0o644)
+    check(claves_mod.for_url("http://10.0.0.1:9091/") is None, "si lo pueden leer otros usuarios, no se usa")
+    claves_mod.FILE.chmod(0o600)
+    check(claves_mod.for_url("http://10.0.0.1:9091/web/") == ("u", "p") and claves_mod.for_url("http://10.0.0.1/") is None
+          and claves_mod.for_url("http://10.0.0.1:4714/") is None and claves_mod.for_url("https://nas.example/x") == ("n", "q")
+          and claves_mod.for_url("http://nas.example:81/") is None and claves_mod.for_url("http://nas.example.otro/") is None,
+          "la clave va solo a ese sitio y puerto")
+    claves_mod.FILE.unlink()
     fetched_fav: list = []
     site_files = {"https://sitio.example/": (page_links.encode(), "https://sitio.example/"),
                   "https://sitio.example/p/t.png": (png_bytes(40, 40), ""), "https://sitio.example/f.ico": (png_bytes(32, 32), ""),

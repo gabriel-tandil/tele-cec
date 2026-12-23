@@ -18,6 +18,7 @@ import urllib.request
 from pathlib import Path
 
 from ...system.procs import LOG_DIR
+from . import claves
 
 log = logging.getLogger("actividades")
 
@@ -65,7 +66,14 @@ def _failed_recently(host: str) -> bool:
 
 def _fetch(url: str) -> tuple[bytes, str]:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "es-AR,es;q=0.9"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:  # noqa: S310  (solo http(s) de los sitios guardados)
+    opener = urllib.request.build_opener()
+    creds = claves.for_url(url)
+    if creds:  # solo a ese sitio: si redirige a otro, la clave no va
+        p = urllib.parse.urlparse(url)
+        mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        mgr.add_password(None, f"{p.scheme}://{p.netloc}/", *creds)
+        opener.add_handler(urllib.request.HTTPBasicAuthHandler(mgr))
+    with opener.open(req, timeout=TIMEOUT_S) as r:  # noqa: S310  (solo http(s) de los sitios guardados)
         return r.read(MAX_BYTES + 1), r.geturl()
 
 
