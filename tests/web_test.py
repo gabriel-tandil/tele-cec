@@ -692,6 +692,52 @@ async def main() -> int:
         a = json.loads(body)
         check([x["msg"] for x in a["items"]] == ["Tecla OK"] and {t["tema"] for t in a["temas"]} >= {"Fotos", "Reposo", "Caras", "Teclas"},
               f"con el detalle y un tema: {a['items']} · temas {a['temas']}")
+        # Un video convertido al que le falta una persona: el botón, y al nombrarla se saca lo del viejo
+        import numpy as np
+        from tele_cec.apps import faces as faces_mod
+        fdir = Path(tmp_mod.mkdtemp())
+        fdb = faces_mod.FaceDB(fdir / "caras", str(fdir))
+        (fdir / "caras").mkdir()
+        fdb.create()
+        c = fdb._c()
+        c.execute("INSERT INTO personas VALUES (1, 'Persona A')")
+        for n, (rel, who) in enumerate((("v.mkv", 1), ("v.mp4", None), ("w.mkv", 1), ("w.mp4", None)), 1):
+            c.execute("INSERT INTO archivos VALUES (?, 'video', ?, 10, 1, NULL)", (n, rel + "__1.jpg"))
+            if rel != "w.mp4":   # (en ese no se encontraron caras)
+                v = np.random.default_rng(n).normal(size=128).astype(np.float32)
+                c.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona) VALUES "
+                          "(?, 0, 0, 1, 1, 0.9, ?, NULL, ?)", (n, v.tobytes(), who))
+        c.commit()
+        had = ctl.activities.get("fotos")
+        ctl.activities["fotos"] = SimpleNamespace(faces=fdb, faces_on=lambda: True)
+        for x in "vw":
+            lg.info(f"Caras: {x}.mkv → {x}.mp4: 0 de 1 personas pasadas (falta Persona A) · el viejo queda en la base",
+                    extra={"caras": (str(fdir / f"{x}.mkv"), str(fdir / f"{x}.mp4"))})
+        mp4 = str(fdir / "v.mp4")
+
+        async def fixes():
+            _, _, b = await http(port, "GET", "/api/avisos?tema=Caras")
+            return {Path(i["arreglo"]["foto"]).name: i["arreglo"] for i in json.loads(b)["items"] if i.get("arreglo")}
+        f = await fixes()
+        check(f["v.mp4"] == {"foto": mp4, "estado": "falta", "faltan": ["Persona A"]} and f["w.mp4"]["estado"] == "sin_caras",
+              f"el aviso de un convertido dice a quién falta nombrar: {f}")
+        hd = {"X-Tele-CEC": "1"}
+        _, _, body = await http(port, "POST", "/api/avisos/caras", {"foto": mp4}, hd)
+        check(json.loads(body)["estado"] == "falta" and fdb.carry_state(str(fdir / "v.mkv"), mp4)["viejo"],
+              "cerrar sin nombrarla no saca nada")
+        c.execute("UPDATE caras SET persona = 1 WHERE archivo = 2")
+        c.commit()
+        _, _, body = await http(port, "POST", "/api/avisos/caras", {"foto": mp4}, hd)
+        check(json.loads(body)["estado"] == "listo" and (await fixes())["v.mp4"]["estado"] == "listo"
+              and c.execute("SELECT count(*) FROM archivos WHERE rel LIKE 'v.mkv%'").fetchone()[0] == 0,
+              f"nombrada: el aviso queda listo y lo del viejo se saca de la base: {body!r}")
+        _, _, body = await http(port, "POST", "/api/avisos/caras", {"foto": "/etc/passwd"}, hd)
+        check(not json.loads(body)["ok"], "un archivo que no está en los avisos: no")
+        if had is None:
+            del ctl.activities["fotos"]
+        else:
+            ctl.activities["fotos"] = had
+
         print("Configuración desde el celular")
         cfg_dir = Path(tmp_mod.mkdtemp())
         (cfg_dir / "config.toml").write_text("[web]\nvolume_step = 10\n")

@@ -37,7 +37,7 @@ PAGES: list[tuple[str, str]] = [
 # Filas que no son teclas, al final de la página de una app (cómo se usa la primera vez). Una línea cada una.
 NOTES: dict[str, list[tuple[str, str]]] = {
     "videos": [
-        ("Menú › Rojo ×2", "Sacar de «Seguir viendo» el video resaltado, sin abrirlo"),
+        ("Menú › Azul ×2", "Sacar de «Seguir viendo» el video resaltado, sin abrirlo"),
         ("Menú › 1", "★ Favorito el video resaltado (Más… › ★ Favoritos)"),
         ("Menú › 2–9", "Filtrar la lista como en un teléfono (266 = «amo», «con»…)"),
         ("", "0 borra una letra · al salir de la carpeta se pierde"),
@@ -97,8 +97,9 @@ SUB_ACTIONS = {
     "menu": {"": "Abrir el menú (abierto: volver atrás o cerrarlo)", "up": "Moverse", "down": "Moverse", "ok": "Abrir",
              "back": "Volver · cerrar", "close": "Cerrar", "left": "Otra columna · carpeta de arriba",
              "right": "Botón de la fila (Más…, Conectar…) · otra columna", "pick": "Elegir directo", "help": "Ayuda",
-             "options": "Avisos (en el menú principal y en la ayuda)",
-             "delete": "Configuración · en Sitios o «Seguir viendo»: borrar el resaltado (dos veces)",
+             "avisos": "Avisos (en todo el menú)", "config": "Configuración (en todo el menú)",
+             "options": "Opciones de la fila",
+             "delete": "Opciones de la fila · en una lista: sacar lo resaltado · escribiendo: borrar todo",
              "zoom_in": "Mapa: acercar · lista: una página arriba",
              "zoom_out": "Mapa: alejar · lista: una página abajo"},
     "music": {"play_pause": "Play / pausa", "play": "Play", "pause": "Pausa", "stop": "Pausa", "next": "Tema siguiente",

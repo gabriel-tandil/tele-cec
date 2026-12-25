@@ -117,8 +117,11 @@ class Avisos:
         except OSError:
             pass
 
-    def add(self, level: str, topic: str, msg: str, when: float | None = None) -> None:
-        a = {"t": round(when or time.time(), 3), "lvl": level, "tema": topic, "msg": msg}
+    def add(self, level: str, topic: str, msg: str, when: float | None = None,
+            extra: dict[str, Any] | None = None) -> None:
+        """extra: datos del aviso además del texto (caras: [ruta vieja, ruta nueva], para arreglarlo desde el
+        celular; ver apps/photomoves.py)."""
+        a = {"t": round(when or time.time(), 3), "lvl": level, "tema": topic, "msg": msg, **(extra or {})}
         with self._lock:
             self._load()
             if level == "detalle":
@@ -158,6 +161,12 @@ class Avisos:
             self._load()
             return sum(1 for a in self._kept if a["lvl"] == "importante" and a["t"] > seen)
 
+    def faces_pair(self, new: str) -> tuple[str, str] | None:
+        """(ruta vieja, ruta nueva) del último aviso de caras de esa foto o video convertido, o None."""
+        with self._lock:
+            self._load()
+            return next((tuple(a["caras"]) for a in reversed(self._kept) if (a.get("caras") or [0, 0])[1] == new), None)
+
     def last_important(self) -> dict | None:
         with self._lock:
             self._load()
@@ -191,7 +200,8 @@ class AvisosHandler(logging.Handler):
                 exc = record.exc_info[1]
                 msg += f" ({type(exc).__name__}: {exc})" if exc else ""
             level, topic = classify(record, msg)
-            self.store.add(level, topic, msg, record.created)
+            caras = getattr(record, "caras", None)
+            self.store.add(level, topic, msg, record.created, {"caras": list(caras)} if caras else None)
         except Exception:  # noqa: BLE001
             pass
 

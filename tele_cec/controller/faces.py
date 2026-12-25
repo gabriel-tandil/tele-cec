@@ -233,7 +233,7 @@ class FacesMenuMixin:
         self._menu_sel = st["pick"]
         now = _special_text(face["name"]) or face["name"] or "sin nombre"
         title = f"Cara {st['sel'] + 1} ({now}) · nombre: {st['text']}▏"
-        hint = note or ("▲ ▼ elegir · OK listo · números o teclado escribir · Rojo o ◀ borrar · Amarillo borrar todo"
+        hint = note or ("▲ ▼ elegir · OK listo · números o teclado escribir · ◀ borrar · Azul borrar todo"
                         " · Atrás volver")
         await self.overlay.show(self._menu_items, st["pick"], title=title, hint=hint, numbers=False, typing=True)
         self._menu_restart_timer()
@@ -254,12 +254,12 @@ class FacesMenuMixin:
                 st["text"] = (st["text"][:-1] + ch if replace and st["text"] else st["text"] + ch)[:60]
                 st["pick"] = 0
             await self._facename_render()
-        elif sub in ("delete", "left") and st["text"]:
+        elif sub == "left" and st["text"]:
             st["text"] = st["text"][:-1]
             st["t9"].reset()
             st["pick"] = 0
             await self._facename_render()
-        elif sub == "options":
+        elif sub == "delete":
             st["text"] = ""
             st["t9"].reset()
             await self._facename_render()

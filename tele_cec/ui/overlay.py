@@ -68,6 +68,26 @@ class Overlay(HelperProcess):
             msg["qr"] = qr
         return await self.send(msg)
 
+    PAGES = ("show", "help", "image", "dates")   # las órdenes que cambian toda la pantalla del panel
+    _page: dict[str, Any] | None = None
+
+    async def send(self, msg: dict[str, Any], *args: Any, **kwargs: Any) -> bool:
+        if msg.get("op") in self.PAGES:
+            self._page = msg
+        elif msg.get("op") == "status" and self._page:
+            self._page = {**self._page, "status": msg["text"]}
+        return await super().send(msg, *args, **kwargs)
+
+    def page(self) -> dict[str, Any] | None:
+        """Lo último que se mostró en el panel, para volver a mostrarlo tal cual (ver page_again)."""
+        return self._page
+
+    async def page_again(self, page: dict[str, Any], selected: int, hint: str | None = None) -> bool:
+        """Otra vez esa pantalla (de page()); en una lista, con la fila `selected` resaltada."""
+        if page["op"] == "show":
+            page = {**page, "selected": selected}
+        return await self.send(page if hint is None else {**page, "hint": hint})
+
     async def help(self, title: str, rows: list[tuple[str, str]], top: int, page: str, hint: str,
                    ms: int = 0) -> bool:
         """ms: se va sola después de tanto (como un aviso), si no se mostró otra cosa encima."""

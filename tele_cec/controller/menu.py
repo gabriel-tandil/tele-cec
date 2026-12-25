@@ -30,12 +30,12 @@ MENU_HINT = "▲ ▼ elegir · OK abrir · ▶ más opciones (Videos, Fotos, Rad
 MAIN_HINT = "\nAmarillo avisos · Rojo configuración"   # segundo renglón del pie, solo en el menú principal
 GRID_HINT = "▲ ▼ ◀ ▶ moverse · OK abrir · Atrás cerrar · • (punto) ayuda, en cualquier app"
 FOLDER_HINT = "▲ ▼ elegir · OK abrir · ◀ volver"
-RESUME_HINT = FOLDER_HINT + " · Rojo sacar de «Seguir viendo»"  # si hay alguno a la mitad en la lista
+RESUME_HINT = FOLDER_HINT + " · Azul sacar de «Seguir viendo»"  # si hay alguno a la mitad en la lista
 FAV_HINT = " · 1 ★ favorito"   # Videos: si hay videos en la lista, el 1 guarda (o saca) el resaltado
 SOUND_HINT = "▲ ▼ elegir · Volumen y temporizador: ◀ ▶ cambiar · OK usar esa salida · Atrás volver"
 RADIO_HINT = "▲ ▼ o 1–9 elegir · OK escuchar · Atrás volver"
 SITES_HINT = "▲ ▼ elegir · OK abrir · 1 sacar de la lista · Atrás volver"
-SITES_DELETE_S = 5.0   # rojo sobre un sitio: hay que apretarlo otra vez antes de esto para borrarlo
+SITES_DELETE_S = 5.0   # azul sobre un sitio: hay que apretarlo otra vez antes de esto para borrarlo
 VOLUME_STEP = 5        # % por cada ◀ ▶ en la fila «Volumen»
 SOUND_FIRST = 2        # en Sonido, las salidas empiezan después de las filas «Volumen» y «Temporizador»
 BT_SCAN_SECONDS = 25   # cuánto se buscan parlantes y auriculares Bluetooth al abrir «Sonido»
@@ -43,10 +43,11 @@ BT_POLL_SECONDS = 2.0  # cada cuánto se mira qué encontró la búsqueda
 HELP_HINT = "◀ ▶ otra app · ▲ ▼ más filas · Amarillo avisos · Rojo configuración · Atrás volver"
 MAP_HINT = "▲ u OK acercar · ▼ alejar · Atrás volver a las fotos"
 MAP_SIZE = 30          # el mapa en el panel, en tamaños de letra (30 = 900 px en 1080p)
-FORGET_S = 5.0         # Buscar: el segundo rojo, dentro de tanto, borra la búsqueda anterior resaltada
+FORGET_S = 5.0         # Buscar: el segundo azul, dentro de tanto, borra la búsqueda anterior resaltada
 LIST_PAGE = 8          # Canal ± en una lista del menú: de a tantas filas
 PMAP_HINT = "Flechas mover · Canal + / − acercar y alejar · 1–9 ir a un lugar · OK ver las de la zona · Atrás volver"
 GROUP_HINT = "▲ ▼ elegir · OK abrir · ▶ más opciones · Atrás volver"
+MAINT_MODES = ("avisos", "settings")   # Avisos y Configuración: se abren encima de cualquier pantalla del menú
 KEEP = "\0mismo"   # menu_open(group=KEEP): quedarse en la lista en que estaba
 BACKGROUND_BADGE = {"Playing": "sonando", "Paused": "en pausa"}  # si no, «abierto» (sin nada cargado)
 # Filtro tipo T9 en las carpetas: los números 2–9 son sus letras, como en un teclado de teléfono.
@@ -494,16 +495,16 @@ class MenuMixin:
         self._games_back_closes = False
         self._radio_back_closes = False  # la lista de radios abierta desde la Radio (amarillo): Atrás vuelve a ella
         self._sites_back_closes = False  # la lista de sitios abierta desde el Navegador (amarillo): Atrás vuelve a él
-        self._sites_delete: tuple[int, float] | None = None  # rojo una vez sobre un sitio: (cuál, cuándo)
+        self._sites_delete: tuple[int, float] | None = None  # azul una vez sobre un sitio: (cuál, cuándo)
         self._picker_title_text = ""
         self._resume_ask_title = ""
-        self._resume_delete: tuple[str, float] | None = None  # rojo una vez sobre un video a la mitad: (ruta, cuándo)
+        self._resume_delete: tuple[str, float] | None = None  # azul una vez sobre un video a la mitad: (ruta, cuándo)
         # Ayuda (desde el menú, con • o con la tecla Ayuda): páginas por app y desde dónde se abrió.
         self._help_pages: list[tuple[str, str]] = []
         self._help_idx = 0
         self._help_top = 0
         self._help_from_menu = False
-        self._maint_from = "help"   # desde dónde se abrieron Avisos o Configuración (ver _maint_back)
+        self._maint_from: dict = {"mode": "help"}   # la pantalla de la que se abrieron Avisos o Configuración (ver _maint_enter)
         # Salida de sonido (entrada «Sonido» del menú): las salidas que se mostraron.
         self._sound_outputs: list[audio.Output] = []
         self._map: dict = {}  # el mapa de la foto que se está mostrando (azul dos veces en Fotos)
@@ -751,6 +752,8 @@ class MenuMixin:
         self._menu_restart_timer()
 
     async def menu_close(self) -> None:
+        if self._menu_mode in MAINT_MODES:   # Avisos o Configuración encima de otra pantalla: se cierran las dos
+            self._menu_mode = self._maint_from["mode"]
         resume_photos = ((self._menu_mode == "map" and self._map.get("resume"))  # el mapa había pausado las fotos
                          or (self._menu_mode == "dates" and self._dates.get("resume"))  # o el selector de fechas
                          or (self._menu_mode == "search" and self._search.get("resume"))  # o el de buscar
@@ -815,7 +818,7 @@ class MenuMixin:
         self._menu_restart_timer()
 
     async def _menu_options(self, index: int) -> bool:
-        """Las opciones de una fila del menú (el botoncito, o el amarillo): carpetas, conectar, juegos, salidas."""
+        """Las opciones de una fila del menú (el botoncito, o el azul): carpetas, conectar, juegos, salidas."""
         item = self._menu_items[index]
         act = self.activities.get(item["id"])
         self._menu_act_sel = index
@@ -1060,6 +1063,13 @@ class MenuMixin:
             return
         if self._menu_open and sub in ("", "toggle"):
             sub = "back"
+        if self._menu_open and sub in ("avisos", "config"):
+            # Amarillo y Rojo: lo mismo en todas las pantallas del menú, aunque la ayuda de abajo no lo diga.
+            if self._menu_mode == ("avisos" if sub == "avisos" else "settings"):
+                self._menu_restart_timer()   # (ya está ahí)
+            else:
+                await (self.avisos_open() if sub == "avisos" else self.settings_open())
+            return
         if self._menu_open and self._menu_mode == "help":
             await self._help_key(sub)
             return
@@ -1126,12 +1136,7 @@ class MenuMixin:
             log.debug("menu:%s con el menú cerrado: lo abro", arg)
             await self.menu_open()
             return
-        if sub in ("options", "delete") and self._menu_mode == "activities" and not self._menu_group:
-            # En el menú principal, como en la Ayuda: Amarillo = avisos, Rojo = configuración.
-            self._menu_act_sel = self._menu_sel
-            await (self.avisos_open() if sub == "options" else self.settings_open())
-            return
-        if sub == "delete":
+        if sub == "delete" and self._menu_mode != "activities":
             if self._menu_mode == "sites":
                 await self._sites_delete_key()
             elif self._menu_mode == "folders":
@@ -1149,7 +1154,7 @@ class MenuMixin:
             self._sites_delete = None
             if self._menu_mode == "sites" and sub in ("up", "prev", "previous", "down"):
                 await self.overlay.show(self._menu_items, self._menu_sel, title=self._sites_title(), hint=SITES_HINT,
-                                        numbers=False)  # sin el «rojo otra vez para borrar»
+                                        numbers=False)  # sin el «azul otra vez para borrar»
         if sub in ("up", "prev", "previous", "down", "left", "right") and self._grid():
             await self._grid_move({"up": -1, "prev": -1, "previous": -1, "down": 1}.get(sub, 0),
                                   {"left": -1, "right": 1}.get(sub, 0))
@@ -1159,8 +1164,7 @@ class MenuMixin:
             await self._menu_move(+1)
         elif sub == "close":
             await self.menu_close()
-        elif sub == "options":
-            # Amarillo en la lista de un grupo: las opciones de la fila (en el menú principal son los avisos).
+        elif sub in ("delete", "options"):   # Azul en el menú o en la lista de un grupo: las opciones de la fila
             if not (self._menu_mode == "activities" and await self._menu_options(self._menu_sel)):
                 self._menu_restart_timer()
         elif sub in ("left", "right") and self._menu_mode == "sound" and self._menu_sel == 0:
@@ -1477,7 +1481,7 @@ class MenuMixin:
         return True
 
     async def _resume_delete_key(self) -> None:
-        """Rojo sobre un video que quedó a la mitad (su fila, la de «Seguir viendo» o el «¿Seguir desde…?»): la primera
+        """Azul sobre un video que quedó a la mitad (su fila, la de «Seguir viendo» o el «¿Seguir desde…?»): la primera
         vez pregunta; la segunda (enseguida), lo quita de «Seguir viendo» sin abrirlo."""
         item = self._menu_items[self._menu_sel] if 0 <= self._menu_sel < len(self._menu_items) else None
         self._menu_restart_timer()
@@ -1485,7 +1489,7 @@ class MenuMixin:
         if item is None or not (asking or (item["kind"] == "file" and item.get("resume"))):
             self._resume_delete = None
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._picker_title_text,
-                                    hint="Rojo saca de «Seguir viendo» un video que quedó a la mitad (este no)",
+                                    hint="Azul saca de «Seguir viendo» un video que quedó a la mitad (este no)",
                                     numbers=False)
             return
         path = item["path"]
@@ -1495,7 +1499,7 @@ class MenuMixin:
             self._resume_delete = (path, time.monotonic())
             title = self._resume_ask_title if asking else self._picker_title_text
             await self.overlay.show(self._menu_items, self._menu_sel, title=title,
-                                    hint=f"Rojo otra vez: sacar «{name}» de «Seguir viendo» · otra tecla: no",
+                                    hint=f"Azul otra vez: sacar «{name}» de «Seguir viendo» · otra tecla: no",
                                     numbers=False)
             return
         await asyncio.to_thread(resume.forget, path)
@@ -1706,7 +1710,7 @@ class MenuMixin:
 
     # ---------------------------------------------------------------- Navegador: los sitios guardados
     async def _sites_open(self, from_app: bool = False, sel: int | None = None) -> None:
-        """Los sitios guardados en el panel (desde el menú, o con el amarillo desde el Navegador). OK abre; rojo
+        """Los sitios guardados en el panel (desde el menú, o con el amarillo desde el Navegador). OK abre; azul
         borra. Con el Navegador abierto, al final: «Guardar esta página» (si no está guardada) y «Escribir una
         dirección»."""
         w = self.activities["navegador"]
@@ -1742,19 +1746,19 @@ class MenuMixin:
         return f"{self.activities['navegador'].name} · sitios"
 
     async def _sites_delete_key(self) -> None:
-        """Rojo sobre un sitio: la primera vez pregunta; la segunda (enseguida), lo borra."""
+        """Azul sobre un sitio: la primera vez pregunta; la segunda (enseguida), lo borra."""
         item = self._menu_items[self._menu_sel] if 0 <= self._menu_sel < len(self._menu_items) else None
         self._menu_restart_timer()
         if item is None or not str(item["id"]).removeprefix("_site").isdigit():
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._sites_title(),
-                                    hint="Rojo saca un sitio guardado (este no es uno)", numbers=False)
+                                    hint="Azul saca un sitio guardado (este no es uno)", numbers=False)
             return
         index = int(str(item["id"]).removeprefix("_site"))
         pending, self._sites_delete = self._sites_delete, None
         if pending is None or pending[0] != index or time.monotonic() - pending[1] > SITES_DELETE_S:
             self._sites_delete = (index, time.monotonic())
             await self.overlay.show(self._menu_items, self._menu_sel, title=self._sites_title(),
-                                    hint=f"Rojo otra vez: sacar «{item['name']}» · otra tecla: no", numbers=False)
+                                    hint=f"Azul otra vez: sacar «{item['name']}» · otra tecla: no", numbers=False)
             return
         await self._sites_remove(index)
 
@@ -2046,20 +2050,43 @@ class MenuMixin:
         await self.overlay.help(f"Ayuda · {title}", rows, self._help_top, page, HELP_HINT)
         self._menu_restart_timer()
 
+    def _maint_enter(self) -> None:
+        """Se abre Avisos o Configuración: recordar en qué pantalla del menú se estaba, para que Atrás vuelva a esa
+        misma. De una a la otra no cuenta: Atrás vuelve a la de antes de las dos."""
+        if self._menu_mode in MAINT_MODES:
+            return
+        hint = None   # (el «Azul otra vez para sacar…» ya no vale al volver)
+        if self._resume_delete is not None:
+            hint = self._picker_hint()
+        elif self._sites_delete is not None:
+            hint = SITES_HINT
+        self._resume_delete = self._sites_delete = None
+        self._maint_from = {"mode": self._menu_mode, "items": self._menu_items, "sel": self._menu_sel,
+                            "page": self.overlay.page(), "hint": hint}
+        self._sound_scan_stop()   # (al volver a Sonido o a Android se busca otra vez)
+        self._android_stop()
+
     async def _maint_back(self) -> None:
-        """Atrás en Avisos o Configuración: a donde se abrieron (la misma página de la Ayuda, o el menú)."""
-        if self._maint_from == "help":
+        """Atrás en Avisos o Configuración: a la pantalla de la que se abrieron, como estaba."""
+        was = self._maint_from
+        mode = was["mode"]
+        if mode == "help":
             self._menu_mode = "help"
             await self._help_render()
+        elif mode == "activities" or not was["page"]:
+            await self.menu_open(was["sel"] if mode == "activities" else self._menu_act_sel)
+        elif mode == "sound":
+            await self._sound_open()
+        elif mode.startswith("android"):
+            self._menu_mode = mode   # (que Atrás siga volviendo a donde volvía)
+            await self.android_connect_open(autostart=False)
         else:
-            await self.menu_open(self._menu_act_sel)
+            self._menu_mode, self._menu_items, self._menu_sel = mode, was["items"], was["sel"]
+            await self.overlay.page_again(was["page"], was["sel"], was["hint"])
+            self._menu_restart_timer()
 
     async def _help_key(self, sub: str) -> None:
-        if sub == "options":   # Amarillo: los avisos (el registro, para mantenimiento)
-            await self.avisos_open()
-        elif sub == "delete":   # Rojo: la configuración (el verde no se usa)
-            await self.settings_open()
-        elif sub in ("left", "right"):
+        if sub in ("left", "right"):
             n = len(self._help_pages)
             self._help_idx = (self._help_idx + (1 if sub == "right" else -1)) % n
             self._help_top = 0
@@ -2248,7 +2275,7 @@ class MenuMixin:
         if others and total:
             count = f"{count} · y además: {' · '.join(others)}"
         hint = "◀ ▶ elegir · ▲ ▼ cambiar · números: el día o el año · OK ver"
-        hint += " · Rojo sacar las fechas" if self._dates_can_clear() else " · Atrás volver"
+        hint += " · Azul sacar las fechas" if self._dates_can_clear() else " · Atrás volver"
         title = f"Fotos · {activities_mod.photos.DATES_DIR}" + (f" · con {' · '.join(others)}" if others else "")
         await self.overlay.dates(title, fields, st["field"], what, count, note or hint, bool(total), bool(note))
         self._menu_restart_timer()
@@ -2269,7 +2296,7 @@ class MenuMixin:
             st[d] = min(st[d], _max_day(st[y], st[m])) if st[y] is not None and st[m] else 0
 
     def _dates_can_clear(self) -> bool:
-        """Rojo saca las fechas: sobre una presentación con fechas o con una búsqueda (queda la búsqueda sola)."""
+        """Azul saca las fechas: sobre una presentación con fechas o con una búsqueda (queda la búsqueda sola)."""
         st = self._dates
         return bool(st.get("over_show") and st.get("base") is not None and not st["base"].empty)
 
@@ -2561,7 +2588,7 @@ class MenuMixin:
         ocultos = f" · {len(hidden)} lugar{'es' if len(hidden) != 1 else ''} oculto{'s' if len(hidden) != 1 else ''}" if hidden else ""
         title = f"Fotos · Viajes ({len(rows)})" + ocultos + (f" · con {' · '.join(base.parts_text(kind=True))}"
                                                             if base.q or base.kind != "mixed" else "")
-        hint = "▲ ▼ elegir · OK ver las fotos de esos días" + (" · Rojo ocultar ese lugar" if rows else "")
+        hint = "▲ ▼ elegir · OK ver las fotos de esos días" + (" · Azul ocultar ese lugar" if rows else "")
         await self.overlay.show(items, sel, title=title, numbers=False, hint=hint + " · Atrás volver" + reading)
         self._menu_restart_timer()
         log.info("Menú: Fotos · Viajes (%d)", len(rows))
@@ -2570,7 +2597,7 @@ class MenuMixin:
         st = self._trips
         items = st.get("items") or []
         item = items[self._menu_sel] if 0 <= self._menu_sel < len(items) else {}
-        if sub == "delete" and item.get("trip") and item["trip"].get("place"):  # Rojo: ocultar todos los de ese lugar
+        if sub == "delete" and item.get("trip") and item["trip"].get("place"):  # Azul: ocultar todos los de ese lugar
             act = self.activities["fotos"]
             place = item["trip"]["place"]
             if await asyncio.to_thread(act.set_place_hidden, place, True):
@@ -2677,7 +2704,7 @@ class MenuMixin:
         """Las personas (ver apps/faces.py), de la que está en más fotos a la que está en menos: OK marca la
         resaltada (antes pregunta «¿Cuáles fotos?»: solo las caras confirmadas o también las parecidas, Filter.matches)
         y OK en una marcada cambia eso o la desmarca. Con alguna marcada, arriba aparecen «▶ Ver…» (las fotos donde
-        están todas juntas) y «Sin nadie más» (Filter.alone: ninguna otra cara, para todas). El amarillo no hace nada.
+        están todas juntas) y «Sin nadie más» (Filter.alone: ninguna otra cara, para todas).
         2–9 buscan un nombre (T9) y el 0 borra la última letra. Desde Carpetas ▸ «Personas» o, con `fotos` (0 mientras se
         mira), sobre la presentación: lo buscado, las fechas y lo demás siguen igual."""
         act = self.activities["fotos"]
@@ -3082,8 +3109,8 @@ class MenuMixin:
         others = (st.get("base") or activities_mod.photos.Filter(st.get("kind", "mixed"))).replace(q="").parts_text()
         title = f"Fotos · Buscar{' (' + ' · '.join(others) + ')' if others else ''}: {st['text']}▏"
         on_old = bool(self._menu_items and self._menu_items[st["sel"]].get("query"))
-        hint = note or ("Rojo dos veces: sacar esta búsqueda · OK buscarla · Atrás volver" if on_old else
-                        "Números o teclado escribir · Rojo o ◀ borrar · Amarillo borrar todo · OK buscar · Atrás volver")
+        hint = note or ("Azul dos veces: sacar esta búsqueda · OK buscarla · Atrás volver" if on_old else
+                        "Números o teclado escribir · ◀ borrar · Azul borrar todo · OK buscar · Atrás volver")
         await self.overlay.show(self._menu_items, st["sel"], title=title, hint=hint, numbers=False, typing=True)
         self._menu_restart_timer()
 
@@ -3124,12 +3151,12 @@ class MenuMixin:
                 await self._search_render(f"Se sacó «{q}» de las búsquedas anteriores")
             else:
                 st["forget"] = (q, time.monotonic())
-                await self._search_render(f"Rojo otra vez: sacar «{q}» de las búsquedas anteriores")
-        elif sub in ("delete", "left") and st["text"]:
+                await self._search_render(f"Azul otra vez: sacar «{q}» de las búsquedas anteriores")
+        elif sub == "left" and st["text"]:
             st["text"] = st["text"][:-1]
             st["t9"].reset()
             await self._search_render()
-        elif sub == "options":
+        elif sub == "delete":
             st["text"] = ""
             st["t9"].reset()
             await self._search_render()
@@ -3137,7 +3164,7 @@ class MenuMixin:
             st["sel"] = max(0, min(len(self._menu_items) - 1, st["sel"] + (1 if sub == "down" else -1)))
             self._menu_sel = st["sel"]
             st["forget"] = None
-            await self._search_render()  # (la ayuda de abajo cambia: sobre una búsqueda anterior, el rojo la borra)
+            await self._search_render()  # (la ayuda de abajo cambia: sobre una búsqueda anterior, el azul la borra)
         elif sub == "ok":
             item = self._menu_items[st["sel"]] if self._menu_items else {}
             if item.get("count"):

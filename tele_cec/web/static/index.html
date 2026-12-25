@@ -324,6 +324,9 @@
   .aviso .msg { overflow-wrap: anywhere; }
   .aviso.importante .msg { font-weight: 600; }
   .aviso.detalle .msg { color: var(--muted); font-size: 13px; }
+  .aviso .fix { grid-column: 2; font-size: 13px; color: var(--muted); }
+  .aviso .fix button { padding: 8px 12px; margin-top: 4px; border-radius: 10px; background: var(--badge); color: var(--text);
+                       font-size: 13px; font-weight: 600; }
   .aviso.nuevo .when { color: var(--msg); font-weight: 700; }
 
   /* control remoto: flota abajo, encima de la lista (y del reproductor chico); cerrado, un botoncito redondo */
@@ -941,7 +944,8 @@ async function photoSheet() {
 // (/caras?foto=RUTA: todas las caras detectadas, recuadradas, para verlas y ponerles o cambiarles el nombre) encima de
 // la presentación. Se cierra con ✕ o con el «atrás» del celular, como una hoja. Sus botones Anterior y Siguiente piden
 // la otra foto a step(±1, ruta de la que se ve) → la ruta, o null si no hay (la página de caras usa secuenciaCaras).
-function facesOverlay(path, step, onClose) {
+// title(ruta): lo que dice arriba, si no es una foto de la presentación (los avisos: a quién falta nombrar).
+function facesOverlay(path, step, onClose, title) {
   buzz();
   window.secuenciaCaras = {
     hay: () => [true, true],
@@ -949,6 +953,7 @@ function facesOverlay(path, step, onClose) {
       const p = open ? await step(n, path) : null;
       if (!p || !open) return null;
       path = p;
+      if (title) tx.textContent = title(p);
       return "p=" + encodeURIComponent(p);
     },
   };
@@ -956,7 +961,8 @@ function facesOverlay(path, step, onClose) {
   const top = el("div", "fx-top");
   const x = el("button", "", "✕");
   x.setAttribute("aria-label", "Cerrar"); x.title = "Volver a la foto";
-  top.append(el("div", "fx-t", "Caras de esta foto"), x);
+  const tx = el("div", "fx-t", title ? title(path) : "Caras de esta foto");
+  top.append(tx, x);
   const fr = el("iframe");
   fr.title = "Caras de esta foto";
   fr.src = "/caras?foto=" + encodeURIComponent(path);
@@ -3209,9 +3215,34 @@ async function loadAvisos(first) {
   list.replaceChildren(...items.map((a) => {
     const d = el("div", "aviso " + a.lvl + (a.lvl === "importante" && a.t > (AVISOS.seenBefore || 0) ? " nuevo" : ""));
     d.append(el("div", "when", a.cuando), el("div", "tema", a.tema), el("div"), el("div", "msg", a.msg));
+    if (a.arreglo) d.append(avisoFix(a.arreglo, items));
     return d;
   }));
   if (r.total > items.length) list.appendChild(el("div", "hint", `Se muestran los ${items.length} más nuevos de ${r.total}.`));
+}
+
+// Un video convertido al que le faltan personas (aviso de Caras): el botón abre «Caras de este video» para nombrarlas,
+// y ahí Anterior y Siguiente pasan por los demás avisos así. Al cerrar, los que quedaron completos se dan por listos.
+function avisoFix(f, items) {
+  const d = el("div", "fix");
+  if (f.estado === "listo") { d.textContent = "✓ Arreglado"; return d; }
+  const who = f.faltan.join(", ");
+  if (f.estado === "sin_caras") { d.textContent = `En el archivo nuevo no se encontraron caras: no se puede nombrar a ${who}.`; return d; }
+  const b = el("button", "", `Nombrar a ${who} →`);
+  b.addEventListener("click", () => {
+    const todo = new Map(items.filter((x) => x.arreglo && x.arreglo.estado === "falta").map((x) => [x.arreglo.foto, x.arreglo]));
+    const paths = [...todo.keys()], seen = new Set([f.foto]);
+    facesOverlay(f.foto, async (n, path) => {
+      const p = paths[paths.indexOf(path) + n] || null;
+      if (p) seen.add(p);
+      return p;
+    }, async () => {
+      for (const p of seen) await post("/api/avisos/caras", {foto: p});
+      loadAvisos(false);
+    }, (p) => "Falta nombrar a " + todo.get(p).faltan.join(", "));
+  });
+  d.append(b);
+  return d;
 }
 
 // ---------------------------------------------------------------- temporizador para apagar

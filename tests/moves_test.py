@@ -145,7 +145,19 @@ def main() -> int:
         c.execute("INSERT INTO caras(archivo, x1, y1, x2, y2, puntaje, vector, recorte, persona) VALUES "
                   "(9, 0, 0, 1, 1, 0.9, ?, NULL, NULL)", (vec(31).tobytes(),))
         c.commit()
+        import logging
+        extra: list = []
+        h = logging.Handler()
+        h.emit = lambda r: extra.append((r.getMessage(), getattr(r, "caras", None)))  # type: ignore[method-assign]
+        photomoves.log.addHandler(h)
+        photomoves.log.setLevel(logging.INFO)
         photomoves.follow(act, listed + [newx], [str(root)])
+        photomoves.log.removeHandler(h)
+        oldx = str(root / "2018/x.png")
+        check(any("(falta Persona A) · el viejo queda" in m and p == (oldx, newx) for m, p in extra),
+              f"el aviso dice quién falta y lleva las dos rutas (para el celular): {extra}")
+        check(fdb.carry_state(oldx, newx) == {"faltan": ["Persona A"], "caras": 1, "viejo": True},
+              f"cómo está ese convertido: {fdb.carry_state(oldx, newx)}")
         check(c.execute("SELECT count(*) FROM archivos WHERE id = 8").fetchone()[0] == 1
               and c.execute("SELECT persona FROM caras WHERE archivo = 9").fetchone()[0] is None,
               "si la cara no es casi igual, no se pasa nada y el viejo queda")

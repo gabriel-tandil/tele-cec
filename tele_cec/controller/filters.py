@@ -13,7 +13,7 @@ Se abre con 4 mientras se miran fotos (sobre la presentación, que se pausa) o d
   ✕ Sacar todos los filtros
 
 OK en una fila abre el elector de siempre (el de 3, 0, 6, 7…), con lo demás ya elegido; lo que se elige ahí vuelve
-a esta lista en vez de abrir las fotos, así se suman criterios. Rojo saca el de la fila. Atrás: sobre la presentación,
+a esta lista en vez de abrir las fotos, así se suman criterios. Azul saca el de la fila. Atrás: sobre la presentación,
 sigue como estaba (lo elegido acá no cambia nada hasta ▶ Ver). Las teclas sueltas (3, 0, 5, 6, 7) siguen andando.
 """
 
@@ -31,8 +31,8 @@ from .menu import ORDER_ROW_SUB, T9_KEYS, _count_text, _order_item, _order_next,
 
 log = logging.getLogger("tele")
 
-FILTERS_HINT = "▲ ▼ elegir · OK cambiar · Rojo sacar ese · Números escribir qué buscar · Atrás volver"
-FILTERS_HINT_NO_TEXT = "▲ ▼ elegir · OK cambiar · Rojo sacar ese · Atrás volver"   # (sin buscador en esa carpeta)
+FILTERS_HINT = "▲ ▼ elegir · OK cambiar · Azul sacar ese · Números escribir qué buscar · Atrás volver"
+FILTERS_HINT_NO_TEXT = "▲ ▼ elegir · OK cambiar · Azul sacar ese · Atrás volver"   # (sin buscador en esa carpeta)
 PLACES_MAX = 400
 
 
@@ -107,8 +107,8 @@ class FiltersMenuMixin:
             go = ("▶ Ver: " + what if n else "▶ Ver: no hay ninguna con todo esto",
                   (P.MODE_NAMES[flt.kind][:1].upper() + P.MODE_NAMES[flt.kind][1:] if flt.kind != "mixed"
                    else "Toda la carpeta") if flt.empty else " · ".join(flt.parts_text()))
-        items = [row("go", go[0], go[1] if n else "Sacá algún filtro (Rojo sobre su fila)", "fotos.svg", bool(n))]
-        items[0]["key_dots"] = not n   # «Rojo» con su punto de color (lo otro son los filtros: nombres, lugares)
+        items = [row("go", go[0], go[1] if n else "Sacá algún filtro (Azul sobre su fila)", "fotos.svg", bool(n))]
+        items[0]["key_dots"] = not n   # «Azul» con su punto de color (lo otro son los filtros: nombres, lugares)
         # Texto, personas y lugar: solo donde hay índice (la colección; ver PhotosActivity.heavy_in). Si ya están
         # elegidos, quedan igual, para poder sacarlos.
         if act.search_in(root) or flt.q:   # (con texto, aunque falte el buscador: para poder sacarlo)

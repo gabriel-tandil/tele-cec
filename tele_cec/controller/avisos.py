@@ -1,6 +1,6 @@
 """Avisos, en la TV: el registro por importancia y por tema (ver system/avisos.py).
 
-Es para mantenimiento: se abre con Amarillo desde el menú principal o la Ayuda (no es una fila del menú).
+Es para mantenimiento: se abre con Amarillo desde cualquier pantalla del menú o la Ayuda (no es una fila del menú).
 Arriba, dos filas para elegir con ◀ ▶ (u OK):
 
   Importancia: solo los importantes        (importantes · con los normales · con el detalle)
@@ -30,7 +30,7 @@ class AvisosMenuMixin:
     async def avisos_open(self, level: str = "importante", topic: str = "") -> None:
         first = self._menu_mode != "avisos"
         if first:
-            self._maint_from = self._menu_mode
+            self._maint_enter()
             self._avisos = {"level": level, "topic": topic, "seen": await asyncio.to_thread(avisos_mod.avisos().seen)}
             await asyncio.to_thread(avisos_mod.avisos().mark_seen)
         st = self._avisos

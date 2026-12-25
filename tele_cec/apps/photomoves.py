@@ -151,8 +151,10 @@ def follow(act: Any, listed: list[str], roots: list[str]) -> bool:
             done += 1
             if not dropped:
                 _tried.add((o, n))
+            left = [] if dropped else fdb.carry_state(o, n)["faltan"]
             log.info("Caras: %s → %s: %s%s", os.path.basename(o), os.path.basename(n),
-                     f"{got} de {missing} personas pasadas" if missing else "ya tiene a las mismas personas",
-                     " · el viejo se saca de la base" if dropped else " · el viejo queda en la base")
+                     f"{got} de {missing} personas pasadas" + (f" (falta {', '.join(left)})" if left else "") if missing else "ya tiene a las mismas personas",
+                     " · el viejo se saca de la base" if dropped else " · el viejo queda en la base",
+                     extra=None if dropped else {"caras": (o, n)})   # (el celular lleva a nombrarlas, ver web/server.py)
         changed = changed or bool(done)
     return changed

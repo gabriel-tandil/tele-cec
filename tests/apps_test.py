@@ -235,8 +235,20 @@ class FakeOverlay:
         self.sel = -1
         self.busy_on = False  # como el panel de verdad: con «Abriendo…» a la vista, los avisos no se ven
 
+    _page = None
+
+    def page(self):
+        return self._page
+
+    async def page_again(self, page, selected, hint=None) -> bool:
+        op, kw = page
+        kw = {**kw, **({"selected": selected} if op == "show" else {}), **({} if hint is None else {"hint": hint})}
+        return await getattr(self, op)(**kw)
+
     async def show(self, items, selected, title="Actividades", hint="", numbers=True, columns=1, chip=False,
                    qr=None, typing=False) -> bool:
+        self._page = ("show", dict(items=items, selected=selected, title=title, hint=hint, numbers=numbers,
+                                   columns=columns, chip=chip, qr=qr, typing=typing))
         self.items, self.sel, self.visible, self.columns, self.qr = items, selected, True, columns, qr
         self.typing = typing
         self.hint, self.title = hint, title
@@ -246,6 +258,8 @@ class FakeOverlay:
         return True
 
     async def dates(self, title, fields, selected, what, count, hint, can_go=True, is_msg=False) -> bool:
+        self._page = ("dates", dict(title=title, fields=fields, selected=selected, what=what, count=count, hint=hint,
+                                    can_go=can_go, is_msg=is_msg))
         self.dates_shown = {"title": title, "fields": fields, "selected": selected, "what": what, "count": count,
                             "hint": hint, "can_go": can_go}
         self.visible, self.busy_on = True, False
@@ -263,6 +277,7 @@ class FakeOverlay:
         return True
 
     async def image(self, title, path, lines, status="", hint="", size=9) -> bool:
+        self._page = ("image", dict(title=title, path=path, lines=lines, status=status, hint=hint, size=size))
         self.title, self.image_path, self.status_text = title, path, status
         self.image_lines, self.hint = list(lines), hint
         self.busy_on = False
@@ -635,6 +650,11 @@ async def main() -> int:
         await press("BACK")
         check(was == mode and ctl._menu_mode == "activities" and ctl._menu_sel == 1,
               f"{key} en el menú principal abre «{mode}» y Atrás vuelve al menú, a la misma fila: {was} {ctl._menu_sel}")
+    await press("F4_YELLOW", "F4_YELLOW", "F2_RED")
+    was = ctl._menu_mode
+    await press("BACK")
+    check(was == "settings" and ctl._menu_mode == "activities" and ctl._menu_sel == 1,
+          f"de los avisos a la configuración, y Atrás vuelve al menú (no a los avisos): {was} {ctl._menu_mode}")
 
     print("Configuración en la TV")
     await ctl.menu_open(0)
@@ -648,12 +668,14 @@ async def main() -> int:
     check(ctl.cfg.apps["fotos"]["delay_s"] == 10 and row["badge"] == "10 s" and "Cambiado acá" in row["sub"]
           and (cfg_file.parent / "config-pantalla.toml").is_file(), f"▶ cambia al siguiente y se guarda aparte: {row}")
     await press("F2_RED")
+    check(ctl._menu_mode == "settings" and ctl.cfg.apps["fotos"]["delay_s"] == 10, "Rojo ahí no hace nada (ya está)")
+    await press("F1_BLUE")
     check(ctl.cfg.apps["fotos"]["delay_s"] == 8 and ctl.overlay.items[ctl._menu_sel]["badge"] == "8 s",
-          "Rojo saca el cambio")
+          "Azul saca el cambio")
     ctl._menu_sel = keys_.index("menu.timeout_s")
     await press("SELECT")
     check(ctl._menu_timeout == 20, f"OK pasa a la siguiente y se aplica al momento: {ctl._menu_timeout}")
-    await press("F2_RED", "BACK")
+    await press("F1_BLUE", "BACK")
     check(ctl._menu_mode == "help" and ctl._menu_timeout == 10, "Atrás vuelve a la Ayuda")
     ctl._menu_columns = 1   # (aplicar la configuración la volvió a leer: las pruebas de siempre van en una columna)
     await press("BACK")
@@ -1559,22 +1581,32 @@ async def main() -> int:
             await ctl._macro_task
             check(switched[-1]["folder"] == peli and (wdir / "AAA").exists() and len(switched) == 2,
                   "«Seguir viendo» abre directo (mpv sigue desde ahí)")
-            # Rojo dos veces: quitar de «Seguir viendo» sin abrirlo (en su fila, la de arriba o el «¿Seguir desde…?»).
+            # Azul dos veces: quitar de «Seguir viendo» sin abrirlo (en su fila, la de arriba o el «¿Seguir desde…?»).
             ctl._menu_open = True
             await ctl._picker_show("videos", vdir, 0)
-            check("Rojo sacar" in ctl.overlay.hint, f"la línea de abajo avisa del rojo: {ctl.overlay.hint}")
+            check("Azul sacar" in ctl.overlay.hint, f"la línea de abajo avisa del azul: {ctl.overlay.hint}")
             await ctl.a_menu("delete")
-            check((wdir / "AAA").exists() and "Rojo otra vez" in ctl.overlay.hint,
-                  f"rojo una vez: pregunta: {ctl.overlay.hint}")
+            check((wdir / "AAA").exists() and "Azul otra vez" in ctl.overlay.hint,
+                  f"azul una vez: pregunta: {ctl.overlay.hint}")
+            its_was, sel_was, title_was = ctl._menu_items, ctl._menu_sel, ctl.overlay.title
+            await ctl.a_menu("config")
+            in_cfg = ctl._menu_mode
+            await ctl.a_menu("avisos")
+            await ctl.a_menu("back")
+            check(in_cfg == "settings" and ctl._menu_mode == "folders" and ctl._menu_items is its_was
+                  and ctl._menu_sel == ctl.overlay.sel == sel_was and ctl.overlay.title == title_was
+                  and "Azul otra vez" not in ctl.overlay.hint and (wdir / "AAA").exists(),
+                  f"Rojo y Amarillo también en una carpeta, y Atrás vuelve a la misma fila: {ctl.overlay.title}")
+            await ctl.a_menu("delete")
             await ctl.a_menu("down")
             await ctl.a_menu("delete")
-            check((wdir / "AAA").exists() and "Rojo otra vez" in ctl.overlay.hint,
+            check((wdir / "AAA").exists() and "Azul otra vez" in ctl.overlay.hint,
                   "otra tecla en el medio: no se quita (vuelve a preguntar)")
             await ctl.a_menu("delete")
             check(not (wdir / "AAA").exists() and len(switched) == 2
                   and not ctl._menu_items[0]["name"].startswith("Seguir viendo")
                   and ctl._menu_items[ctl._menu_sel]["path"] == peli and "Se sacó" in ctl.overlay.hint,
-                  f"rojo otra vez: lo quita sin abrirlo, parado en el mismo video: {ctl.overlay.hint}")
+                  f"azul otra vez: lo quita sin abrirlo, parado en el mismo video: {ctl.overlay.hint}")
             await ctl.a_menu("delete")
             check("(este no)" in ctl.overlay.hint, f"sobre uno que no quedó a la mitad: {ctl.overlay.hint}")
             (wdir / "AAA").write_text(f"# {peli}\nstart=4000.5\n")
@@ -2312,18 +2344,18 @@ async def main() -> int:
         await ctl.a_web("save")
         check(len(wf.bookmarks) == 3 and log[-1].startswith("ov:toast:Ya estaba guardado"), f"web:save otra vez: ya estaba: {log[-1]}")
         await ctl.a_web("sites")
-        await press("UP", "F2_RED")  # abre en la página que se ve (la 3.ª): ▲ = Clarín
+        await press("UP", "F1_BLUE")  # abre en la página que se ve (la 3.ª): ▲ = Clarín
         check(len(wf.bookmarks) == 3 and ctl._sites_delete is not None and ctl._sites_delete[0] == 1,
-              "rojo una vez sobre un sitio: pregunta (no lo borra)")
-        await press("DOWN", "F2_RED")
+              "azul una vez sobre un sitio: pregunta (no lo borra)")
+        await press("DOWN", "F1_BLUE")
         check(len(wf.bookmarks) == 3 and ctl._sites_delete == (2, ctl._sites_delete[1]),
-              "otra tecla cancela; rojo sobre otro sitio vuelve a preguntar")
-        await press("F2_RED")
+              "otra tecla cancela; azul sobre otro sitio vuelve a preguntar")
+        await press("F1_BLUE")
         check([b["name"] for b in wf.bookmarks] == ["Wiki", "Clarín"] and ctl._menu_open and ctl._menu_mode == "sites"
               and [i["name"] for i in ctl.overlay.items][:3] == ["Wiki", "Clarín", "Guardar esta página"]
               and len(json.loads(sites_file.read_text("utf-8"))) == 2,
-              f"rojo otra vez: lo borra (y la lista se rearma): {[i['name'] for i in ctl.overlay.items]}")
-        await press("UP", "UP", "F2_RED", "F2_RED")
+              f"azul otra vez: lo borra (y la lista se rearma): {[i['name'] for i in ctl.overlay.items]}")
+        await press("UP", "UP", "F1_BLUE", "F1_BLUE")
         check([b["name"] for b in wf.bookmarks] == ["Clarín"], f"y se puede borrar cualquiera: {wf.bookmarks}")
         wf2 = nav_mod.WebActivity({"profile": str(tmp / "nav-perfil"), "bookmarks": [{"name": "Otro", "url": "https://otro.example"}]}, {})
         check([b["name"] for b in wf2.bookmarks] == ["Clarín"], "el archivo manda sobre [apps.navegador] bookmarks (al reabrir)")
@@ -5367,8 +5399,11 @@ echo '</mame>'
             check(ctl._search["text"] == "dog" and ov.title.endswith("dog▏") and ov.items[0]["name"] == "▶ Buscar «dog»",
                   f"escribir con los números, como en un celular: {ctl._search['text']!r} {ov.title}")
             await ctl.a_menu("delete")
+            check(ctl._search["text"] == "", "azul borra todo")
+            for k in ("3", "6"):
+                await ctl.a_menu("pick:" + k)
             await ctl.a_menu("left")
-            check(ctl._search["text"] == "d", "rojo y ◀ borran")
+            check(ctl._search["text"] == "d", "◀ borra una letra")
             for k in ("6", "6", "6", "6", "4"):
                 await ctl.a_menu("pick:" + k)
             switched_s: list = []
@@ -5401,17 +5436,24 @@ echo '</mame>'
                       and ov.items[2]["name"] == "«dog»", f"4 en la presentación: {ov.title} {ov.items[2:3]}")
                 await ctl.a_menu("down")
                 await ctl.a_menu("down")
-                check("Rojo dos veces" in ov.hint, f"sobre una búsqueda anterior, la ayuda dice que el rojo la borra: {ov.hint}")
+                check("Azul dos veces" in ov.hint, f"sobre una búsqueda anterior, la ayuda dice que el azul la borra: {ov.hint}")
                 await ctl.a_menu("delete")
-                check("Rojo otra vez: sacar «dog»" in ov.hint and "dog" in ps_mod.history(), f"el primer rojo pregunta: {ov.hint}")
+                check("Azul otra vez: sacar «dog»" in ov.hint and "dog" in ps_mod.history(), f"el primer azul pregunta: {ov.hint}")
                 await ctl.a_menu("delete")
                 check("dog" not in ps_mod.history() and "Se sacó «dog»" in ov.hint
                       and not any(it.get("query") == "dog" for it in ov.items),
                       f"el segundo la borra: {ps_mod.history()} {ov.hint}")
                 ps_mod.remember("dog")
+                await ctl.a_menu("avisos")
+                await ctl.a_menu("back")
+                check(ctl._menu_mode == "search" and ov.typing and pd.paused, "Amarillo y Atrás: sigue en Buscar")
                 await ctl.a_menu("back")
                 check(not ctl._menu_open and not pd.paused and len(pauses_s) == 2, "Atrás: sigue la presentación")
-                # 3 sobre una búsqueda: las fechas cambian, el texto y qué se ve quedan; rojo saca las fechas
+                await ctl.search_open(root, fotos=pd)
+                await ctl.a_menu("config")
+                await ctl.menu_close()
+                check(not ctl._menu_open and not pd.paused, "si se cierra desde la Configuración, también sigue")
+                # 3 sobre una búsqueda: las fechas cambian, el texto y qué se ve quedan; azul saca las fechas
                 pd.mode, pd.paused = "filter:kind=videos&date=2018..2020&q=playa", False  # type: ignore[misc]
                 reopened: list = []
 
@@ -5422,7 +5464,7 @@ echo '</mame>'
                 ctl._menu_switch = fake_switch_r  # type: ignore[method-assign]
                 try:
                     await ctl.dates_open(root, fotos=pd)
-                    check("con «playa»" in ov.dates_shown["title"] and "Rojo sacar las fechas" in ov.dates_shown["hint"]
+                    check("con «playa»" in ov.dates_shown["title"] and "Azul sacar las fechas" in ov.dates_shown["hint"]
                           and ov.dates_shown["what"] == "2018 a 2020, solo videos",
                           f"3 sobre una búsqueda: dice que sigue buscando «playa»: {ov.dates_shown}")
                     await ctl.a_menu("ok")
@@ -5560,19 +5602,19 @@ echo '</mame>'
                              "filter:kind=photos&q=perro&days=20201101..20201120&trip=Bariloche%2C+noviembre+de+2020",
                              "photos"], f"OK abre el viaje; sobre otro filtro deja lo buscado; ✕ lo saca: {switched_t}")
         check(ctl.cfg.action_for("fotos", parse_key("NUMBER7"))[0] == "fotos:trips", "el 7 abre los viajes")
-        # Rojo oculta todos los viajes a un lugar; quedan al final para volver a mostrarlos
+        # Azul oculta todos los viajes a un lugar; quedan al final para volver a mostrarlos
         mdp = [trips_mod.Trip("Mar del Plata", f"20{y}0110", f"20{y}0115", 5, 9, "Mar del Plata") for y in (19, 21)]
         pd.trip_list = lambda folder: [{"trip": t, "photos": 1, "videos": 0}  # type: ignore[method-assign]
                                        for t in (mdp[1], fake_trip, mdp[0])]
         pd.mode = "mixed"  # type: ignore[misc]
         await ctl.trips_open(root)
-        check(len(ov.items) == 3 and "Rojo ocultar" in ov.hint, f"tres viajes y cómo ocultar: {ov.hint}")
+        check(len(ov.items) == 3 and "Azul ocultar" in ov.hint, f"tres viajes y cómo ocultar: {ov.hint}")
         await ctl.a_menu("delete")
         names_h = [it["name"] for it in ov.items]
         check(pd.hidden_places() == ["Mar del Plata"] and names_h[1] == "▶ Bariloche, noviembre de 2020"
               and names_h[0] == "Mostrar otra vez: Mar del Plata" and len(names_h) == 2
               and "2 viajes" in ov.items[0]["sub"] and "1 lugar oculto" in ov.title and ctl._menu_sel == 1,
-              f"Rojo oculta los dos de Mar del Plata y lo dice arriba (resaltado, el viaje): {names_h} · {ov.title}")
+              f"Azul oculta los dos de Mar del Plata y lo dice arriba (resaltado, el viaje): {names_h} · {ov.title}")
         ctl._menu_sel = 0
         await ctl.a_menu("ok")
         check(pd.hidden_places() == [] and len(ov.items) == 3 and ov.items[ctl._menu_sel].get("trip"),
@@ -5637,7 +5679,7 @@ echo '</mame>'
               f"la lista de personas (sin marcadas: ni «▶ Ver» ni «Sin nadie más»): {ov.items}")
         await ctl.a_menu("options")
         check(not ctl._people.get("matchask") and [it["name"] for it in ov.items] == ["Persona A", "Persona B"],
-              "el amarillo no hace nada")
+              "menu:options no hace nada en las personas")
         await ctl.a_menu("ok")
         check(ctl._people.get("matchask") and len(ov.items) == 4 and ov.items[1]["name"].startswith("✓ ")
               and ctl._menu_sel == 1 and "Persona A · ¿Cuáles fotos?" in ov.title and not switched_p
@@ -5770,7 +5812,7 @@ echo '</mame>'
         await ctl.a_menu("delete")
         flt_f = ctl._filters["base"]
         check(not flt_f.q and not flt_f.dated and flt_f.people == (1,) and ov.items[0]["name"].startswith("▶ Ver: "),
-              f"Rojo saca el de la fila (el texto y las fechas): {flt_f} {ov.items[0]['name']}")
+              f"Azul saca el de la fila (el texto y las fechas): {flt_f} {ov.items[0]['name']}")
         await go_row("kind")
         await ctl.a_menu("ok")
         kn = [it["name"] for it in ov.items]

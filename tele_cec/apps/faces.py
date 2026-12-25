@@ -625,6 +625,15 @@ class FaceDB:
         n_missing = len(want - {p for _i, p, _v in news if p is not None})
         return n_missing - len(gone_people), n_missing, not gone_people
 
+    def carry_state(self, old: str, new: str) -> dict[str, Any]:
+        """Cómo quedó un convertido (ver carry_names): {"faltan": las personas del viejo que no están en el nuevo,
+        "caras": cuántas caras tiene el nuevo, "viejo": si el viejo sigue en la base}."""
+        with self._lock:
+            pending = bool(self.available() and self._rows_of(old))
+            there = self.people_in(new)
+            missing = [n for n in self.people_in(old) if n not in there] if pending else []
+            return {"faltan": missing, "caras": len(self.faces_of(new)), "viejo": pending}
+
     # ------------------------------------------------------------ las caras de un archivo
     def _file_rows(self, path: str) -> list[tuple[int, str, str]]:
         """[(id, tipo, rel)] de la foto, o de los cuadros del video, de esa ruta."""

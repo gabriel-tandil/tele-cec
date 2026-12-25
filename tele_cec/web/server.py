@@ -443,14 +443,58 @@ class WebRemote:
             await asyncio.to_thread(avisos.avisos().mark_seen)
             self._state = None
             return _json({"ok": True})
+        if path == "/api/avisos/caras":  # se cerró «Caras de este video»: si ya están todas, el viejo se saca
+            return _json(await asyncio.to_thread(self.aviso_faces_done, str(data.get("foto") or "")))
         return 404, b"no existe\n", "text/plain", {}
 
-    @staticmethod
-    def avisos_list(query: dict[str, str]) -> dict[str, Any]:
+    def _faces_db(self) -> Any:
+        act = self.ctl.activities.get("fotos")
+        db = getattr(act, "faces", None)
+        return db if db is not None and act.faces_on() else None
+
+    def _aviso_faces(self, old: str, new: str) -> dict[str, Any] | None:
+        """Cómo está hoy un aviso de caras (un video convertido al que le faltan personas): {"foto", "estado":
+        falta | sin_caras | listo, "faltan": [nombres]}; None sin la base de caras."""
+        db = self._faces_db()
+        if db is None:
+            return None
+        st = db.carry_state(old, new)
+        state = "listo" if not st["faltan"] else "falta" if st["caras"] else "sin_caras"
+        return {"foto": new, "estado": state, "faltan": st["faltan"]}
+
+    def aviso_faces_done(self, new: str) -> dict[str, Any]:
+        """Después de nombrar las caras de un video de los avisos: con todas las personas, lo del viejo se saca de la
+        base (como hace photomoves solo). Solo los que están en un aviso."""
+        pair, db = avisos.avisos().faces_pair(new), self._faces_db()
+        if pair is None or db is None:
+            return {"ok": False, "error": "Ese video no está en los avisos"}
+        st = db.carry_state(*pair)
+        if st["viejo"] and st["caras"] and not st["faltan"]:
+            _got, _missing, dropped = db.carry_names(*pair)
+            if dropped:
+                log.info("Caras: %s ya tiene a todas las personas del viejo, que se saca de la base", Path(new).name)
+        return {"ok": True, **(self._aviso_faces(*pair) or {})}
+
+    def avisos_list(self, query: dict[str, str]) -> dict[str, Any]:
         out = avisos.avisos().query(query.get("nivel") or "importante", query.get("tema") or "")
         now = time.time()
         for a in out["items"]:
             a["cuando"] = avisos.when_text(a["t"], now)
+        # Los de caras que faltan nombrar: cómo están ahora (el mismo video puede estar en varios avisos)
+        done: dict[str, Any] = {}
+        items = []
+        for a in out["items"]:
+            a = dict(a)   # (el de la lista guardada no se toca)
+            pair = a.pop("caras", None)
+            if pair:
+                try:
+                    if pair[1] not in done:
+                        done[pair[1]] = self._aviso_faces(*pair)
+                    a["arreglo"] = done[pair[1]]
+                except Exception:  # noqa: BLE001  (sin el botón, el aviso se lee igual)
+                    log.debug("Avisos: no pude ver las caras de %s", pair[1], exc_info=True)
+            items.append(a)
+        out["items"] = items
         return out
 
     # ---------------------------------------------------------------- acciones
